@@ -1,0 +1,72 @@
+# ---- Dependencies & Build Artifacts ----
+node_modules/
+server/node_modules/
+web/node_modules/
+web/dist/
+**/__pycache__/
+*.pyc
+*.pyo
+
+# ---- Private User Data, Generated Media, Browser Profile & Logs ----
+/data/
+/server/data/
+*.log
+
+# ---- Local Machine Secrets & Drive-Specific Config ----
+.env
+.env.local
+.env.*.local
+config/extra_model_paths.yaml
+
+# ---- User-Uploaded Third-Party Skills & Legacy Icons ----
+skills/SKILL.md
+assets/libtv-h3-studio.ico
+assets/libtv-h3-studio-v2.ico
+
+# ---- Release Packages & Heavy Optional Local Packs ----
+/releases/
+assets/Qiyu-Expr-Pack.zip
+
+# ---- OS / IDE ----
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.tmp
+_tmp_*
+
+# Local release resources, staging, user profiles and model files
+/runtime/
+/assets/gallery/
+/assets/Qiyu-Gallery-Pack.zip
+/server/.install-*/
+/server/.modules-backup-*/
+/ffmpeg/
+.env.*
+!.env.example
+config/*.local.*
+*.sqlite*
+*.db
+*.safetensors
+*.gguf
+*.pem
+*.pfx
+*.key
+.npmrc
+*.bundle
+
+/.qiyu-maintenance/
+/.qiyu-backups/
+
+/hf.exe
+/assets/
+/web/public/direction/
+/web/public/plaza/
+/web/public/hig-icons/
+/web/public/hig-mark.png
+/web/public/app-icon-512.png
+/web/public/favicon.ico
+/workflows/
+/server/scripts/
+/config/extra_model_paths.example.yaml

@@ -1,0 +1,35 @@
+# Hig画布
+
+Windows 本地无限画布。项目和媒体保存在本机，生成由 Higgsfield 处理。无需安装 ComfyUI 或下载模型权重。
+
+## 首次使用
+
+1. Windows x64 安装 [Git for Windows](https://git-scm.com/download/win) 和 [Node.js 24 LTS](https://nodejs.org/)，重新打开 PowerShell。私有仓库需要先接受 GitHub 邀请。
+2. 在准备存放项目的目录执行以下命令，按提示登录有访问权限的 GitHub 账号。
+
+```powershell
+git -c http.version=HTTP/1.1 clone --depth 1 https://github.com/Qiubihuang/Hig-Canvas.git
+cd Hig-Canvas
+.\setup.cmd
+```
+
+3. 双击 **启动画布.cmd**，浏览器打开 http://127.0.0.1:3196 。保留服务窗口。在设置里连接自己的 Higgsfield 账号。生成会向云端发送提示词和引用素材，可能扣除账号积分。
+4. 剪辑、转码等功能需要另备 FFmpeg 和 FFprobe，放入 `ffmpeg/bin/` 或加入 PATH。服务仅供本机使用，请勿对外开放。
+
+## 更新
+
+等待任务结束，保存并关闭服务窗口，双击 **update.cmd**，成功后重新启动画布。请使用 Git 克隆，ZIP 下载的目录无法直接更新。脚本仅在 main 分支且已跟踪文件无改动时快进合并，依赖未变会复用已安装的版本。网络失败可重试。若代码已更新但安装中断，重新运行 setup.cmd。
+
+更新不会主动删除数据。请定期在停服时备份 `server/data/`、`data/`（如有）和自选素材目录。不要把整个工作目录发给别人。
+
+## 网络慢或下载失败
+
+- 首次安装需要访问 npm 和 GitHub Releases。CLI 下载超时后仍可在本机编辑，云端生成需要安装成功。
+- 可从 [Higgsfield CLI v1.2.5](https://github.com/higgsfield-ai/cli/releases/tag/v1.2.5) 下载 Windows amd64 压缩包，核对 tools 锁定的官方包内 checksums.json，解压 hf.exe 到项目根目录后重启。根目录版本优先，需自行更新。
+- 原项目的本机预览包、品牌图标和示例视频未随仓库分发。干净安装使用 Lucide 图标和静态占位图。已有本地资源可保留。
+
+## 维护
+
+修改代码后执行 `npm run build` 和 `node --test server/test-cloud.mjs server/higgsfield-params.test.mjs`。用 `git status` 检查文件，按文件添加并提交，再执行 `git push origin main`。其他用户运行更新脚本即可获取。
+
+基于 Qiyu Studio 修改，保留原 MIT 许可及版权声明，见 [LICENSE](LICENSE)。第三方服务、依赖和素材各自适用其授权条款。

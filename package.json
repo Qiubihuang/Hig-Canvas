@@ -1,0 +1,17 @@
+{
+  "name": "hig-canvas",
+  "version": "2.1.0",
+  "private": true,
+  "description": "Hig画布 · Higgsfield 本地创作画布",
+  "scripts": {
+    "setup": "node setup.cjs",
+    "build": "npm --prefix web run build",
+    "start": "npm --prefix server start",
+    "dev:server": "npm --prefix server run dev",
+    "dev:web": "npm --prefix web run dev"
+  },
+  "engines": {
+    "node": "^18.17.0 || ^20.3.0 || >=21.0.0"
+  },
+  "license": "MIT"
+}
