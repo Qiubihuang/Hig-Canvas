@@ -58,6 +58,15 @@ const TITLE_ICONS: Record<string, React.ComponentType<{ className?: string }>> =
   lora: Sliders,
 };
 
+export function NodeSymbol({kind,className="h-3.5 w-3.5 shrink-0"}:{kind:CanvasNode['kind'];className?:string}){
+  if(kind==='image')return <svg aria-hidden="true" viewBox="0 0 16 16" className={className} fill="currentColor">
+    <path fillRule="evenodd" d="M2 0h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V2a2 2 0 0 1 2-2ZM2 13.5h12l-3.5-5-2 2.5L6 7Zm9.5-7a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z"/>
+  </svg>
+  if(kind==='video')return <Play aria-hidden="true" className={className} fill="currentColor" strokeWidth={1}/>
+  const Icon=TITLE_ICONS[kind]||Type
+  return <Icon className={className}/>
+}
+
 export const NodeCard: React.FC<Props> = ({
   node,
   selected,
@@ -221,7 +230,6 @@ export const NodeCard: React.FC<Props> = ({
     return `${m}:${String(s).padStart(2, '0')}`;
   };
 
-  const TitleIcon = TITLE_ICONS[node.kind] || Play;
   const showPorts = hovered || selected || isConnectSource || isWireDragging;
 
   const commitTitle = () => {
@@ -245,16 +253,14 @@ export const NodeCard: React.FC<Props> = ({
         className="mb-1.5 flex h-[18px] cursor-grab items-center justify-between px-0.5 active:cursor-grabbing"
       >
         <div
-          className={`flex items-center gap-1.5 text-[12px] transition-colors ${
-            selected ? 'text-zinc-100 font-medium' : 'text-zinc-400'
-          }`}
+          className="node-caption"
           onDoubleClick={(e) => {
             e.stopPropagation();
             setTitleDraft(node.title);
             setEditingTitle(true);
           }}
         >
-          <TitleIcon className="h-3 w-3 shrink-0 opacity-85" />
+          <NodeSymbol kind={node.kind}/>
           {editingTitle ? (
             <input
               autoFocus
@@ -308,8 +314,8 @@ export const NodeCard: React.FC<Props> = ({
             : agentPickMode
               ? 'cursor-pointer border border-sky-400/35 hover:border-sky-400 hover:shadow-[0_0_22px_rgba(56,189,248,0.25)]'
               : selected
-                ? 'border border-white/70 shadow-[0_18px_46px_rgba(0,0,0,0.6),0_0_0_1px_rgba(255,255,255,0.18)]'
-                : 'border border-white/[0.025] shadow-[0_10px_28px_rgba(0,0,0,0.45)] hover:border-white/[0.18]'
+                ? 'border border-white/65'
+                : 'border border-white/[0.04] hover:border-white/[0.18]'
         }`}
       >
         {agentPickMode && isPickedForAgent && (

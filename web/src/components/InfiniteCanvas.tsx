@@ -3,7 +3,7 @@ import {useMinimal} from '../minimal'
 import {alignCards} from '../geometry'
 import {previewUrl} from './PreviewTile'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Scissors, Image as PictureIcon, Play, Type } from 'lucide-react';
+import { Scissors } from 'lucide-react';
 import { useStudioStore } from '../store/studioStore';
 import type { CanvasNode, CanvasEdge, NodeKind } from '../types/canvas';
 import { EmptyCanvasGuide } from './EmptyCanvasGuide';
@@ -13,7 +13,7 @@ import { BottomToolbar } from './BottomToolbar';
 import { LeftSidebar } from './LeftSidebar';
 import { MultiSelectToolbar } from './MultiSelectToolbar';
 const BottomEditorDock = React.lazy(() => import('./BottomEditorDock').then(({ BottomEditorDock }) => ({ default: BottomEditorDock })));
-import { NodeCard } from './NodeCard';
+import { NodeCard, NodeSymbol } from './NodeCard';
 import { NodeFloatingConsole } from './NodeFloatingConsole';
 const AgentDrawer = React.lazy(() => import('./AgentDrawer').then(({ AgentDrawer }) => ({ default: AgentDrawer })));
 const AssetHistoryModal = React.lazy(() => import('./AssetHistoryModal').then(({ AssetHistoryModal }) => ({ default: AssetHistoryModal })));
@@ -1154,9 +1154,18 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
         {/* Canvas Nodes (Frustum-Culled for 100+ Node Smoothness) */}
         {visibleNodes.filter(n=>!folded.has(n.id)).map((node) => simple&&!(selectedNodeIds.length===1&&selectedNodeIds.includes(node.id))?(
           <div key={node.id} title={node.title} onMouseDown={e=>handleMouseDownCard(e,node)}
-            className={"absolute pointer-events-auto overflow-hidden rounded-2xl border bg-[#242424] "+(selectedNodeIds.includes(node.id)?"border-sky-300 ring-4 ring-sky-300/40":node.status==='failed'?"border-red-400/60":"border-white/10")}
-            style={{left:node.x,top:node.y+24,width:node.width,height:node.height}}>
-            <OverviewMedia node={node} />
+            className="absolute pointer-events-auto select-none cursor-grab"
+            style={{left:node.x,top:node.y,width:node.width}}>
+            <div className="mb-1.5 flex h-[18px] items-center justify-between gap-1 px-0.5">
+              <div className="node-caption"><NodeSymbol kind={node.kind}/><span className="truncate">{node.title}</span></div>
+              {node.mediaUrl&&['image','video'].includes(node.kind)&&<span className="media-meta">
+                {!!node.lastElapsedSec&&<span>{Math.round(node.lastElapsedSec)}s</span>}
+                <span>{node.resolution?.replace(/\s*[x×]\s*/i,' × ')||node.resolutionTier}</span>
+              </span>}
+            </div>
+            <div className={"overflow-hidden rounded-[10px] border bg-[#242424] "+(selectedNodeIds.includes(node.id)?"border-white/65":node.status==='failed'?"border-red-400/60":"border-white/[0.04]")} style={{height:node.height}}>
+              <OverviewMedia node={node} />
+            </div>
           </div>
         ):(
           <NodeCard
@@ -1374,8 +1383,7 @@ function OverviewMedia({ node }: { node: CanvasNode }) {
   const url = (video ? node.lastFrameUrl || node.mediaUrl : node.kind === 'image' ? node.mediaUrl : '') || '';
   const [failed, setFailed] = useState('');
   if (!url) {
-    const Icon=video?Play:node.kind==='image'?PictureIcon:Type
-    return <div className="grid h-full place-items-center text-white/20"><Icon size={40}/></div>
+    return <div className="grid h-full place-items-center text-white/20"><NodeSymbol kind={node.kind} className="h-10 w-10"/></div>
   }
   const thumb = previewUrl(url);
   if (video && !node.lastFrameUrl && (!thumb || failed === url)) return <div className="flex h-full items-center justify-center text-5xl text-white/60">▶</div>;
