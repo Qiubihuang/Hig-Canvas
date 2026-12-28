@@ -312,3 +312,6 @@ video:-webkit-full-screen {
 .hc-actions button{display:block;width:100%;text-align:left;padding:0 8px;height:34px;border-radius:7px}
 .hc-row:hover,.hc-actions button:hover{background:#ffffff14}
 .hc-actions button:disabled{opacity:.45}
+
+.model-rows button[data-new-family=true]{position:relative;margin-top:7px}
+.model-rows button[data-new-family=true]::before{content:"";position:absolute;inset:-4px 8px auto;height:1px;background:#ffffff13}

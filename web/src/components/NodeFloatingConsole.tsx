@@ -1,3 +1,4 @@
+import {orderedModels} from '../data/modelOrder'
 import {useMinimal,imageMode} from '../minimal'
 import {useCreditQuote} from './useCreditQuote'
 import {AspectGlyph,qualityName,HiggsParams,useHiggsFields} from './HiggsParams'
@@ -266,8 +267,9 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
     const base=isVideo?VIDEO_MODEL_PRESETS:IMAGE_MODEL_PRESETS;
     const extra=catalog.filter(m=>m.kind===(isVideo?'video':'image')&&!base.some(b=>b.id===m.id))
        .map(m=>({...base[0],id:m.id,label:m.label}));
-    return [...base,...extra.sort((a,b)=>Number(/seedance_2_6|kling_4_|flash/.test(b.id))-Number(/seedance_2_6|kling_4_|flash/.test(a.id)))];
+    return [...base,...extra];
   },[isVideo,catalog]);
+  const menuModels=useMemo(()=>orderedModels(builtinModelList,query),[builtinModelList,query]);
   const customModelList = useMemo(
     () =>
       customWorkflows
@@ -1824,7 +1826,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
                     <button disabled={syncing} title="刷新模型列表" onClick={()=>loadModels(true)} className={syncing?'animate-spin':''}>↻</button>
                   </div>
                   <div className="model-rows">
-                  {builtinModelList.filter(m=>(m.label+' '+m.id).toLowerCase().includes(query.trim().toLowerCase().replace('可灵','kling'))).map(m=><button key={m.id} title={m.label} aria-pressed={activeModel.id===m.id} onClick={()=>{updateNode(node.id,{modelPreset:m.id,...(m.id==='kling_4_5_preview'?{resolutionTier:'1080P'}:m.id==='kling_4_0_flash'?{resolutionTier:'720P'}:{})});setQuery('');setOpenMenu(null)}}><ModelMark id={m.id} video={isVideo}/><span>{m.label}</span>{activeModel.id===m.id&&<svg width="12" height="12" viewBox="0 0 12 12"><path d="M1 6l3.5 3.5L11 2" fill="none" stroke="currentColor"/></svg>}</button>)}
+                  {menuModels.map(({model:m,family},i)=><button data-new-family={i>0&&family!==menuModels[i-1].family} key={m.id} title={m.label} aria-pressed={activeModel.id===m.id} onClick={()=>{updateNode(node.id,{modelPreset:m.id,...(m.id==='kling_4_5_preview'?{resolutionTier:'1080P'}:m.id==='kling_4_0_flash'?{resolutionTier:'720P'}:{})});setQuery('');setOpenMenu(null)}}><ModelMark id={m.id} video={isVideo}/><span>{m.label}</span>{activeModel.id===m.id&&<svg width="12" height="12" viewBox="0 0 12 12"><path d="M1 6l3.5 3.5L11 2" fill="none" stroke="currentColor"/></svg>}</button>)}
                   </div>
 
                 </div>
