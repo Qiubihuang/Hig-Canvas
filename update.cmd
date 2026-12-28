@@ -1,7 +1,9 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-git branch --show-current | findstr /x main >nul || goto fail
+set "HIG_BRANCH="
+for /f "delims=" %%B in ('git branch --show-current') do set "HIG_BRANCH=%%B"
+if not "%HIG_BRANCH%"=="main" goto fail
 git diff --quiet HEAD -- || goto fail
 git -c http.version=HTTP/1.1 fetch --no-tags origin main || goto fail
 git merge --ff-only FETCH_HEAD || goto fail
