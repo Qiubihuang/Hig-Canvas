@@ -94,7 +94,8 @@ process.on('uncaughtException', (err) => {
     return;
   }
   console.error('[Qiyu Studio Server] Fatal uncaught exception, shutting down cleanly:', err?.stack || err?.message || err);
-  try { queueManager?.saveState(); } catch {}
+  process.exitCode=1;
+  if(err?.code!=='EADDRINUSE')try { queueManager?.saveState(); } catch {}
   try { server?.close(); } catch {}
   setTimeout(() => process.exit(1), 500).unref();
 });
