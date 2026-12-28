@@ -22,3 +22,8 @@ export function orderedModels<T extends Model>(models:T[],query:string){
     return a.variant-b.variant||a.model.label.localeCompare(b.model.label,'en',{numeric:true})
   })
 }
+
+// Higgsfield's website uses Sunburst for the unsuffixed CLI job type.
+export function modelLabel({id,label}:Model){
+  return id==='gpt_image_2_6' && label.trim()==='GPT Image 2.6'?'GPT Image 2.6 Sunburst':label
+}

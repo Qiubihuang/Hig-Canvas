@@ -268,7 +268,7 @@ video:-webkit-full-screen {
 .hig-rail>div:first-child>button:is(:first-child,:nth-child(4)){position:relative;margin-top:5px}
 .hig-rail>div:first-child>button:is(:first-child,:nth-child(4)):before{content:"";height:1px;width:17px;background:#2a2a2a;position:absolute;top:-3px}
 @media(max-height:690px){.hig-rail>div:first-child>button{height:55px;gap:9px}}
-.model-picker{position:fixed;z-index:60;display:flex;flex-direction:column;width:202px;height:256px;padding:4px;background:#202020;border:1px solid #333;border-radius:12px;color:#eee;box-shadow:0 3px 10px #0002;overflow:hidden}
+.model-picker{position:fixed;z-index:60;display:flex;flex-direction:column;width:min(234px,calc(100vw - 12px));height:256px;padding:4px;background:#202020;border:1px solid #333;border-radius:12px;color:#eee;box-shadow:0 3px 10px #0002;overflow:hidden}
 .model-picker,.studio-params [data-console-pop=model]>button{font:500 13px/18px "Segoe UI",Arial,"Microsoft YaHei UI",sans-serif;letter-spacing:-.15px}
 .model-search,.model-rows button{display:flex;align-items:center;gap:8px;height:32px;width:100%;padding:0 8px;border-radius:8px;text-align:left;flex-shrink:0}
 .model-search{color:#aaa;margin-bottom:2px;background:#252525}

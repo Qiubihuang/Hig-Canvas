@@ -1,4 +1,4 @@
-import {orderedModels} from '../data/modelOrder'
+import {orderedModels,modelLabel} from '../data/modelOrder'
 import {useMinimal,imageMode} from '../minimal'
 import {useCreditQuote} from './useCreditQuote'
 import {AspectGlyph,qualityName,HiggsParams,useHiggsFields} from './HiggsParams'
@@ -266,7 +266,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
   const builtinModelList=useMemo(()=>{
     const base=isVideo?VIDEO_MODEL_PRESETS:IMAGE_MODEL_PRESETS;
     const extra=catalog.filter(m=>m.kind===(isVideo?'video':'image')&&!base.some(b=>b.id===m.id))
-       .map(m=>({...base[0],id:m.id,label:m.label}));
+       .map(m=>({...base[0],id:m.id,label:modelLabel(m)}));
     return [...base,...extra];
   },[isVideo,catalog]);
   const menuModels=useMemo(()=>orderedModels(builtinModelList,query),[builtinModelList,query]);
@@ -1813,12 +1813,12 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
                 className="flex h-8 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/[0.08] bg-white/[0.04] px-2.5 text-[12px] text-zinc-100 hover:bg-white/[0.09]"
               >
                 <ModelMark id={activeModel.id} video={isVideo}/>
-                <span className="max-w-[114px] truncate">{activeModel.label}</span>{node.modelPreset?.startsWith("custom:")&&<span title="尺寸、时长、音轨及提示词以工作流实际映射为准，右键检查和绑定" className="text-[10px] text-sky-300">右键查映射</span>}
+                <span className="max-w-[114px] truncate" title={activeModel.label}>{activeModel.label.replace(/^GPT Image 2\.6 (Sunburst|Flare)$/,'GPT 2.6 $1')}</span>{node.modelPreset?.startsWith("custom:")&&<span title="尺寸、时长、音轨及提示词以工作流实际映射为准，右键检查和绑定" className="text-[10px] text-sky-300">右键查映射</span>}
                 <ChevronDown className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
               </button>
               {modelRect && (
                 <div className="model-picker" onWheel={e=>e.stopPropagation()} style={{
-                   left:Math.max(6,Math.min(modelRect.left-6,viewport.w-210)),
+                   left:Math.max(6,Math.min(modelRect.left-6,viewport.w-242)),
                    ...(modelRect.top>=viewport.h-modelRect.bottom?{bottom:viewport.h-modelRect.top+5,maxHeight:modelRect.top-12}:{top:modelRect.bottom+5,maxHeight:viewport.h-modelRect.bottom-12})
                 }}>
                   <div className="model-search">
