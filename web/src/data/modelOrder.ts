@@ -27,3 +27,26 @@ export function orderedModels<T extends Model>(models:T[],query:string){
 export function modelLabel({id,label}:Model){
   return id==='gpt_image_2_6' && label.trim()==='GPT Image 2.6'?'GPT Image 2.6 Sunburst':label
 }
+
+type Preset={field:'variant'|'modelMode'; choices:Record<string,string>}
+// The first entry matches the CLI default for previously saved nodes.
+const presets:Record<string,Preset>={
+  gpt_image_2_5:{field:'variant',choices:{flare:'Flare',sunburst:'Sunburst'}},
+  minimax_hailuo:{field:'variant',choices:{'minimax-2.3':'2.3','minimax-2.3-fast':'2.3 Fast',minimax:'','minimax-fast':'Fast'}},
+  veo3_1:{field:'variant',choices:{'veo-3-1-fast':'Fast','veo-3-1-preview':'Preview'}},
+  flux_2:{field:'variant',choices:{pro:'Pro',flex:'Flex',max:'Max'}},
+  seedance_2_0:{field:'modelMode',choices:{std:'',fast:'Fast'}},
+  flux_3_1_image:{field:'modelMode',choices:{quality:'Quality',fast:'Fast'}},
+  grok_image:{field:'modelMode',choices:{std:'',quality:'Quality'}}
+}
+export function modelVersions(m:Model){
+  const preset=presets[m.id]
+  if(!preset)return [{...m,field:'',value:''}]
+  return Object.entries(preset.choices).map(([value,suffix])=>({
+    id:m.id,label:[m.label,suffix].filter(Boolean).join(' '),field:preset.field,value
+  }))
+}
+export function selectedVersion(model:Model,options?:Record<string,string|boolean>){
+  const versions=modelVersions(model)
+  return versions.find(m=>m.value===options?.[m.field])||versions[0]
+}

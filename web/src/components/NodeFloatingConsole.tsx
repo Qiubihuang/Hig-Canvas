@@ -1,4 +1,4 @@
-import {orderedModels,modelLabel} from '../data/modelOrder'
+import {orderedModels,modelLabel,modelVersions,selectedVersion} from '../data/modelOrder'
 import {useMinimal,imageMode} from '../minimal'
 import {useCreditQuote} from './useCreditQuote'
 import {AspectGlyph,qualityName,HiggsParams,useHiggsFields} from './HiggsParams'
@@ -269,7 +269,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
        .map(m=>({...base[0],id:m.id,label:modelLabel(m)}));
     return [...base,...extra];
   },[isVideo,catalog]);
-  const menuModels=useMemo(()=>orderedModels(builtinModelList,query),[builtinModelList,query]);
+  const menuModels=useMemo(()=>orderedModels(builtinModelList.flatMap(modelVersions),query),[builtinModelList,query]);
   const customModelList = useMemo(
     () =>
       customWorkflows
@@ -291,6 +291,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
   const activeModel = modelList.find((m) => m.id === node.modelPreset) ||
     (node.modelPreset&&!/^(h3-|moss-)/.test(node.modelPreset) ? {...modelList[0],id:node.modelPreset,label:node.modelPreset} : modelList[0]);
 
+  const version=selectedVersion(activeModel,node.hfOptions?.[activeModel.id])
   const info=useHiggsFields(activeModel.id,catalog)
   const submitting=useRef(false)
   const qualityField=info.fields?.find(f=>f.name==='quality')
@@ -1813,7 +1814,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
                 className="flex h-8 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/[0.08] bg-white/[0.04] px-2.5 text-[12px] text-zinc-100 hover:bg-white/[0.09]"
               >
                 <ModelMark id={activeModel.id} video={isVideo}/>
-                <span className="max-w-[114px] truncate" title={activeModel.label}>{activeModel.label.replace(/^GPT Image 2\.6 (Sunburst|Flare)$/,'GPT 2.6 $1')}</span>{node.modelPreset?.startsWith("custom:")&&<span title="尺寸、时长、音轨及提示词以工作流实际映射为准，右键检查和绑定" className="text-[10px] text-sky-300">右键查映射</span>}
+                <span className="max-w-[114px] truncate" title={version.label}>{version.label.replace(/^GPT Image (2\.[56]) /,'GPT $1 ').replace(/^Google Veo /,'Veo ').replace(/^Minimax Hailuo /i,'海螺 ').replace(/^Seedance 2.0 Fast$/,'Seedance 2 Fast')}</span>{node.modelPreset?.startsWith("custom:")&&<span title="尺寸、时长、音轨及提示词以工作流实际映射为准，右键检查和绑定" className="text-[10px] text-sky-300">右键查映射</span>}
                 <ChevronDown className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
               </button>
               {modelRect && (
@@ -1826,7 +1827,10 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
                     <button disabled={syncing} title="刷新模型列表" onClick={()=>loadModels(true)} className={syncing?'animate-spin':''}>↻</button>
                   </div>
                   <div className="model-rows">
-                  {menuModels.map(({model:m,family},i)=><button data-new-family={i>0&&family!==menuModels[i-1].family} key={m.id} title={m.label} aria-pressed={activeModel.id===m.id} onClick={()=>{updateNode(node.id,{modelPreset:m.id,...(m.id==='kling_4_5_preview'?{resolutionTier:'1080P'}:m.id==='kling_4_0_flash'?{resolutionTier:'720P'}:{})});setQuery('');setOpenMenu(null)}}><ModelMark id={m.id} video={isVideo}/><span>{m.label}</span>{activeModel.id===m.id&&<svg width="12" height="12" viewBox="0 0 12 12"><path d="M1 6l3.5 3.5L11 2" fill="none" stroke="currentColor"/></svg>}</button>)}
+                  {menuModels.map(({model:m,family},i)=><button data-new-family={i>0&&family!==menuModels[i-1].family} key={m.id+':'+m.value} title={m.label} aria-pressed={activeModel.id===m.id&&version.value===m.value} onClick={()=>{updateNode(node.id,{modelPreset:m.id,
+                    ...(m.field?{hfOptions:{...node.hfOptions,[m.id]:{...node.hfOptions?.[m.id],[m.field]:m.value}}}:{}),
+                    ...(m.id==='minimax_hailuo'?{resolutionTier:'768P',clipDuration:6}:m.id==='veo3_1'&&!([4,6,8].includes(node.clipDuration||0))?{clipDuration:6}:{}),
+                    ...(m.id==='seedance_2_0'&&m.value==='fast'&&node.resolutionTier!=='480P'?{resolutionTier:'720P'}:{}),...(m.id==='kling_4_5_preview'?{resolutionTier:'1080P'}:m.id==='kling_4_0_flash'?{resolutionTier:'720P'}:{})});setQuery('');setOpenMenu(null)}}><ModelMark id={m.id} video={isVideo}/><span>{m.label}</span>{activeModel.id===m.id&&version.value===m.value&&<svg width="12" height="12" viewBox="0 0 12 12"><path d="M1 6l3.5 3.5L11 2" fill="none" stroke="currentColor"/></svg>}</button>)}
                   </div>
 
                 </div>

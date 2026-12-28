@@ -70,7 +70,14 @@ export class Higgsfield {
     add('generate_audio',p.sound!==false);
     const sound=fields.get('sound');
     if(sound)add('sound',sound.type==='boolean'?p.sound!==false:p.sound===false?'off':'on');
-    add('resolution',p.resolution?.toLowerCase());
+    if(p.model==='minimax_hailuo'){
+      const resolution=p.resolution?.toLowerCase().replace(/p$/,'')
+      const variant=p.options?.variant||'minimax-2.3'
+      if(resolution==='1080'&&seconds===10)throw Error('海螺 10 秒视频不支持 1080P')
+      if(variant.includes('2.3')&&resolution==='512')throw Error('海螺 2.3 不支持 512P')
+      if((variant.includes('2.3')||resolution==='512')&&p.urls.length>1)throw Error('此海螺版本或分辨率不支持尾帧')
+      add('resolution',resolution)
+    }else add('resolution',p.resolution?.toLowerCase());
     const modes=fields.get('mode')?.enum||[];
     const extras=p.options||{};
     const video=['video_extension','video_edit','video-edit'].includes(extras.mode);
@@ -93,7 +100,11 @@ export class Higgsfield {
           for(const f of refs)a.push('--image-references',f);
         }
       }
-      if(modes.includes('std')&&modes.includes('pro')){
+      if(extras.modelMode!=null){
+        if(!['seedance_2_0','flux_3_1_image','grok_image'].includes(p.model)||!modes.includes(extras.modelMode))throw Error('当前模型不支持该版本，请刷新模型列表')
+        if(p.model==='seedance_2_0'&&extras.modelMode==='fast'&&p.resolution&&!['480P','720P'].includes(p.resolution.toUpperCase()))throw Error('Seedance 2.0 Fast 仅支持 480P 和 720P')
+        add('mode',extras.modelMode)
+      }else if(modes.includes('std')&&modes.includes('pro')){
         add('mode',({'720P':'std','1080P':'pro','4K':'4k'})[p.resolution]||'std');
       }else{
         const candidates=refs.length?(frames?['image-to-video','omni_reference','i2v']:['reference-to-video','omni_reference','ref2v']):['text-to-video','t2v'];
@@ -101,7 +112,7 @@ export class Higgsfield {
       }
     }
     for(const [key,value] of Object.entries(extras)){
-      if(['mode','extension_mode'].includes(key))continue;
+      if(['mode','extension_mode','modelMode'].includes(key))continue;
       const f=fields.get(key);
       if(!f||!advancedField(f))throw Error('不支持参数 '+key);
       add(key,value);

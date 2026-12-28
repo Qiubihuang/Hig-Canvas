@@ -38,7 +38,7 @@ export function HiggsParams({node,model,info,update}:{node:CanvasNode,model:stri
  }
  const modes=field('mode')?.enum||[]
  const tasks=modes.filter(x=>['video_edit','video-edit','video_extension'].includes(x))
- const res=field('resolution')?.enum?.map(x=>x.toUpperCase())||(modes.includes('std')?['720P','1080P',...(modes.includes('4k')?['4K']:[])]:[])
+ const res=model==='minimax_hailuo'?[...(String(options.variant??'minimax-2.3').includes('2.3')?[]:['512P']),'768P',...(node.clipDuration===10?[]:['1080P'])]:model==='seedance_2_0'&&options.modelMode==='fast'?['480P','720P']:field('resolution')?.enum?.map(x=>x.toUpperCase())||(modes.includes('std')?['720P','1080P',...(modes.includes('4k')?['4K']:[])]:[])
  const ratios=field('aspect_ratio')?.enum?.map(x=>x==='auto'?'Auto':x)||[]
  function row(label:string,control:React.ReactNode){
    return <label key={label} className="flex items-center justify-between gap-2 py-1 text-zinc-300"><span>{label}</span>{control}</label>
@@ -66,7 +66,7 @@ export function HiggsParams({node,model,info,update}:{node:CanvasNode,model:stri
  }
  const duration=field('duration')
  const audio=field('generate_audio')||field('sound')
- const advanced=list.filter(f=>f.advanced&&!['quality','background'].includes(f.name))
+ const advanced=list.filter(f=>f.advanced&&!['quality','background'].includes(f.name)&&!(f.name==='variant'&&['minimax_hailuo','veo3_1','gpt_image_2_5','flux_2'].includes(model)))
  function group(key:string){
    const f=field(key)
    if(!f?.enum?.length)return null
@@ -74,13 +74,14 @@ export function HiggsParams({node,model,info,update}:{node:CanvasNode,model:stri
    return select(labels[key],f.enum,value,v=>change(key,v))
  }
  return <>
+   {model==='minimax_hailuo'&&options.variant&&options.variant!=='minimax-2.3'&&<p className="text-xs text-zinc-400">此版本需要参考图，请连接图片节点。</p>}
    {!!tasks.length&&select('视频任务',['auto',...tasks],options.mode||'auto',v=>change('mode',v==='auto'?'':v))}
    {options.mode&&<p className="text-xs text-sky-300">请连入一个源视频节点</p>}
    {options.mode==='video_extension'&&select('延长方向',field('extension_mode')?.enum||[],options.extension_mode||'forward',v=>change('extension_mode',v))}
    {select('比例',ratios,node.aspect||'16:9',aspect=>update({aspect}))}
    {group('quality')}
    {select('清晰度',res,node.resolutionTier||(node.kind==='video'?'720P':'1K'),resolutionTier=>update({resolutionTier}))}
-   {duration&&(duration.enum?.length?select('时长（秒）',duration.enum,node.clipDuration||5,v=>update({clipDuration:Number(v)})):row('时长（秒）',<input className="rounded-lg bg-white/10 p-1.5 w-20 text-center" type="number" min="1" value={node.clipDuration??5} onChange={e=>update({clipDuration:Math.max(1,Math.round(+e.target.value))})}/>))}
+   {duration&&(duration.enum?.length?select('时长（秒）',duration.enum,node.clipDuration||5,v=>update({clipDuration:Number(v),...(model==='minimax_hailuo'&&v==='10'&&node.resolutionTier==='1080P'?{resolutionTier:'768P'}:{})})):row('时长（秒）',<input className="rounded-lg bg-white/10 p-1.5 w-20 text-center" type="number" min="1" value={node.clipDuration??5} onChange={e=>update({clipDuration:Math.max(1,Math.round(+e.target.value))})}/>))}
    {select('生成数量',['1','2','3','4'],node.batchCount||1,v=>update({batchCount:Number(v)}))}
    {group('background')}
    {audio&&toggle('生成音频',node.nativeAudio!==false,nativeAudio=>update({nativeAudio}))}
