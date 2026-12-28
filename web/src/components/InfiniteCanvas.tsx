@@ -3,7 +3,7 @@ import {useMinimal} from '../minimal'
 import {alignCards} from '../geometry'
 import {previewUrl} from './PreviewTile'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Scissors } from 'lucide-react';
+import { Scissors, Image as PictureIcon, Play, Type } from 'lucide-react';
 import { useStudioStore } from '../store/studioStore';
 import type { CanvasNode, CanvasEdge, NodeKind } from '../types/canvas';
 import { EmptyCanvasGuide } from './EmptyCanvasGuide';
@@ -1153,9 +1153,11 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
 
         {/* Canvas Nodes (Frustum-Culled for 100+ Node Smoothness) */}
         {visibleNodes.filter(n=>!folded.has(n.id)).map((node) => simple&&!(selectedNodeIds.length===1&&selectedNodeIds.includes(node.id))?(
-          <div key={node.id} onMouseDown={e=>handleMouseDownCard(e,node)} className={"absolute pointer-events-auto overflow-hidden rounded-3xl border bg-[#1b1b1d] "+(selectedNodeIds.includes(node.id)?"border-sky-300 ring-4 ring-sky-300/40":"border-white/10")} style={{left:node.x,top:node.y,width:node.width,height:node.height}}>
-          <OverviewMedia node={node} />
-          <div className={'absolute inset-x-0 bottom-0 truncate bg-black/70 p-3 '+(node.status==='failed'?'text-red-300':node.mediaUrl?'text-emerald-300':'text-zinc-200')} style={{fontSize:Math.min(node.height * .12, 12/zoom),padding:Math.min(node.height * .025, 4/zoom)}}>{node.title}</div></div>
+          <div key={node.id} title={node.title} onMouseDown={e=>handleMouseDownCard(e,node)}
+            className={"absolute pointer-events-auto overflow-hidden rounded-2xl border bg-[#242424] "+(selectedNodeIds.includes(node.id)?"border-sky-300 ring-4 ring-sky-300/40":node.status==='failed'?"border-red-400/60":"border-white/10")}
+            style={{left:node.x,top:node.y+24,width:node.width,height:node.height}}>
+            <OverviewMedia node={node} />
+          </div>
         ):(
           <NodeCard
             key={node.id}
@@ -1371,7 +1373,10 @@ function OverviewMedia({ node }: { node: CanvasNode }) {
   const video = node.kind === 'video';
   const url = (video ? node.lastFrameUrl || node.mediaUrl : node.kind === 'image' ? node.mediaUrl : '') || '';
   const [failed, setFailed] = useState('');
-  if (!url) return null;
+  if (!url) {
+    const Icon=video?Play:node.kind==='image'?PictureIcon:Type
+    return <div className="grid h-full place-items-center text-white/20"><Icon size={40}/></div>
+  }
   const thumb = previewUrl(url);
   if (video && !node.lastFrameUrl && (!thumb || failed === url)) return <div className="flex h-full items-center justify-center text-5xl text-white/60">▶</div>;
   return <img key={url} alt={node.title} draggable={false} className="h-full w-full object-contain" loading="lazy" decoding="async" src={failed === url ? url : thumb || url} onError={() => setFailed(url)} />;
