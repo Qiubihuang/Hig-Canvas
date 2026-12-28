@@ -1,3 +1,4 @@
+import {canvasUpdate} from './canvasUpdate.js';
 import { maintenance } from './maintenance.js';
 import {gallery} from './gallery.js'
 import {installV2} from './studioV2.js'
@@ -1124,6 +1125,7 @@ const zipUpload = multer({
 });
 
 installV2(app,assetStore,queueManager,comfyBridge,customWorkflowStore,STUDIO_CONFIG,zipUpload)
+canvasUpdate(app,PROJECT_ROOT,queueManager,agentTaskManager)
 maintenance(app,{queueManager,agentTaskManager,comfyBridge,config:STUDIO_CONFIG,releaseVersion,server})
 gallery(app,assetStore,STUDIO_CONFIG)
 

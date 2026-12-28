@@ -1,3 +1,4 @@
+import {CanvasUpdate} from './CanvasUpdate'
 import {CloudComputeDrawer} from './CloudComputeDrawer'
 import {Locations} from './StudioExtras'
 import React, { useEffect, useState } from 'react';
@@ -26,7 +27,7 @@ import {
 } from 'lucide-react';
 import { useStudioStore } from '../store/studioStore';
 import { api } from '../services/api';
-export type SettingsModalTab='cloud'|'autosave'|'canvas'
+export type SettingsModalTab='cloud'|'autosave'|'canvas'|'update'
 interface SettingsModalProps {
   open: boolean;
   initialTab?: SettingsModalTab;
@@ -96,6 +97,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     {id:'cloud',label:'Higgsfield 账号',Icon:Cloud},
     {id:'autosave',label:'保存与目录',Icon:Clock},
     { id: 'canvas', label: '画布与快捷键', Icon: SlidersHorizontal },
+    {id:'update',label:'软件更新',Icon:Download},
   ];
   return (
     <div
@@ -148,6 +150,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {/* Right Content Panel */}
           <div className="flex-1 overflow-y-auto p-5 text-[12px] space-y-4">
             {/* TAB 1: AUTOSAVE & PATHS */}
+            {tab==='update'&&<CanvasUpdate save={()=>saveToServer(true)}/>}
             {tab==='cloud'&&<CloudComputeDrawer embedded/>}
             {tab === 'autosave' && (
               <>
