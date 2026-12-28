@@ -1,8 +1,9 @@
+import {MEDIA_EDGE,mediaSize,sourceSize,imageResolution,videoResolution} from '../videoSize'
 import {useMinimal} from '../minimal'
 import {alignCards} from '../geometry'
 import {previewUrl} from './PreviewTile'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Scissors, Upload } from 'lucide-react';
+import { Scissors } from 'lucide-react';
 import { useStudioStore } from '../store/studioStore';
 import type { CanvasNode, CanvasEdge, NodeKind } from '../types/canvas';
 import { EmptyCanvasGuide } from './EmptyCanvasGuide';
@@ -103,14 +104,12 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
   const canvasRef = useRef<HTMLDivElement>(null);
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const pendingUploadPos = useRef<{ x: number; y: number }>({ x: 240, y: 180 });
-  const dragEnterDepthRef = useRef(0);
 
   const [addMenu, setAddMenu] = useState<AddMenuState | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [dragWire, setDragWire] = useState<DragWireState | null>(null);
   const [connectStartNodeId, setConnectStartNodeId] = useState<string | null>(null);
   const [spaceDown, setSpaceDown] = useState(false);
-  const [isFileDragOver, setIsFileDragOver] = useState(false);
 
   // Panning / dragging / marquee refs
   const panDrag = useRef<{ active: boolean; sx: number; sy: number; ox: number; oy: number }>({
@@ -683,6 +682,9 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
   });
   const ingestExternalFiles = async (files: File[], worldX: number, worldY: number, asScript=false) => {
     if (!files.length) return;
+    const mediaOnly=files.every(f=>/^(image|video)\//.test(f.type)||/\.(png|jpe?g|webp|gif|avif|mp4|webm|mov|mkv|m4v)$/i.test(f.name))
+    const columns=Math.min(4,Math.ceil(Math.sqrt(files.length)))
+    let left=0,top=0,rowHeight=0,firstWidth=0
     let placedCount = 0;
     let uploadedAssets = false;
     let uploadedSkills = false;
@@ -867,17 +869,25 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
           }
           placedCount += 1;
         } else {
+          const metadata=mediaOnly?(/^(video\/)/.test(file.type)||/\.(mp4|webm|mov|mkv|m4v)$/i.test(file.name)?videoResolution(file):imageResolution(file)):undefined
           const res = await api.uploadFile(file, projectName);
           uploadedAssets = true;
           const a = res.asset;
-          if (a.type === 'video') {
-            addNode('video', wx - 160, wy - 100, {
-              title: a.name.slice(0, 20),
-              mediaUrl: a.url,
-              duration: a.duration,
-              resolution: a.resolution,
-              status: 'completed',
-            });
+          if (a.type === 'video'||a.type==='image') {
+            const resolution=(await metadata)||a.resolution
+            const dims=sourceSize(resolution)
+            const size=dims?mediaSize(dims.w,dims.h):{width:MEDIA_EDGE,height:MEDIA_EDGE}
+            if(placedCount===0){left=worldX-size.width/2;top=worldY-size.height/2}
+            if(placedCount&&placedCount%columns===0){
+              left=worldX-firstWidth/2;top+=rowHeight+82;rowHeight=0
+            }
+            if(!placedCount)firstWidth=size.width
+            addNode(a.type,mediaOnly?left:wx-size.width/2,mediaOnly?top:wy-size.height/2,{
+              title:a.name.slice(0,20),mediaUrl:a.url,resolution,status:'completed',
+              ...(dims?size:{}),...(a.type==='video'?{duration:a.duration}:{})
+            })
+            left+=size.width+64
+            rowHeight=Math.max(rowHeight,size.height)
           } else if (a.type === 'audio') {
             addNode('audio', wx - 160, wy - 85, {
               title: a.name.slice(0, 20),
@@ -893,13 +903,6 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
                 volumeDb: 0,
               },
             });
-          } else {
-            addNode('image', wx - 150, wy - 100, {
-              title: a.name.slice(0, 20),
-              mediaUrl: a.url,
-              resolution: a.resolution,
-              status: 'completed',
-            });
           }
           placedCount += 1;
         }
@@ -910,7 +913,7 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
 
     if (uploadedAssets) await refreshAssets();
     if (uploadedSkills) await refreshPromptSkills();
-    if (placedCount > 0) {
+    if (placedCount > 0 && !mediaOnly) {
       pushToast(
         placedCount === 1
           ? `已导入「${files[0].name}」并放置到画布`
@@ -928,30 +931,14 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
     e.target.value = '';
   };
 
-  const handleDragEnter = (e: React.DragEvent) => {
-    if (!e.dataTransfer.types.includes('Files')) return;
-    e.preventDefault();
-    dragEnterDepthRef.current += 1;
-    setIsFileDragOver(true);
-  };
-
   const handleDragOver = (e: React.DragEvent) => {
     if (!e.dataTransfer.types.includes('Files')) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
   };
 
-  const handleDragLeave = (e: React.DragEvent) => {
-    if (!e.dataTransfer.types.includes('Files')) return;
-    e.preventDefault();
-    dragEnterDepthRef.current = Math.max(0, dragEnterDepthRef.current - 1);
-    if (dragEnterDepthRef.current === 0) setIsFileDragOver(false);
-  };
-
   const handleDropFiles = async (e: React.DragEvent) => {
     e.preventDefault();
-    dragEnterDepthRef.current = 0;
-    setIsFileDragOver(false);
     const files = e.dataTransfer.files ? Array.from(e.dataTransfer.files) : [];
     if (!files.length) return;
     const w = screenToWorld(e.clientX, e.clientY);
@@ -1038,9 +1025,7 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
       onMouseUp={handleCanvasMouseUp}
       onDoubleClick={handleDoubleClick}
       onContextMenu={(e) => e.preventDefault()}
-      onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
-      onDragLeave={handleDragLeave}
       onDrop={handleDropFiles}
       className={`relative h-screen w-screen overflow-hidden ${spaceDown ? 'cursor-grab' : toolMode === 'connect' ? 'cursor-crosshair' : 'cursor-default'}`}
     >
@@ -1052,21 +1037,6 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
         className="hidden"
         onChange={handleLocalUpload}
       />
-
-      {/* Sleek External File Drag-and-Drop Overlay */}
-      {isFileDragOver && (
-        <div className="pointer-events-none fixed inset-4 z-[70] flex items-center justify-center rounded-[26px] border-2 border-dashed border-sky-400/80 bg-[#0d1520]/70 backdrop-blur-sm">
-          <div className="flex flex-col items-center gap-2.5 rounded-2xl border border-white/15 bg-[#181a20]/95 px-8 py-6 text-center shadow-2xl">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-500/20 text-sky-300">
-              <Upload className="h-6 w-6" />
-            </div>
-            <div className="text-[15px] font-semibold text-white">松开鼠标，直接拖入画布创建节点</div>
-            <div className="text-[12px] text-zinc-400">
-              支持图片 / 视频 / 音频 / <span className="text-sky-300">ComfyUI 工作流 .json (自动转API)</span> / <span className="text-emerald-300">.md · .txt Skill</span>（Skill 拖到图片/视频上自动连线）
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Exact LibTV Top Bar + Left Vertical Icon Rail + Slide-out Glass Drawer */}
       <LeftSidebar

@@ -1,4 +1,4 @@
-import {videoSize} from '../videoSize'
+import {mediaSize,sourceSize,videoSize} from '../videoSize'
 import {useMinimal,imageMode} from '../minimal'
 import {clearFixed} from '../geometry'
 import { create } from 'zustand';
@@ -328,7 +328,8 @@ function createInitialNode(
       if(preset?.modelPreset)return {...base,...preset,...overrides}
     }catch{}
   }
-  return { ...base, ...overrides, ...(kind==='video'&&overrides?.mediaUrl?videoSize(overrides.resolution):{}) };
+  const dims=kind==='image'&&overrides?.mediaUrl?sourceSize(overrides.resolution):undefined
+  return { ...base, ...overrides, ...(dims?mediaSize(dims.w,dims.h):{}), ...(kind==='video'&&overrides?.mediaUrl?videoSize(overrides.resolution):{}) };
 }
 
 function isVisualUpstreamNode(n: CanvasNode | undefined): boolean {

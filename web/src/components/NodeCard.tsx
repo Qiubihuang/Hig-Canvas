@@ -1,4 +1,4 @@
-import {videoSize} from '../videoSize'
+import {mediaSize,sourceSize,videoSize} from '../videoSize'
 import {previewUrl} from './PreviewTile'
 import { PreviewFrame } from './LocalStudio';
 import React, { useEffect, useRef, useState } from 'react';
@@ -351,9 +351,9 @@ export const NodeCard: React.FC<Props> = ({
                     setVideoDuration(v.duration||node.duration||0)
                     if(!v.videoWidth||!v.videoHeight)return
                     const resolution=v.videoWidth+'×'+v.videoHeight
-                    if(Math.abs(node.height-node.width*v.videoHeight/v.videoWidth)>1)
-                      updateNode(node.id,{...videoSize(resolution),resolution})
-                    else if(node.resolution!==resolution)updateNode(node.id,{resolution})
+                    const size=mediaSize(v.videoWidth,v.videoHeight)
+                    if(node.resolution!==resolution||node.width!==size.width||node.height!==size.height)
+                      updateNode(node.id,{...size,resolution,...(node.resolution!==resolution?videoSize(resolution):{})})
                   }}
                   onTimeUpdate={(e) => setVideoTime(e.currentTarget.currentTime)}
                   className={
@@ -528,9 +528,11 @@ export const NodeCard: React.FC<Props> = ({
                   onLoad={e=>{
                     const {naturalWidth:w,naturalHeight:h}=e.currentTarget;
                     if(!w || !h) return;
-                    const height=Math.max(1,Math.round(node.width*h/w));
                     const resolution=node.resolution||(!previewUrl(node.mediaUrl!,true)?w+'×'+h:undefined)
-                    if(height!==node.height||resolution!==node.resolution) updateNode(node.id,{height,resolution});
+                    const dims=sourceSize(resolution)
+                    const size=dims&&Math.abs(dims.w/dims.h-w/h)<0.005?mediaSize(dims.w,dims.h):mediaSize(w,h)
+                    if(size.width!==node.width||size.height!==node.height||resolution!==node.resolution)
+                      updateNode(node.id,{...size,resolution})
                   }} />
                 <div
                   onMouseDown={(e) => e.stopPropagation()}
