@@ -1,4 +1,4 @@
-import {MEDIA_EDGE,mediaSize,sourceSize,imageResolution,videoResolution} from '../videoSize'
+import {mediaSize,sourceSize,imageResolution,videoResolution} from '../videoSize'
 import {useMinimal} from '../minimal'
 import {alignCards} from '../geometry'
 import {previewUrl} from './PreviewTile'
@@ -876,7 +876,7 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
           if (a.type === 'video'||a.type==='image') {
             const resolution=(await metadata)||a.resolution
             const dims=sourceSize(resolution)
-            const size=dims?mediaSize(dims.w,dims.h):{width:MEDIA_EDGE,height:MEDIA_EDGE}
+            const size=dims?mediaSize(dims.w,dims.h):mediaSize(16,9)
             if(placedCount===0){left=worldX-size.width/2;top=worldY-size.height/2}
             if(placedCount&&placedCount%columns===0){
               left=worldX-firstWidth/2;top+=rowHeight+82;rowHeight=0

@@ -1,4 +1,4 @@
-import {mediaSize,sourceSize,videoSize} from '../videoSize'
+import {emptyMediaSize,mediaSize,sourceSize,videoSize} from '../videoSize'
 import {previewUrl} from './PreviewTile'
 import { PreviewFrame } from './LocalStudio';
 import React, { useEffect, useRef, useState } from 'react';
@@ -69,6 +69,11 @@ export const NodeCard: React.FC<Props> = ({
   onDropOnPort,
 }) => {
   const updateNode = useStudioStore((s) => s.updateNode);
+  useEffect(()=>{
+    if(node.mediaUrl||(node.kind!=='image'&&node.kind!=='video'))return
+    const size=emptyMediaSize(node.aspect)
+    if(size.width!==node.width||size.height!==node.height)updateNode(node.id,size)
+  },[node.id,node.kind,node.aspect,node.mediaUrl,node.width,node.height,updateNode])
   const nodes = useStudioStore((s) => s.nodes);
   const edges = useStudioStore((s) => s.edges);
   const addNode = useStudioStore((s) => s.addNode);

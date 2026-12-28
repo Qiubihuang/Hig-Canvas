@@ -1,8 +1,15 @@
 // World coordinates: zoom affects the whole canvas, never the source resolution.
-export const MEDIA_EDGE=410
+export const MEDIA_EDGE=231
 export function mediaSize(w:number,h:number){
- const scale=MEDIA_EDGE/Math.max(w,h)
- return {width:Math.max(1,Math.round(w*scale)),height:Math.max(1,Math.round(h*scale))}
+ // Keep the short edge fixed. Truncate the long edge to match the 410 × 231 default.
+ if(!(w>0&&h>0))return {width:410,height:MEDIA_EDGE}
+ return w>=h
+   ? {width:Math.floor(MEDIA_EDGE*w/h),height:MEDIA_EDGE}
+   : {width:MEDIA_EDGE,height:Math.floor(MEDIA_EDGE*h/w)}
+}
+export function emptyMediaSize(aspect?:string){
+ const [w,h]=(aspect||'').split(':').map(Number)
+ return mediaSize(w,h)
 }
 export function sourceSize(resolution?:string){
  const match=resolution?.match(/(\d+)\s*[×xX*]\s*(\d+)/)
