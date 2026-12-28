@@ -1,3 +1,4 @@
+import {CanvasTabs} from './CanvasTabs'
 import {useMinimal,toggleMinimal} from '../minimal'
 import {Gallery} from './Gallery'
 import {PreviewTile} from './PreviewTile'
@@ -104,16 +105,8 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
   const projectName = useStudioStore((s) => s.projectName);
   const setProjectName = useStudioStore((s) => s.setProjectName);
   const [toolsVisible,toggleTools]=useState(false);
-  const [openTabs,setOpenTabs]=useState<string[]>([])
-  const [editingCanvas,editCanvas]=useState('');
   const [batch,setBatch]=useState<string[]|null>(null);
-  const canvases = useStudioStore((s) => s.canvases);
   const minimal=useMinimal(s=>s.enabled)
-  const activeCanvasId = useStudioStore((s) => s.activeCanvasId);
-  useEffect(()=>{setOpenTabs(ids=>ids.includes(activeCanvasId)?ids:[...ids,activeCanvasId])},[activeCanvasId])
-  const switchCanvas = useStudioStore((s) => s.switchCanvas);
-  const createCanvas = useStudioStore((s) => s.createCanvas);
-  const deleteCanvas = useStudioStore((s) => s.deleteCanvas);
   const historyPast = useStudioStore((s) => s.historyPast);
   const historyFuture = useStudioStore((s) => s.historyFuture);
   const undo = useStudioStore((s) => s.undo);
@@ -641,95 +634,7 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
 
           <div className="h-3.5 w-px shrink-0 bg-white/10" />
 
-          {/* Multi-Canvas Tabs */}
-          <details className="relative canvas-list" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open=false}}>
-            <summary
-              title="切换或管理画布"
-              className="flex cursor-pointer list-none items-center gap-2 rounded-lg border border-white/[.10] bg-white/[.04] px-3 py-1.5 text-xs font-medium text-zinc-100 transition-colors hover:border-sky-400/45 hover:bg-white/[.08] [&::-webkit-details-marker]:hidden"
-            >
-              <img src="/hig-icons/icon-list-bullets.svg" width="14" alt="画布列表"/>
-            </summary>
-            <div tabIndex={-1} className="absolute left-0 top-10 z-50 w-72 max-h-[70vh] space-y-1 overflow-auto rounded-2xl border border-white/[.10] bg-[#1b1b1f]/95 p-2 shadow-[0_16px_42px_rgba(0,0,0,0.65)] backdrop-blur-xl">
-            <p className="p-2 text-xs text-zinc-500">切换画布 · {canvases.length} 个</p>
-            {canvases.map((cv) => {
-              const isActive = cv.id === activeCanvasId;
-              const cnt = isActive ? nodes.length : cv.nodes.length;
-              return (
-                <div
-                  key={cv.id}
-                  tabIndex={0} onClick={e=>{switchCanvas(cv.id);e.currentTarget.closest("details")!.open=false}}
-                  className={`group flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 text-[11.5px] transition-colors ${
-                    isActive
-                      ? 'border-transparent bg-sky-500/15 text-sky-200'
-                      : 'border-white/[0.06] bg-white/[0.02] text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-200'
-                  }`}
-                >
-                  <Layers className={`h-3 w-3 ${isActive ? 'text-sky-400' : 'text-zinc-500'}`} />
-                  {editingCanvas===cv.id ?
-                    <input autoFocus defaultValue={cv.name} maxLength={80}
-                      aria-label="画布名称" className="w-0 flex-1 rounded border border-sky-400/50 bg-black/30 px-2 py-1 outline-none"
-                      onClick={e=>e.stopPropagation()} onFocus={e=>e.target.select()}
-                      onKeyDown={e=>{
-                        e.stopPropagation();
-                        if(e.nativeEvent.isComposing)return;
-                        if(e.key==='Escape')e.currentTarget.value=cv.name;
-                        if(e.key==='Enter'||e.key==='Escape')e.currentTarget.blur();
-                      }}
-                      onBlur={e=>{
-                        const name=e.currentTarget.value.trim();
-                        if(!name)pushToast('名称不能为空，已保留原名','info')
-                        else if(name!==cv.name&&canvases.some(c=>c.id!==cv.id&&c.name.trim().toLowerCase()===name.toLowerCase()))pushToast('画布名称已存在，已保留原名','info')
-                        else if(name!==cv.name)useStudioStore.setState(s=>({canvases:s.canvases.map(c=>c.id===cv.id?{...c,name}:c)}));
-                        editCanvas('');
-                      }}
-                    />:<span className="flex-1 truncate" title={cv.name}>{cv.name}</span>}
-                  <span className="rounded bg-white/10 px-1 text-[10px] text-zinc-400">{cnt}</span>
-                  <button title="重命名画布" className="px-1 hover:text-sky-300" onClick={e=>{
-                    e.stopPropagation();
-                    editCanvas(cv.id);
-                  }}>✎</button>
-                  {canvases.length > 1 && (
-                    <button
-                      type="button"
-                      title="删除画布"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if(confirm('删除画布「'+cv.name+'」？')) deleteCanvas(cv.id);
-                      }}
-                      className="ml-0.5 rounded p-0.5 text-zinc-500 opacity-0 transition group-hover:opacity-100 hover:bg-white/15 hover:text-rose-300"
-                    >
-                      <X className="h-2.5 w-2.5" />
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-            <button
-              type="button"
-              onClick={e=>{createCanvas();e.currentTarget.closest("details")!.open=false}}
-              className="mt-2 flex w-full items-center gap-2 rounded-xl border border-dashed border-white/15 p-3 text-xs text-zinc-300 hover:bg-white/5"><Plus size={14}/>新建画布</button>
-          </div></details>
-          <div className="hig-tabs">
-            {openTabs.map(id=>canvases.find(c=>c.id===id)).map(cv=>cv&&
-              <div key={cv.id} className="hig-tab" data-active={cv.id===activeCanvasId} ref={el=>{if(el&&cv.id===activeCanvasId&&el.parentElement){
-                const parent=el.parentElement
-                if(el.offsetLeft<parent.scrollLeft||el.offsetLeft+el.offsetWidth>parent.scrollLeft+parent.clientWidth)parent.scrollLeft=el.offsetLeft
-              }}}>
-                <button title={'画布名称 · '+cv.name} onClick={()=>switchCanvas(cv.id)}><img src="/hig-icons/focus.svg" width="13" alt=""/><span>{cv.name}</span></button>
-                <button title="画布操作" onClick={e=>{
-                  const list=e.currentTarget.closest('header')!.querySelector<HTMLDetailsElement>('.canvas-list')!
-                  list.open=true;list.querySelector('summary')?.focus()
-                  if(cv.id!==activeCanvasId)switchCanvas(cv.id)
-                }}>•••</button>
-                <button title="关闭标签，保留画布" onClick={()=>{
-                  const remaining=openTabs.filter(id=>id!==cv.id&&canvases.some(c=>c.id===id))
-                  if(!remaining.length){window.dispatchEvent(new Event('studio-home'));return}
-                  setOpenTabs(remaining)
-                  if(cv.id===activeCanvasId)switchCanvas(remaining[remaining.length-1])
-                }}><X size={13}/></button>
-              </div>)}
-          </div>
-          <button title="新建画布" className="p-1 text-neutral-400 hover:text-white" onClick={()=>createCanvas()}><Plus size={17}/></button>
+          <CanvasTabs key={assetProjectId}/>
           <button type="button" onClick={toggleMinimal} aria-pressed={minimal} title={minimal?'恢复完整编辑器':'切换极简编辑器'}
             className="flex shrink-0 items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-neutral-300 hover:bg-white/10">
             极简模式

@@ -119,7 +119,7 @@ interface StudioState {
 
   setProjectName: (name: string) => void;
   switchCanvas: (canvasId: string) => void;
-  createCanvas: () => void;
+  createCanvas: (copyId?:string) => void;
   deleteCanvas: (canvasId: string) => void;
   pushHistory: () => void;
   batchEdit: (edit: () => void) => void;
@@ -1154,7 +1154,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     });
   },
 
-  createCanvas: () => {
+  createCanvas: (copyId) => {
     const s = get();
     const updatedCanvases = s.canvases.map((c) =>
       c.id === s.activeCanvasId
@@ -1175,6 +1175,29 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       panY: 0,
       zoom: 1,
     };
+    const original=updatedCanvases.find(c=>c.id===copyId)
+    if(original){
+      const copy=structuredClone(original)
+      const ids=new Map(copy.nodes.map(n=>[n.id,uid(n.kind)]))
+      const groups=new Map(copy.groups.map(g=>[g.id,uid('group')]))
+      const remap=(id:string)=>ids.get(id)||id
+      for(const n of copy.nodes){
+        n.id=remap(n.id)
+        n.groupId=n.groupId?groups.get(n.groupId)??null:null
+        if(n.shotLink)n.shotLink.script=remap(n.shotLink.script)
+        if(n.fixedInputs)n.fixedInputs=Object.fromEntries(Object.entries(n.fixedInputs).map(([id,v])=>[remap(id),v]))
+        n.activeJobId=null;n.renderStartedAt=null;n.trial=undefined
+        n.status=n.mediaUrl?'completed':'idle';n.progress=n.mediaUrl?100:0
+      }
+      for(const e of copy.edges){e.id=uid('edge');e.sourceId=remap(e.sourceId);e.targetId=remap(e.targetId)}
+      for(const g of copy.groups){g.id=groups.get(g.id)!;g.nodeIds=g.nodeIds.map(remap)}
+      const base=original.name.slice(0,70)+' 副本'
+      let name=base
+      for(let i=2;names.has(name);i++)name=base+' '+i
+      Object.assign(newPage,copy,{id:newId,name})
+      const cover=localStorage.getItem('cover:'+original.id)
+      if(cover)try{localStorage.setItem('cover:'+newId,cover)}catch{}
+    }
     const nextHistories = {
       ...s.canvasHistories,
       [s.activeCanvasId]: { past: s.historyPast, future: s.historyFuture },
@@ -1182,12 +1205,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     set({
       canvases: [...updatedCanvases, newPage],
       activeCanvasId: newId,
-      nodes: [],
-      edges: [],
-      groups: [],
-      panX: 0,
-      panY: 0,
-      zoom: 1,
+      nodes:newPage.nodes, edges:newPage.edges, groups:newPage.groups,
+      panX:newPage.panX, panY:newPage.panY, zoom:newPage.zoom,
       selectedNodeIds: [],
       selectedEdgeId: null,
       canvasHistories: nextHistories,

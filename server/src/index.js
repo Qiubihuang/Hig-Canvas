@@ -1,3 +1,4 @@
+import {homeProjects} from './homeProjects.js';
 import {importOnce} from './mediaReuse.js';
 import {canvasUpdate} from './canvasUpdate.js';
 import { maintenance } from './maintenance.js';
@@ -1745,6 +1746,7 @@ app.delete('/api/characters/:id', (req, res) => {
   res.json({ ok: true });
 });
 
+app.get('/api/projects/home',(req,res)=>res.json({projects:homeProjects(assetStore,req.query.q)}));
 app.get('/api/projects', (_req,res)=>res.json({projects:assetStore.listProjects()}));
 app.post('/api/projects', (req,res)=>{
   try{assetStore.changeProject(req.body||{});res.json({ok:true})}

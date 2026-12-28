@@ -298,3 +298,17 @@ video:-webkit-full-screen {
 .hig-rail>div:first-child>button>span{font-size:9px;letter-spacing:-.15px;white-space:nowrap}
 .hig-rail>div:first-child>button:last-child>span{font-size:8px}
 [data-sidebar-drawer=true]{left:58px}
+
+.hig-header .hig-tab{width:140px;padding:0 5px 0 8px;gap:1px}
+.hig-tab>button:first-child{height:100%}
+.hig-tab>button:not(:first-child){width:22px;height:24px;justify-content:center;border-radius:6px}
+.hig-tab>button:not(:first-child):hover{background:#ffffff10}
+.hig-tab[data-active=false]:not(:hover)>button:not(:first-child){opacity:0}
+.hig-tab[data-active=true]{background:#242424}
+.hig-tab[data-active=true]>button:last-child{opacity:1}
+.hc-pop{z-index:60;background:#202020;border:1px solid #343434;border-radius:12px;color:#eee;font-size:12px;font-weight:600}
+.hc-row{display:flex;align-items:center;gap:3px;height:32px;border-radius:8px;margin-bottom:2px}
+.hc-row:not(:hover)>button[title="画布操作"]{opacity:0}
+.hc-actions button{display:block;width:100%;text-align:left;padding:0 8px;height:34px;border-radius:7px}
+.hc-row:hover,.hc-actions button:hover{background:#ffffff14}
+.hc-actions button:disabled{opacity:.45}
