@@ -16,6 +16,12 @@ cd Hig-Canvas
 3. 双击 **启动画布.cmd**，浏览器打开 http://127.0.0.1:3196 。保留服务窗口。在设置里连接自己的 Higgsfield 账号。生成会向云端发送提示词和引用素材，可能扣除账号积分。
 4. 剪辑、转码等功能需要另备 FFmpeg 和 FFprobe，放入 `ffmpeg/bin/` 或加入 PATH。服务仅供本机使用，请勿对外开放。
 
+## 参考素材复用
+
+通过文件导入的图片和视频按文件内容去重。重命名不影响复用，重新编码后的文件会作为新素材处理。导入保存在本地，自动估价也可能触发首次上传。估价和生成按账号与工作区共用上传 ID，索引位于 server/data/hf-media。删除此索引不会删除云端文件，但下次会重新上传。请通过画布设置切换账号和工作区，若在外部 CLI 切换，请重启服务。
+
+不会批量删除已有重复文件，也不会自动匹配启用前的云端上传。收到明确的素材失效错误且能定位素材时，仅重新上传对应文件并重试一次。遇到生成超时请先检查官网任务记录。
+
 ## 更新
 
 推荐在「设置 → 软件更新」点击「检查并更新」。请先保存其他标签页，等待任务完成。发现新版后将保存当前画布，打开更新窗口并重启服务，请保留新窗口。旧版本或更新失败时可手动操作。等待任务结束，保存并关闭服务窗口，双击 **update.cmd**，成功后重新启动画布。请使用 Git 克隆，ZIP 下载的目录无法直接更新。脚本仅在 main 分支且已跟踪文件无改动时快进合并，依赖未变会复用已安装的版本。网络失败可重试。若代码已更新但安装中断，重新运行 setup.cmd。
@@ -30,6 +36,6 @@ cd Hig-Canvas
 
 ## 维护
 
-修改代码后执行 `npm run build` 和 `node --test server/test-cloud.mjs server/higgsfield-params.test.mjs`。用 `git status` 检查文件，按文件添加并提交，再执行 `git push origin main`。其他用户运行更新脚本即可获取。
+修改代码后执行 `npm run build` 和 `node --test server/media-reuse.test.mjs server/test-cloud.mjs server/higgsfield-params.test.mjs`。用 `git status` 检查文件，按文件添加并提交，再执行 `git push origin main`。其他用户运行更新脚本即可获取。
 
 基于 Qiyu Studio 修改，保留原 MIT 许可及版权声明，见 [LICENSE](LICENSE)。第三方服务、依赖和素材各自适用其授权条款。

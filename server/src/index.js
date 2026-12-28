@@ -1,3 +1,4 @@
+import {importOnce} from './mediaReuse.js';
 import {canvasUpdate} from './canvasUpdate.js';
 import { maintenance } from './maintenance.js';
 import {gallery} from './gallery.js'
@@ -172,13 +173,15 @@ app.post('/api/higgsfield/workspace',async(req,res)=>{
     const match=(await workspaces()).find(w=>w.id===req.body?.id)
     if(!match)return res.status(400).json({error:'工作区不存在'})
     if(queueManager.jobs.some(j=>['running','queued'].includes(j.status)))return res.status(409).json({error:'请等待生成队列完成'})
-    await comfyBridge.run(['workspace','set',match.id])
+    if(comfyBridge.mediaReuse.active)return res.status(409).json({error:'正在处理参考素材，请稍后切换工作区'})
+    await comfyBridge.mediaReuse.changeIdentity(()=>comfyBridge.run(['workspace','set',match.id]))
     comfyBridge.checked=0
     res.json(await comfyBridge.probe())
   }catch{res.status(400).json({error:'工作区切换失败，请重新检测'})}
 })
 app.post('/api/higgsfield/login',async(req,res)=>{
   if(queueManager.jobs.some(j=>['running','queued'].includes(j.status)))return res.status(409).json({error:'请等待生成队列完成'});
+  if(comfyBridge.mediaReuse.active)return res.status(409).json({error:'正在处理参考素材，请稍后重新授权'});
   try { await comfyBridge.login(); res.json(await comfyBridge.probe()); }
   catch { res.status(400).json({error:'授权未完成，请重试或运行登录脚本。'}); }
 });
@@ -256,7 +259,7 @@ const upload = multer({
     destination: (_req, _file, cb) => cb(null, assetStore.mediaDir),
     filename: (_req, file, cb) => {
       const ext = path.extname(file.originalname) || '.bin';
-      cb(null, `upload_${uuidv4().slice(0, 8)}${ext}`);
+      cb(null, `upload_${uuidv4()}${ext}`);
     },
   }),
   limits: { fileSize: 500 * 1024 * 1024 },
@@ -646,7 +649,7 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
       peaks = await computeWaveformPeaks(req.file.path, 140);
     }
 
-    const asset = assetStore.addAsset({
+    const asset = await importOnce(assetStore,req.file,{
       name: req.file.originalname,
       type,
       url,

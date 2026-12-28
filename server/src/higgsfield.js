@@ -1,3 +1,4 @@
+import {MediaReuse} from './mediaReuse.js';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
@@ -119,7 +120,7 @@ export class Higgsfield {
   mode='cloud'; baseUrl='https://higgsfield.ai'; connected=false; availableModels={};
   previews=new Map();
   waits=new Map();
-  constructor(store){this.store=store}
+  constructor(store){this.store=store;this.mediaReuse=new MediaReuse(this)}
   getActiveProfile(){return {name:'Higgsfield'}}
   getEndpointState(){
     return {mode:this.mode,connected:this.connected,baseUrl:this.baseUrl,activeProfileId:'hf',
@@ -137,12 +138,12 @@ export class Higgsfield {
     }
   }
   async login(){
-    if(!this.pending)this.pending=this.run(['auth','login'],300000).finally(()=>{this.pending=null;this.checked=0});
+    if(!this.pending)this.pending=this.mediaReuse.changeIdentity(()=>this.run(['auth','login'],300000)).finally(()=>{this.pending=null;this.checked=0});
     await this.pending;
   }
   async probe(){
     if(!this.checked || Date.now()-this.checked>(this.connected?60000:8000)){
-      this.connected=await this.run(['workspace','list','--json'],15000).then(async list=>{if(list.some(w=>w.is_selected))return true;if(list.length!==1)return false;await this.run(['workspace','set',list[0].id]);return true}).catch(()=>false);
+      this.connected=await this.run(['workspace','list','--json'],15000).then(async list=>{if(list.some(w=>w.is_selected))return true;if(list.length!==1)return false;await this.mediaReuse.changeIdentity(()=>this.run(['workspace','set',list[0].id]));return true}).catch(()=>false);
       this.checked=Date.now();
     }
     return this.getEndpointState();
@@ -174,12 +175,12 @@ export class Higgsfield {
   async estimate(spec){
     const args=await this.parameters(this.compile(spec).prompt);
     args[1]='cost';
-    return this.run(args,60000);
+    return this.mediaReuse.run(args,60000);
   }
   async queueAndWait(p,{resumeId,onPromptId,onDownload}){
     let id=resumeId;
     if(!id){
-      const result=await this.run(await this.parameters(p),300000);
+      const result=await this.mediaReuse.run(await this.parameters(p),300000);
       id=Array.isArray(result)?result[0]:result.job_id;
       if(typeof id!=='string'||!/^[-\w]+$/.test(id))throw Error('未识别任务编号，请先核对官网历史，避免重复扣分');
       onPromptId(id);
