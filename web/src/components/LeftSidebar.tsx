@@ -624,17 +624,18 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
               autoFocus
               value={projectName}
               onChange={(e) => setProjectName(e.target.value)}
-              onBlur={() => {setProjectName(projectName.trim() || "Hig画布");setEditingTitle(false)}}
+              onBlur={() => {setProjectName(projectName.trim() || "未命名项目");setEditingTitle(false)}}
               onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
               className="w-36 rounded-md bg-white/10 px-2 py-0.5 text-[12.5px] text-white outline-none select-text"
             />
           ) : (
             <button
               type="button"
-              title={"项目名称 · "+projectName} onClick={() => setEditingTitle(true)}
-              className="max-w-[140px] truncate rounded-md px-1.5 py-0.5 text-[12.5px] font-medium text-zinc-200 hover:bg-white/[0.07]"
+              title={"项目名称 · "+projectName+"（点击重命名）"} onClick={() => setEditingTitle(true)}
+              className="flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[12.5px] font-medium text-zinc-200 hover:bg-white/[0.07]"
             >
-              {projectName}
+              <FolderClosed aria-hidden="true" size={14} strokeWidth={1.6} className="shrink-0 text-zinc-400" />
+              <span className="truncate">{projectName}</span>
             </button>
           )}
 

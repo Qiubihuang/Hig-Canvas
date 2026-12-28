@@ -671,7 +671,7 @@ function hasAnyPendingNodes(nodes: CanvasNode[], canvases: CanvasTabPage[], acti
 let batchingHistory=false;
 export const useStudioStore = create<StudioState>((set, get) => ({
   projectId:'legacy',
-  projectName: 'Hig画布',
+  projectName: '未命名项目',
   canvases: [{ id: 'canvas-1', name: '画布 1', nodes: [], edges: [], groups: [], panX: 0, panY: 0, zoom: 1 }],
   activeCanvasId: 'canvas-1',
   nodes: [],
@@ -750,9 +750,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       const savedProj = projRes?.project as Record<string, unknown> | null;
       if (savedProj && (replaceProject || get().nodes.length === 0)) {
         patch.projectId=String(savedProj.projectId||'legacy');
-        patch.projectName='Hig画布';
+        patch.projectName='未命名项目';
         if (replaceProject) Object.assign(patch, {activeSidebarTab:null,editorDockOpen:false,selectedNodeIds:[],selectedEdgeId:null,historyPast:[],historyFuture:[],canvasHistories:{},expandedPanelNodeId:null});
-        if (typeof savedProj.projectName === 'string' && savedProj.projectName && savedProj.projectName!=='未命名项目') {
+        if (typeof savedProj.projectName === 'string' && savedProj.projectName.trim()) {
           patch.projectName = savedProj.projectName;
         }
         if (Array.isArray(savedProj.canvases) && savedProj.canvases.length > 0) {

@@ -40,11 +40,20 @@ export function ProjectMenu(){
    finally{setBusy(false)}
  }
  async function show(next:View){
-   setOpen(false);setName('');setView(next);setError('');
+   setOpen(false);setName(next==='create'?'未命名项目':'');setView(next);setError('');
    if(next==='refresh')return run('refresh');
-   if(next!=='list')return;
+   if(next!=='list'&&next!=='create')return;
    setBusy(true);
-   try{setProjects((await api.listProjects()).projects)}
+   try{
+     const rows=(await api.listProjects()).projects
+     setProjects(rows)
+     if(next==='create'){
+       const used=new Set([...rows.map(p=>p.name),projectName])
+       let suggested='未命名项目'
+       for(let i=2;used.has(suggested);i++)suggested='未命名项目 '+i
+       setName(current=>current==='未命名项目'?suggested:current)
+     }
+   }
    catch(err){setError((err as Error).message)}
    finally{setBusy(false)}
  }
@@ -74,7 +83,7 @@ export function ProjectMenu(){
          <Layers size={16}/><span className="flex-1 truncate">{p.active?projectName:p.name}</span>
          <span className="text-xs">{p.active?'当前 · ':''}{p.active?count:p.count} 张画布</span></button><button title="置顶" onClick={()=>toggle(p.id,'pin')}>{flag(p.id,'pin')?'★':'☆'}</button><button className="shrink-0 text-xs text-zinc-400" onClick={()=>toggle(p.id,'archive')}>{archived?'移出':'归档'}</button></div>)}
        {view==='create'&&<form onSubmit={e=>{e.preventDefault();if(!busy&&name.trim())run('create')}}>
-         <input autoFocus maxLength={80} placeholder="输入项目名称" className="mb-4 w-full select-text rounded-lg border border-white/10 bg-black/25 p-3 outline-none focus:border-sky-400" value={name} onChange={e=>setName(e.target.value)}/>
+         <input key={busy?"loading":"ready"} autoFocus disabled={busy} onFocus={e=>e.currentTarget.select()} maxLength={80} placeholder="输入项目名称" className="mb-4 w-full select-text rounded-lg border border-white/10 bg-black/25 p-3 outline-none focus:border-sky-400" value={name} onChange={e=>setName(e.target.value)}/>
          <button disabled={!name.trim()||busy} className="w-full rounded-lg bg-sky-500 py-2 text-white disabled:opacity-40">创建项目</button>
        </form>}
        {view==='delete'&&<><p className="break-words leading-6 text-zinc-300">将删除「{projectName}」和其中的 {count} 张画布。素材、生成记录和已有快照会保留。可在创作台的项目页恢复最近 10 个已删除项目。</p>
