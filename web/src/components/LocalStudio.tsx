@@ -1,3 +1,4 @@
+import {ExpandableText} from './ExpandableText'
 import {useEffect,useState} from 'react';
 import {useStudioStore} from '../store/studioStore';
 import type {AssetItem,CanvasNode,QueueJobItem,WorkflowValues} from '../types/canvas';
@@ -73,7 +74,7 @@ export function Health({id}:{id:string}){
    return ()=>{alive=false;window.removeEventListener('models-updated',load)};
  },[id]);
  if(error||!report)return <div className="text-[10px] text-zinc-400">{error||'检查本地依赖中…'}</div>;
- return <details className="my-1 break-words text-[11px] text-zinc-400"><summary className={'cursor-pointer '+(report.errors.length?'text-red-300':report.notes.length?'text-amber-300':'text-emerald-300')}>{report.errors.length?'预检异常 · '+report.errors.length:report.notes.length?'需核对 · '+report.notes.length:'节点与模型匹配'}</summary>
+ return <details className="my-1 break-words text-[11px] text-zinc-400"><summary className={'cursor-pointer '+(report.errors.length?'text-red-300':report.notes.length?'text-amber-300':'text-ui-300')}>{report.errors.length?'预检异常 · '+report.errors.length:report.notes.length?'需核对 · '+report.notes.length:'节点与模型匹配'}</summary>
  {[...report.errors,...report.notes].map((v,i)=><p key={i}>{v}</p>)}</details>
 }
 export type {Report};
@@ -83,8 +84,8 @@ export function Ports({report,values,change,custom}:{report:Report;values:Workfl
  return <div className="mt-3 space-y-2">
  {report.errors.map((v,i)=><p key={i} className="break-all text-red-300">{v}</p>)}
  {report.notes.map((v,i)=><p key={i} className="text-amber-300">{v}</p>)}
- {custom&&<label className="block">负向提示词 · 需工作流映射<textarea className={style} value={values.$negative??''} placeholder="留空沿用原工作流" onChange={e=>put('$negative',e.target.value)}/></label>}
- {custom&&!!report.bindings?.length&&<details open><summary className="cursor-pointer text-sky-300">画布参数绑定 · 仅本节点生效</summary>
+ {custom&&<div className="block">负向提示词 · 需工作流映射<ExpandableText aria-label="负向提示词" caption="负向提示词" className={style} value={values.$negative??''} placeholder="留空沿用原工作流" onChange={e=>put('$negative',e.target.value)}/></div>}
+ {custom&&!!report.bindings?.length&&<details open><summary className="cursor-pointer text-ui-300">画布参数绑定 · 仅本节点生效</summary>
  <p>同步会替换对应输入连线。H3 时长按 24 fps 换算，其他帧率请沿用工作流。</p>
  {report.bindings.map(i=>{
  const key='bind:'+JSON.stringify([i.id,i.type,i.key]);
@@ -94,7 +95,7 @@ export function Ports({report,values,change,custom}:{report:Report;values:Workfl
  {i.port==='text'?<><option value="prompt">使用画布提示词</option><option value="negative">使用负向提示词</option></>:<option value="sync">{i.port==='audio'?'跟随画布静音':i.port==='duration'?'同步 H3 时长':i.port==='width'?'同步宽度':'同步高度'}</option>}
  </select></label>})}</details>}
  {report.outputs.length>1&&<label className="block">主输出 · 用于画布和下游<select className={style} value={values.$output??''} onChange={e=>put('$output',e.target.value)}><option value="">自动选择</option>{report.outputs.map(o=><option key={o.id} value={o.id}>#{o.id} · {o.type}</option>)}</select></label>}
- {!!report.inputs.length&&custom&&<details open><summary className="cursor-pointer text-sky-300">有效素材输入 · 按画布连线顺序</summary>
+ {!!report.inputs.length&&custom&&<details open><summary className="cursor-pointer text-ui-300">有效素材输入 · 按画布连线顺序</summary>
  {report.inputs.map(i=>{
    const key=JSON.stringify([i.id,i.type,i.key]);
    return <label className="mt-2 block truncate" key={key}>#{i.id} {i.type} · {i.file}<select className={style} value={values[key]??''} onChange={e=>put(key,e.target.value)}>
@@ -104,7 +105,7 @@ export function Ports({report,values,change,custom}:{report:Report;values:Workfl
    {Array.from({length:Math.max(12,report.inputs.length)},(_,j)=><option key={j} value={j}>参考图 {j+1}</option>)}</>}
    </select></label>
  })}</details>}
- {!!report.models.length&&<details><summary className="cursor-pointer text-sky-300">模型和 LoRA · {report.models.length} 个加载项</summary>
+ {!!report.models.length&&<details><summary className="cursor-pointer text-ui-300">模型和 LoRA · {report.models.length} 个加载项</summary>
  {report.models.map(m=>{
    const key=JSON.stringify([m.id,m.type,m.key]);
    return <label key={key} className="mt-2 block">#{m.id} · {m.key}<select className={style} value={values[key]??''} onChange={e=>put(key,e.target.value)}>
@@ -127,7 +128,7 @@ export function ModelIndex(){
  };
  const shown=models.filter(m=>(!category||m.category===category)&&m.name.toLowerCase().includes(query.toLowerCase()));
  return <details className="border-b border-white/10 p-3 text-xs text-zinc-300" onToggle={e=>{if(e.currentTarget.open&&!models.length&&!busy)refresh()}}>
-   <summary className="cursor-pointer text-sky-300">本地模型管理 · {models.length||'读取索引'}</summary>
+   <summary className="cursor-pointer text-ui-300">本地模型管理 · {models.length||'读取索引'}</summary>
    <div className="my-2 flex gap-1"><input className="min-w-0 flex-1 rounded bg-black/30 p-1" placeholder="搜索模型" value={query} onChange={e=>search(e.target.value)}/>
    <select className="max-w-24 bg-zinc-900" value={category} onChange={e=>filter(e.target.value)}><option value="">全部类型</option>{[...new Set(models.map(m=>m.category))].map(c=><option key={c}>{c}</option>)}</select>
    <button className={btn} disabled={busy} onClick={refresh}>{busy?'读取中':'刷新'}</button></div>
@@ -171,7 +172,7 @@ export function RecipeActions({asset,close}:{asset:AssetItem;close:()=>void}){
    }catch(e){warn(e as Error)}
  }
  return <>
- {asset.recipeId&&<><button className="block w-full p-2 text-left text-sky-300" onClick={()=>restore(false)}>还原为新节点</button><button className="block w-full p-2 text-left" onClick={()=>restore(true)}>导出实际工作流 JSON</button></>}
+ {asset.recipeId&&<><button className="block w-full p-2 text-left text-ui-300" onClick={()=>restore(false)}>还原为新节点</button><button className="block w-full p-2 text-left" onClick={()=>restore(true)}>导出实际工作流 JSON</button></>}
  <button className="block w-full p-2 text-left" onClick={()=>local('reveal',{id:asset.id}).then(close).catch(warn)}>定位本地文件</button>
  </>
 }

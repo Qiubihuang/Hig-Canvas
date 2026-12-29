@@ -1,3 +1,4 @@
+import {ExpandableText} from './ExpandableText'
 import {PreviewTile} from './PreviewTile'
 import React, { useState } from 'react';
 import { X, Film, Image as ImageIcon, AudioLines, Plus, Users, Trash2, Upload } from 'lucide-react';
@@ -171,7 +172,7 @@ export const AssetHistoryModal: React.FC = () => {
                   type="button"
                   onClick={() => setFilter(t)}
                   className={`rounded-full px-3 py-1 transition-colors ${
-                    filter === t ? 'bg-sky-500/20 text-sky-300 border border-sky-400/40' : 'bg-white/[0.05] text-zinc-400 hover:text-zinc-200'
+                    filter === t ? 'bg-ui-500/20 text-ui-300 border border-ui-400/40' : 'bg-white/[0.05] text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
                   {t === 'all' ? '全部' : t === 'video' ? '视频' : t === 'image' ? '图片' : '音频'}
@@ -194,7 +195,7 @@ export const AssetHistoryModal: React.FC = () => {
                       {a.type === "image"||a.type === "video" ? (
  <PreviewTile url={a.url} name={a.name} video={a.type==="video"}/>
  ) : (
-                        <AudioLines className="h-8 w-8 text-sky-400" />
+                        <AudioLines className="h-8 w-8 text-ui-400" />
                       )}
                       <span className="absolute left-2 top-2 rounded bg-black/65 px-1.5 py-0.5 text-[10px] text-zinc-200">
                         {a.type === 'video' ? 'VIDEO' : a.type === 'image' ? 'IMAGE' : 'AUDIO'}
@@ -214,7 +215,7 @@ export const AssetHistoryModal: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => applyAsset(a)}
-                          className="rounded-lg bg-sky-500/20 px-2.5 py-1 text-[11px] font-medium text-sky-300 hover:bg-sky-500/35 hover:text-white"
+                          className="rounded-lg bg-ui-500/20 px-2.5 py-1 text-[11px] font-medium text-ui-300 hover:bg-ui-500/35 hover:text-white"
                         >
                           {targetNodeId ? '填入当前节点' : '加入画布'}
                         </button>
@@ -241,7 +242,7 @@ export const AssetHistoryModal: React.FC = () => {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <span className="text-[13px] font-medium text-zinc-100">{c.name}</span>
-                      <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] text-sky-300">{c.tag}</span>
+                      <span className="rounded bg-ui-500/15 px-1.5 py-0.5 text-[10px] text-ui-300">{c.tag}</span>
                     </div>
                     <p className="mt-1 line-clamp-2 text-[11.5px] text-zinc-400">{c.description}</p>
                     <div className="mt-2 flex items-center gap-2">
@@ -270,7 +271,7 @@ export const AssetHistoryModal: React.FC = () => {
                           pushToast(`已在画布创建角色锚点「${c.name}」`, 'success');
                           closeAssetModal();
                         }}
-                        className="rounded-lg bg-sky-500/20 px-2.5 py-1 text-[11px] text-sky-300 hover:bg-sky-500/35"
+                        className="rounded-lg bg-ui-500/20 px-2.5 py-1 text-[11px] text-ui-300 hover:bg-ui-500/35"
                       >
                         {targetNodeId ? '绑定到当前节点' : '生成画布角色节点'}
                       </button>
@@ -306,21 +307,21 @@ export const AssetHistoryModal: React.FC = () => {
                   placeholder="身份标签（主角 / 配角 / 场景）"
                   className="w-full rounded-xl bg-white/[0.06] px-3 py-2 text-zinc-100 placeholder-zinc-500 outline-none select-text"
                 />
-                <textarea
+                <ExpandableText caption="角色外形与服装"
                   rows={2}
                   value={charDesc}
                   onChange={(e) => setCharDesc(e.target.value)}
                   placeholder="中文外形与服装描述..."
                   className="w-full resize-none rounded-xl bg-white/[0.06] px-3 py-2 text-zinc-100 placeholder-zinc-500 outline-none select-text"
                 />
-                <textarea
+                <ExpandableText caption="角色一致性提示词"
                   rows={3}
                   value={charPrompt}
                   onChange={(e) => setCharPrompt(e.target.value)}
                   placeholder="MiniMax H3 Ref2VA 英文一致性提示词..."
                   className="w-full resize-none rounded-xl bg-white/[0.06] px-3 py-2 text-zinc-100 placeholder-zinc-500 outline-none select-text"
                 />
-                <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-white/[0.15] py-2.5 text-zinc-300 hover:border-sky-400/50">
+                <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-white/[0.15] py-2.5 text-zinc-300 hover:border-ui-400/50">
                   <Upload className="h-3.5 w-3.5" />
                   <span>{charImg ? '已上传定妆照 ✓' : '上传角色参考图（可选）'}</span>
                   <input type="file" accept="image/*" className="hidden" onChange={handleCharImgUpload} />

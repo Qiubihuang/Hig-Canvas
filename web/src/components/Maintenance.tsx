@@ -85,7 +85,7 @@ function useMaintenance(onDone?:()=>void){
 export function PackButton({action,onDone}:{action:'gallery'|'expressions';onDone:()=>void}){
   const {data,busy,pending,message,start,error}=useMaintenance(onDone);
   if(!data?.windows || data[action]&&!pending&&!error)return null;
-  return <div className="flex flex-wrap items-center gap-2 text-xs text-sky-300">
+  return <div className="flex flex-wrap items-center gap-2 text-xs text-ui-300">
     <button className={button} disabled={busy} onClick={()=>start(action)}>
       {action==='gallery'?'从 GitHub 下载安装 · 1.1 GB':'下载并安装表情包 · 56 MB'}
     </button>
@@ -107,16 +107,16 @@ export function Maintenance(){
       {d.busy&&<p className="text-amber-300">请等待渲染队列与创作任务完成后再更新。</p>}
       <div className="flex flex-wrap gap-2">
         <button className={button} disabled={blocked} onClick={()=>start('check')}>检查更新</button>
-        <button className={button+' text-sky-300'} disabled={blocked||d.busy} onClick={()=>start('update')}>一键更新</button>
+        <button className={button+' text-ui-300'} disabled={blocked||d.busy} onClick={()=>start('update')}>一键更新</button>
         <button className={button} disabled={blocked||d.busy} onClick={()=>start('repair')}>{d.portable?'修复程序与组件':'切换到整合版'}</button>
         {d.rollback&&<button className={button} disabled={blocked||d.busy} onClick={()=>start('rollback')}>回退上一版</button>}
       </div>
-      {message&&<p role="status" className={error||p.phase==='error'?'text-amber-300':'text-sky-300'}>{message}</p>}
+      {message&&<p role="status" className={error||p.phase==='error'?'text-amber-300':'text-ui-300'}>{message}</p>}
     </section>
     <section className={section}>
       <h3 className="text-sm font-medium text-zinc-100">本机环境</h3>
       {Object.entries({ffmpeg:'视频合成 · FFmpeg',ffprobe:'媒体分析 · FFprobe',documents:'文档读写 · 独立 Python'}).map(([k,label])=>
-        <div key={k} className="flex justify-between">{label}<span className={d.checks[k]?'text-emerald-300':'text-amber-300'}>{d.checks[k]===null?'检查中':d.checks[k]?'已就绪':'需修复'}</span></div>)}
+        <div key={k} className="flex justify-between">{label}<span className={d.checks[k]?'text-ui-300':'text-amber-300'}>{d.checks[k]===null?'检查中':d.checks[k]?'已就绪':'需修复'}</span></div>)}
       {needsRepair&&<p className="text-amber-300">可在上方安装整合版组件，无需修改 ComfyUI 的 Python 环境。</p>}
       <div className="flex justify-between">ComfyUI<span>{d.connected?'已连接':'请启动自己的 ComfyUI 或设置引擎路径'}</span></div>
     </section>

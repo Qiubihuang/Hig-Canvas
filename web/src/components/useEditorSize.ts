@@ -9,7 +9,7 @@ function savedSize(){
   return null
 }
 
-export function useEditorSize(view:Size,x:number,bottom:number,sidebar:boolean,minimal:boolean,id:string){
+export function useEditorSize(view:Size,x:number,bottom:number,sidebar:boolean,id:string){
   const ref=useRef<HTMLDivElement>(null)
   const [expanded,setExpanded]=useState(false)
   const [size,resize]=useState(savedSize)
@@ -17,13 +17,13 @@ export function useEditorSize(view:Size,x:number,bottom:number,sidebar:boolean,m
   const before=useRef<DOMRect|null>(null)
   const animation=useRef<Animation|null>(null)
   const drag=useRef<{x:number,y:number,w:number,h:number}|null>(null)
-  const leftSafe=sidebar&&view.w>=970?392:74
+  const leftSafe=expanded?14:sidebar&&view.w>=970?392:74
   const maxW=Math.max(1,view.w-leftSafe-14)
-  const maxH=Math.max(1,view.h-68)
-  const width=Math.min(maxW,expanded?Math.max(668,size?.w??800):minimal?536:668)
+  const maxH=Math.max(1,view.h-32)
+  const width=Math.min(maxW,expanded?Math.max(668,size?.w??800):668)
   const height=Math.min(maxH,Math.max(390,size?.h??Math.round(view.h*.85)))
-  const left=Math.max(leftSafe,Math.min(expanded?(origin?.left??(view.w+leftSafe-width)/2):x-width/2,view.w-width-14))
-  const top=expanded?Math.max(52,Math.min(origin?.top??52,view.h-height-16)):bottom+8
+  const left=Math.max(leftSafe,Math.min(expanded?(origin?.left??(view.w-width)/2):x-width/2,view.w-width-14))
+  const top=expanded?Math.max(16,Math.min(origin?.top??(view.h-height)/2,view.h-height-16)):bottom+8
   const toggle=()=>{
     const el=ref.current
     before.current=el?.getBoundingClientRect()??null
@@ -39,7 +39,7 @@ export function useEditorSize(view:Size,x:number,bottom:number,sidebar:boolean,m
     anchor(null)
     before.current=null
     animation.current?.cancel()
-  },[id,minimal])
+  },[id])
   useLayoutEffect(()=>{
     const el=ref.current,from=before.current
     before.current=null

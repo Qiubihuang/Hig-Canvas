@@ -1,6 +1,6 @@
 import {spawnSync} from 'node:child_process'
 import {createInterface} from 'node:readline/promises'
-import {resolveCli,agentClients} from './server/src/agentClients.js'
+import {resolveCli,agentClients,clientEnv} from './server/src/agentClients.js'
 import {testAssistant} from './server/src/assistantSetup.js'
 import path from 'node:path'
 import fs from 'node:fs'
@@ -10,15 +10,15 @@ async function ask(text){
   const rl=createInterface({input:process.stdin,output:process.stdout})
   try{return (await rl.question(text)).trim()}finally{rl.close()}
 }
-function run([file,...args],cwd=os.homedir()){
-  const r=spawnSync(file,args,{stdio:'inherit',cwd,shell:false})
+function run([file,...args],cwd=os.homedir(),env=process.env){
+  const r=spawnSync(file,args,{stdio:'inherit',cwd,shell:false,env})
   if(r.error)throw r.error
   return r.status===0
 }
 async function main(){
   const clients=agentClients()
   console.log('Hig画布 · 对话助手设置（仅安装你选择的工具）')
-  clients.forEach((c,i)=>console.log(i+1,c.label,c.installed?'已检测到':'未安装'))
+  if(!process.argv[2])clients.forEach((c,i)=>console.log(i+1,c.label,c.installed?'已检测到':'未安装'))
   const key=process.argv[2]||clients[Number(await ask('选择助手编号，回车退出 > '))-1]?.id
   if(!clients.some(c=>c.id===key))return
   let cmd=resolveCli(key)
@@ -37,13 +37,13 @@ async function main(){
     cmd=resolveCli(key)
     if(!cmd||cmd.some(p=>p.endsWith('codebuddy-lite-wb.mjs')))throw Error('未找到独立 CLI，请检查安装结果')
   }
-  const action=await ask('1 登录或检查账号   2 测试对话（使用少量额度）   回车退出 > ')
+  const action=process.argv[2]?'1':await ask('1 登录或检查账号   2 测试对话（使用少量额度）   回车退出 > ')
   if(action==='2'){console.log(await testAssistant(key));return}
   if(action!=='1')return
   if(key==='workbuddy'){
-    console.log('请按腾讯命令行提示登录。已登录可直接退出。需要切换账户时输入 /login。')
+    console.log('WorkBuddy · 画布独立登录。国内账号请选择 Chinese Site，海外账号请选择 International Site。如果已进入对话，请输入 /login 重新授权。授权完成后输入 /exit 关闭此终端，回到画布点击「验证连接」。')
     const dir=fs.mkdtempSync(path.join(os.tmpdir(),'hig-login-'))
-    run(cmd,dir)
+    run(cmd,dir,clientEnv(key,true))
     return
   }
   if(run([...cmd,'login','status']))return

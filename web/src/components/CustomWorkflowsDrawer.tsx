@@ -512,7 +512,7 @@ export const CustomWorkflowsDrawer: React.FC = () => {
       <div className="flex items-center justify-between border-b border-white/[0.06] px-4 py-3">
         <div className="flex items-center gap-2">
           <span className="text-[13.5px] font-medium text-white">自定义工作流</span>
-          <span className="rounded-full bg-sky-500/[0.18] px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
+          <span className="rounded-full bg-ui-500/[0.18] px-1.5 py-0.5 text-[10px] font-medium text-ui-300">
             {customWorkflows.length}
           </span>
         </div>
@@ -522,7 +522,7 @@ export const CustomWorkflowsDrawer: React.FC = () => {
             onClick={() => setShowGuide((v) => !v)}
             title="如何从 ComfyUI 导出 API JSON"
             className={`rounded-lg p-1 transition-colors ${
-              showGuide ? 'bg-sky-500/20 text-sky-300' : 'text-zinc-400 hover:bg-white/[0.08] hover:text-white'
+              showGuide ? 'bg-ui-500/20 text-ui-300' : 'text-zinc-400 hover:bg-white/[0.08] hover:text-white'
             }`}
           >
             <HelpCircle className="h-4 w-4" />
@@ -540,8 +540,8 @@ export const CustomWorkflowsDrawer: React.FC = () => {
       <ModelIndex/>
       {/* Collapsible Fan Export Guide */}
       {showGuide && (
-        <div className="mx-3 mt-2.5 rounded-xl border border-sky-400/25 bg-sky-500/10 p-2.5 text-[11px] leading-relaxed text-sky-100/90">
-          <div className="mb-1 font-medium text-sky-200">如何导入你自己的 ComfyUI 工作流？</div>
+        <div className="mx-3 mt-2.5 rounded-xl border border-ui-400/25 bg-ui-500/10 p-2.5 text-[11px] leading-relaxed text-ui-100/90">
+          <div className="mb-1 font-medium text-ui-200">如何导入你自己的 ComfyUI 工作流？</div>
           <div>1. <span className="text-white font-medium">普通画布 JSON & API JSON 均支持</span>！微信/网上拿到的 `.json` 直接点下方「导入工作流」或拖到画布里即可。</div>
           <div>2. 如导入普通画布 JSON，系统会自动向当前已连接的本地/云端 ComfyUI 读取节点定义并转为可执行 API 格式。</div>
           <div>3. 确认自动识别的提示词、首尾帧、种子端口后点保存，即可在画布节点模型下拉框一键切换！</div>
@@ -555,7 +555,7 @@ export const CustomWorkflowsDrawer: React.FC = () => {
             <button
               type="button"
               onClick={() => apiFileRef.current?.click()}
-              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-sky-500/[0.22] border border-sky-400/35 px-2.5 py-2 text-[12px] font-medium text-sky-100 hover:bg-sky-500/[0.32] transition-colors"
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-ui-500/[0.22] border border-ui-400/35 px-2.5 py-2 text-[12px] font-medium text-ui-100 hover:bg-ui-500/[0.32] transition-colors"
             >
               <Upload className="h-3.5 w-3.5" />
               <span>手动导入 JSON</span>
@@ -566,7 +566,7 @@ export const CustomWorkflowsDrawer: React.FC = () => {
               title="直接粘贴 ComfyUI API JSON 文本"
               className={`flex items-center justify-center gap-1 rounded-xl border px-2.5 py-2 text-[11.5px] transition-colors ${
                 pasteMode
-                  ? 'border-sky-400/50 bg-sky-500/[0.18] text-sky-200'
+                  ? 'border-ui-400/50 bg-ui-500/[0.18] text-ui-200'
                   : 'border-white/[0.09] bg-white/[0.04] text-zinc-300 hover:bg-white/[0.08]'
               }`}
             >
@@ -586,8 +586,8 @@ export const CustomWorkflowsDrawer: React.FC = () => {
             }}
             className={`flex w-full items-center justify-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11.5px] font-medium transition-colors ${
               detectOpen
-                ? 'border-violet-400/50 bg-violet-500/20 text-violet-100'
-                : 'border-violet-400/30 bg-violet-500/10 text-violet-200 hover:bg-violet-500/20'
+                ? 'border-ui-400/50 bg-ui-500/20 text-ui-100'
+                : 'border-ui-400/30 bg-ui-500/10 text-ui-200 hover:bg-ui-500/20'
             }`}
           >
             {detectLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ScanSearch className="h-3.5 w-3.5" />}
@@ -595,14 +595,14 @@ export const CustomWorkflowsDrawer: React.FC = () => {
           </button>
 
           {detectOpen && (
-            <div className="rounded-xl border border-violet-400/25 bg-black/40 p-2 space-y-1.5">
+            <div className="rounded-xl border border-ui-400/25 bg-black/40 p-2 space-y-1.5">
               <div className="flex items-center justify-between gap-1 text-[10px] text-zinc-400">
                 <span className="truncate">{detectSourceLabel || '扫描 ComfyUI workflows 目录'}</span>
                 <button
                   type="button"
                   disabled={detectLoading}
                   onClick={() => handleScanComfyWorkflows(true)}
-                  className="flex shrink-0 items-center gap-0.5 text-sky-300 hover:text-sky-200 disabled:opacity-50"
+                  className="flex shrink-0 items-center gap-0.5 text-ui-300 hover:text-ui-200 disabled:opacity-50"
                 >
                   <RefreshCw className={`h-2.5 w-2.5 ${detectLoading ? 'animate-spin' : ''}`} />
                   <span>刷新</span>
@@ -646,7 +646,7 @@ export const CustomWorkflowsDrawer: React.FC = () => {
                             type="button"
                             disabled={busy}
                             onClick={() => handleImportDetectedWorkflow(item, 'save')}
-                            className="rounded-md border border-sky-400/35 bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-medium text-sky-100 hover:bg-sky-500/30 disabled:opacity-50"
+                            className="rounded-md border border-ui-400/35 bg-ui-500/20 px-1.5 py-0.5 text-[10px] font-medium text-ui-100 hover:bg-ui-500/30 disabled:opacity-50"
                           >
                             {busy ? '导入中…' : item.importedWorkflowId ? '重导' : '一键导入'}
                           </button>
@@ -665,7 +665,7 @@ export const CustomWorkflowsDrawer: React.FC = () => {
               onClick={() => packFileRef.current?.click()}
               className="flex flex-1 items-center justify-center gap-1 rounded-lg border border-white/[0.08] bg-white/[0.03] px-2 py-1.5 text-[11px] text-zinc-300 hover:bg-white/[0.08] hover:text-white"
             >
-              <PackageOpen className="h-3 w-3 text-emerald-400" />
+              <PackageOpen className="h-3 w-3 text-ui-400" />
               <span>导入分享包</span>
             </button>
             <a
@@ -675,7 +675,7 @@ export const CustomWorkflowsDrawer: React.FC = () => {
                 customWorkflows.length === 0 ? 'pointer-events-none opacity-40' : ''
               }`}
             >
-              <Download className="h-3 w-3 text-sky-400" />
+              <Download className="h-3 w-3 text-ui-400" />
               <span>导出分享包</span>
             </a>
           </div>
@@ -710,7 +710,7 @@ export const CustomWorkflowsDrawer: React.FC = () => {
                       pushToast('粘贴内容不是合法的 JSON 格式', 'error');
                     }
                   }}
-                  className="rounded-lg bg-sky-500/25 border border-sky-400/40 px-2.5 py-1 text-[11px] font-medium text-sky-100 hover:bg-sky-500/35"
+                  className="rounded-lg bg-ui-500/25 border border-ui-400/40 px-2.5 py-1 text-[11px] font-medium text-ui-100 hover:bg-ui-500/35"
                 >
                   解析并配置映射
                 </button>
@@ -748,7 +748,7 @@ export const CustomWorkflowsDrawer: React.FC = () => {
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5 text-[12.5px] font-medium text-white">
-                <Sparkles className="h-3.5 w-3.5 text-sky-400" />
+                <Sparkles className="h-3.5 w-3.5 text-ui-400" />
                 <span>{draft.id ? '编辑自定义工作流' : '配置工作流映射'}</span>
               </div>
               <button
@@ -767,7 +767,7 @@ export const CustomWorkflowsDrawer: React.FC = () => {
                 onClick={() => setDraft({ ...draft, kind: 'image' })}
                 className={`flex items-center justify-center gap-1.5 rounded-xl border py-1.5 text-[11.5px] transition-colors ${
                   draft.kind === 'image'
-                    ? 'border-sky-400/50 bg-sky-500/20 text-white font-medium'
+                    ? 'border-ui-400/50 bg-ui-500/20 text-white font-medium'
                     : 'border-white/[0.08] bg-white/[0.03] text-zinc-400 hover:text-zinc-200'
                 }`}
               >
@@ -778,7 +778,7 @@ export const CustomWorkflowsDrawer: React.FC = () => {
                 onClick={() => setDraft({ ...draft, kind: 'video' })}
                 className={`flex items-center justify-center gap-1.5 rounded-xl border py-1.5 text-[11.5px] transition-colors ${
                   draft.kind === 'video'
-                    ? 'border-sky-400/50 bg-sky-500/20 text-white font-medium'
+                    ? 'border-ui-400/50 bg-ui-500/20 text-white font-medium'
                     : 'border-white/[0.08] bg-white/[0.03] text-zinc-400 hover:text-zinc-200'
                 }`}
               >
@@ -794,7 +794,7 @@ export const CustomWorkflowsDrawer: React.FC = () => {
                   value={draft.label}
                   onChange={(e) => setDraft({ ...draft, label: e.target.value })}
                   placeholder="例如：Flux.2 电影写实 / Wan2.2 图生视频"
-                  className="w-full rounded-lg border border-white/[0.09] bg-black/40 px-2.5 py-1.5 text-[12px] text-white outline-none select-text focus:border-sky-400/50"
+                  className="w-full rounded-lg border border-white/[0.09] bg-black/40 px-2.5 py-1.5 text-[12px] text-white outline-none select-text focus:border-ui-400/50"
                 />
               </div>
               <div className="grid grid-cols-2 gap-2">
@@ -804,7 +804,7 @@ export const CustomWorkflowsDrawer: React.FC = () => {
                     value={draft.tag}
                     onChange={(e) => setDraft({ ...draft, tag: e.target.value })}
                     placeholder="如：我的Flux"
-                    className="w-full rounded-lg border border-white/[0.09] bg-black/40 px-2 py-1 text-[11.5px] text-white outline-none select-text focus:border-sky-400/50"
+                    className="w-full rounded-lg border border-white/[0.09] bg-black/40 px-2 py-1 text-[11.5px] text-white outline-none select-text focus:border-ui-400/50"
                   />
                 </div>
                 <div>
@@ -815,7 +815,7 @@ export const CustomWorkflowsDrawer: React.FC = () => {
                     max={150}
                     value={draft.defaultSteps}
                     onChange={(e) => setDraft({ ...draft, defaultSteps: Math.max(1, Number(e.target.value) || 20) })}
-                    className="w-full rounded-lg border border-white/[0.09] bg-black/40 px-2 py-1 text-[11.5px] text-white outline-none select-text focus:border-sky-400/50"
+                    className="w-full rounded-lg border border-white/[0.09] bg-black/40 px-2 py-1 text-[11.5px] text-white outline-none select-text focus:border-ui-400/50"
                   />
                 </div>
               </div>
@@ -825,7 +825,7 @@ export const CustomWorkflowsDrawer: React.FC = () => {
                   value={draft.desc}
                   onChange={(e) => setDraft({ ...draft, desc: e.target.value })}
                   placeholder="例如：支持连线参考图与中文提示词"
-                  className="w-full rounded-lg border border-white/[0.09] bg-black/40 px-2.5 py-1 text-[11.5px] text-zinc-200 outline-none select-text focus:border-sky-400/50"
+                  className="w-full rounded-lg border border-white/[0.09] bg-black/40 px-2.5 py-1 text-[11.5px] text-zinc-200 outline-none select-text focus:border-ui-400/50"
                 />
               </div>
             </div>
@@ -839,7 +839,7 @@ export const CustomWorkflowsDrawer: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowAdvancedMap((v) => !v)}
-                  className="flex items-center gap-0.5 text-[10.5px] text-sky-300 hover:text-sky-200"
+                  className="flex items-center gap-0.5 text-[10.5px] text-ui-300 hover:text-ui-200"
                 >
                   <span>{showAdvancedMap ? '收起高级项' : '展开全部'}</span>
                   {showAdvancedMap ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
@@ -853,7 +853,7 @@ export const CustomWorkflowsDrawer: React.FC = () => {
                   <div key={mf.key}>
                     <div className="mb-0.5 flex items-center justify-between">
                       <span className="text-[10.5px] text-zinc-300">{mf.label}</span>
-                      {curVal && <span className="text-[9.5px] text-emerald-400">已绑定</span>}
+                      {curVal && <span className="text-[9.5px] text-ui-400">已绑定</span>}
                     </div>
                     <select
                       value={curVal}
@@ -866,7 +866,7 @@ export const CustomWorkflowsDrawer: React.FC = () => {
                           },
                         })
                       }
-                      className="w-full rounded-lg border border-white/[0.09] bg-[#141418] px-2 py-1.5 text-[11px] text-zinc-200 outline-none focus:border-sky-400/50"
+                      className="w-full rounded-lg border border-white/[0.09] bg-[#141418] px-2 py-1.5 text-[11px] text-zinc-200 outline-none focus:border-ui-400/50"
                     >
                       <option value="">— 不绑定（保持 JSON 原值）—</option>
                       {options.map((opt) => (
@@ -893,7 +893,7 @@ export const CustomWorkflowsDrawer: React.FC = () => {
                 type="button"
                 disabled={saving}
                 onClick={handleSaveDraft}
-                className="flex flex-[2] items-center justify-center gap-1.5 rounded-xl bg-sky-500 py-2 text-[12px] font-semibold text-zinc-950 hover:bg-sky-400 disabled:opacity-50"
+                className="flex flex-[2] items-center justify-center gap-1.5 rounded-xl bg-ui-500 py-2 text-[12px] font-semibold text-zinc-950 hover:bg-ui-400 disabled:opacity-50"
               >
                 <Check className="h-3.5 w-3.5" />
                 <span>{saving ? '保存中…' : '保存到工作流列表'}</span>
@@ -912,7 +912,7 @@ export const CustomWorkflowsDrawer: React.FC = () => {
             <button
               type="button"
               onClick={() => apiFileRef.current?.click()}
-              className="mt-4 flex items-center gap-1.5 rounded-xl border border-sky-400/40 bg-sky-500/[0.18] px-3.5 py-2 text-[11.5px] font-medium text-sky-200 hover:bg-sky-500/[0.28]"
+              className="mt-4 flex items-center gap-1.5 rounded-xl border border-ui-400/40 bg-ui-500/[0.18] px-3.5 py-2 text-[11.5px] font-medium text-ui-200 hover:bg-ui-500/[0.28]"
             >
               <Plus className="h-3.5 w-3.5" /> 导入第一个 ComfyUI 工作流
             </button>
@@ -934,7 +934,7 @@ export const CustomWorkflowsDrawer: React.FC = () => {
               return (
                 <div
                   key={wf.id+wf.updatedAt}
-                  className="group rounded-xl border border-white/[0.08] bg-white/[0.03] p-2.5 transition-colors hover:border-sky-400/35 hover:bg-white/[0.05]"
+                  className="group rounded-xl border border-white/[0.08] bg-white/[0.03] p-2.5 transition-colors hover:border-ui-400/35 hover:bg-white/[0.05]"
                 >
                   <Health id={wf.id}/>
                   <div className="flex items-start justify-between gap-2">
@@ -943,8 +943,8 @@ export const CustomWorkflowsDrawer: React.FC = () => {
                         <span
                           className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[9.5px] font-medium shrink-0 ${
                             wf.kind === 'video'
-                              ? 'bg-violet-500/20 text-violet-200'
-                              : 'bg-emerald-500/20 text-emerald-200'
+                              ? 'bg-ui-500/20 text-ui-200'
+                              : 'bg-ui-500/20 text-ui-200'
                           }`}
                         >
                           {wf.kind === 'video' ? <Play className="h-2.5 w-2.5" /> : <ImageIcon className="h-2.5 w-2.5" />}
@@ -954,7 +954,7 @@ export const CustomWorkflowsDrawer: React.FC = () => {
                       </div>
                       {wf.desc && <div className="mt-1 line-clamp-2 text-[10.5px] text-zinc-400">{wf.desc}</div>}
                     </div>
-                    <span className="shrink-0 rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-sky-300">
+                    <span className="shrink-0 rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-ui-300">
                       {wf.tag || '自定义'}
                     </span>
                   </div>
@@ -967,7 +967,7 @@ export const CustomWorkflowsDrawer: React.FC = () => {
                     {mappedChips.map((chip) => (
                       <span
                         key={chip}
-                        className="rounded bg-sky-500/[0.12] px-1.5 py-0.5 text-[9.5px] text-sky-300/90"
+                        className="rounded bg-ui-500/[0.12] px-1.5 py-0.5 text-[9.5px] text-ui-300/90"
                       >
                         {chip}
                       </span>
@@ -979,7 +979,7 @@ export const CustomWorkflowsDrawer: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleApplyOrSpawn(wf)}
-                      className="flex flex-1 items-center justify-center gap-1 rounded-lg bg-sky-500/[0.18] px-2 py-1 text-[11px] font-medium text-sky-200 hover:bg-sky-500/30"
+                      className="flex flex-1 items-center justify-center gap-1 rounded-lg bg-ui-500/[0.18] px-2 py-1 text-[11px] font-medium text-ui-200 hover:bg-ui-500/30"
                     >
                       <Plus className="h-3 w-3" />
                       <span>{canApplyToSelected ? '应用到节点' : '新建节点'}</span>
@@ -1010,7 +1010,7 @@ export const CustomWorkflowsDrawer: React.FC = () => {
                       href={`/api/custom-workflows/export?id=${encodeURIComponent(wf.id)}`}
                       download
                       title="导出单个工作流分享包"
-                      className="flex h-6 w-6 items-center justify-center rounded-lg text-zinc-400 hover:bg-white/10 hover:text-sky-300"
+                      className="flex h-6 w-6 items-center justify-center rounded-lg text-zinc-400 hover:bg-white/10 hover:text-ui-300"
                     >
                       <Download className="h-3 w-3" />
                     </a>
@@ -1035,7 +1035,7 @@ export const CustomWorkflowsDrawer: React.FC = () => {
                     return (
                       <div className="mt-2 rounded-xl border border-white/[0.08] bg-black/35 p-2 text-[10.5px] space-y-2">
                         {allReady ? (
-                          <div className="flex items-center gap-1.5 text-emerald-300">
+                          <div className="flex items-center gap-1.5 text-ui-300">
                             <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                             <span>插件与模型全部就绪，可直接运行！</span>
                           </div>
@@ -1083,7 +1083,7 @@ export const CustomWorkflowsDrawer: React.FC = () => {
                                         </div>
                                       </div>
                                       {p.installedOnDisk ? (
-                                        <span className="shrink-0 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9.5px] text-emerald-300">
+                                        <span className="shrink-0 rounded bg-ui-500/20 px-1.5 py-0.5 text-[9.5px] text-ui-300">
                                           已装待重启
                                         </span>
                                       ) : rep.canInstallLocally ? (
@@ -1091,7 +1091,7 @@ export const CustomWorkflowsDrawer: React.FC = () => {
                                           type="button"
                                           disabled={installingId === wf.id}
                                           onClick={() => handleInstallPlugins(wf, [p.repoUrl])}
-                                          className="shrink-0 rounded bg-sky-500/20 px-1.5 py-0.5 text-[9.5px] text-sky-200 hover:bg-sky-500/35 disabled:opacity-50"
+                                          className="shrink-0 rounded bg-ui-500/20 px-1.5 py-0.5 text-[9.5px] text-ui-200 hover:bg-ui-500/35 disabled:opacity-50"
                                         >
                                           安装
                                         </button>
@@ -1100,7 +1100,7 @@ export const CustomWorkflowsDrawer: React.FC = () => {
                                           href={p.repoUrl.replace(/\.git$/i, '')}
                                           target="_blank"
                                           rel="noreferrer"
-                                          className="shrink-0 text-sky-300 hover:underline"
+                                          className="shrink-0 text-ui-300 hover:underline"
                                         >
                                           GitHub
                                         </a>
@@ -1122,12 +1122,12 @@ export const CustomWorkflowsDrawer: React.FC = () => {
                             {rep.missingModels.length > 0 && (
                               <div className="space-y-1">
                                 <div className="flex flex-wrap items-center justify-between gap-1.5">
-                                  <span className="font-medium text-sky-200">
+                                  <span className="font-medium text-ui-200">
                                     缺少 {rep.missingModels.length} 个模型权重
                                   </span>
                                   {rep.totalMissingModelSizeLabel && (
                                     <span
-                                      className="rounded-full border border-sky-400/25 bg-sky-500/10 px-2 py-0.5 text-[9.5px] font-medium text-sky-200"
+                                      className="rounded-full border border-ui-400/25 bg-ui-500/10 px-2 py-0.5 text-[9.5px] font-medium text-ui-200"
                                       title="下载前请确认对应磁盘分区剩余空间充足"
                                     >
                                       {rep.hasEstimatedModelSizes ? '预计共需约 ' : '共需 '}
@@ -1144,9 +1144,9 @@ export const CustomWorkflowsDrawer: React.FC = () => {
                                   const isUrlOpen = urlInputKey === dlKey;
                                   const sizeBadgeCls =
                                     m.sizeSource === 'exact'
-                                      ? 'border-emerald-400/35 bg-emerald-500/15 text-emerald-200'
+                                      ? 'border-ui-400/35 bg-ui-500/15 text-ui-200'
                                       : m.sizeSource === 'catalog'
-                                        ? 'border-sky-400/35 bg-sky-500/15 text-sky-200'
+                                        ? 'border-ui-400/35 bg-ui-500/15 text-ui-200'
                                         : m.sizeSource === 'estimated'
                                           ? 'border-amber-400/30 bg-amber-500/[0.12] text-amber-200'
                                           : 'border-white/10 bg-white/[0.04] text-zinc-500';
@@ -1163,7 +1163,7 @@ export const CustomWorkflowsDrawer: React.FC = () => {
                                       key={m.filename}
                                       className="rounded-lg bg-white/[0.04] px-2 py-1.5 space-y-1.5"
                                     >
-                                      <div className="flex gap-3 text-[11px] text-sky-300">
+                                      <div className="flex gap-3 text-[11px] text-ui-300">
                                         <button onClick={()=>window.dispatchEvent(new Event('studio-api-settings'))}>连接大模型 API</button>
                                         <button disabled={isBusy} onClick={async()=>{
                                           setDownloadingModelKey(dlKey);
@@ -1198,7 +1198,7 @@ export const CustomWorkflowsDrawer: React.FC = () => {
                                             href={m.modelScopeSearchUrl}
                                             target="_blank"
                                             rel="noreferrer"
-                                            className="inline-flex items-center gap-0.5 text-sky-300 hover:underline"
+                                            className="inline-flex items-center gap-0.5 text-ui-300 hover:underline"
                                           >
                                             魔搭 <ExternalLink className="h-2.5 w-2.5" />
                                           </a>
@@ -1220,7 +1220,7 @@ export const CustomWorkflowsDrawer: React.FC = () => {
                                             disabled={isBusy}
                                             onClick={() => triggerModelFileUpload(wf, m)}
                                             title="选择已下载到本地的权重文件，自动重命名并归位到正确目录"
-                                            className="flex flex-1 items-center justify-center gap-1 rounded-md border border-emerald-400/30 bg-emerald-500/15 px-1.5 py-1 text-[10px] font-medium text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
+                                            className="flex flex-1 items-center justify-center gap-1 rounded-md border border-ui-400/30 bg-ui-500/15 px-1.5 py-1 text-[10px] font-medium text-ui-200 hover:bg-ui-500/25 disabled:opacity-50"
                                           >
                                             {uploadingModelKey === dlKey ? (
                                               <Loader2 className="h-2.5 w-2.5 animate-spin" />
@@ -1235,7 +1235,7 @@ export const CustomWorkflowsDrawer: React.FC = () => {
                                               type="button"
                                               disabled={isBusy}
                                               onClick={() => handleDownloadModel(wf, m)}
-                                              className="flex flex-1 items-center justify-center gap-1 rounded-md bg-sky-500/25 px-1.5 py-1 text-[10px] font-medium text-sky-100 hover:bg-sky-500/35 disabled:opacity-50"
+                                              className="flex flex-1 items-center justify-center gap-1 rounded-md bg-ui-500/25 px-1.5 py-1 text-[10px] font-medium text-ui-100 hover:bg-ui-500/35 disabled:opacity-50"
                                             >
                                               {downloadingModelKey === dlKey ? (
                                                 <Loader2 className="h-2.5 w-2.5 animate-spin" />
@@ -1255,11 +1255,11 @@ export const CustomWorkflowsDrawer: React.FC = () => {
                                               title="粘贴魔搭 / HF / 镜像站 HTTPS 下载直链，自动下载到正确目录"
                                               className={`flex flex-1 items-center justify-center gap-1 rounded-md border px-1.5 py-1 text-[10px] font-medium transition-colors disabled:opacity-50 ${
                                                 isUrlOpen
-                                                  ? 'border-sky-400/50 bg-sky-500/25 text-white'
+                                                  ? 'border-ui-400/50 bg-ui-500/25 text-white'
                                                   : 'border-white/10 bg-white/[0.05] text-zinc-200 hover:bg-white/10'
                                               }`}
                                             >
-                                              <Link2 className="h-2.5 w-2.5 text-sky-300" />
+                                              <Link2 className="h-2.5 w-2.5 text-ui-300" />
                                               <span>粘贴直链下载</span>
                                             </button>
                                           )}
@@ -1273,13 +1273,13 @@ export const CustomWorkflowsDrawer: React.FC = () => {
                                               value={urlDraft}
                                               onChange={(e) => setUrlDraft(e.target.value)}
                                               placeholder="粘贴 https://... 模型直链"
-                                              className="min-w-0 flex-1 rounded-md border border-white/[0.12] bg-black/50 px-2 py-1 font-mono text-[10px] text-white placeholder-zinc-500 outline-none select-text focus:border-sky-400/60"
+                                              className="min-w-0 flex-1 rounded-md border border-white/[0.12] bg-black/50 px-2 py-1 font-mono text-[10px] text-white placeholder-zinc-500 outline-none select-text focus:border-ui-400/60"
                                             />
                                             <button
                                               type="button"
                                               disabled={!urlDraft.trim() || isBusy}
                                               onClick={() => handleDownloadModel(wf, m, urlDraft)}
-                                              className="shrink-0 rounded-md bg-sky-500 px-2 py-1 text-[10px] font-semibold text-zinc-950 hover:bg-sky-400 disabled:opacity-40"
+                                              className="shrink-0 rounded-md bg-ui-500 px-2 py-1 text-[10px] font-semibold text-zinc-950 hover:bg-ui-400 disabled:opacity-40"
                                             >
                                               {downloadingModelKey === dlKey ? '下载中' : '下载'}
                                             </button>
@@ -1292,7 +1292,7 @@ export const CustomWorkflowsDrawer: React.FC = () => {
                                                   正在读取远程文件体积…
                                                 </span>
                                               ) : probedUrlSize.sizeLabel ? (
-                                                <span className="text-emerald-300">
+                                                <span className="text-ui-300">
                                                   直链实测大小：{probedUrlSize.sizeLabel}
                                                 </span>
                                               ) : (

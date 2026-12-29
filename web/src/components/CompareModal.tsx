@@ -150,7 +150,7 @@ export const CompareModal: React.FC = () => {
               title="2x 局部细节放大检视"
               className={`px-2.5 h-7 rounded-lg border text-[11px] flex items-center gap-1 transition ${
                 zoomed
-                  ? 'bg-sky-500/25 border-sky-400/50 text-sky-200'
+                  ? 'bg-ui-500/25 border-ui-400/50 text-ui-200'
                   : 'bg-white/[0.06] border-white/10 text-zinc-200 hover:bg-white/[0.12]'
               }`}
             >
@@ -160,7 +160,7 @@ export const CompareModal: React.FC = () => {
             <a
               href={compareModal.afterUrl}
               download
-              className="px-3 h-7 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/35 text-sky-200 text-[11px] font-medium flex items-center gap-1 transition"
+              className="px-3 h-7 rounded-lg bg-ui-500/20 hover:bg-ui-500/30 border border-ui-400/35 text-ui-200 text-[11px] font-medium flex items-center gap-1 transition"
             >
               <Download className="w-3 h-3" />
               下载高清{isVideo ? '成片' : '图'}
@@ -257,13 +257,13 @@ export const CompareModal: React.FC = () => {
           <div className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-black/75 border border-white/15 text-[11px] font-medium text-zinc-200 pointer-events-none">
             原{isVideo ? '片' : '图'} Before
           </div>
-          <div className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-sky-500/80 border border-sky-300/40 text-[11px] font-medium text-white pointer-events-none">
+          <div className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-ui-500/80 border border-ui-300/40 text-[11px] font-medium text-white pointer-events-none">
             超分精修 After
           </div>
 
           {/* Divider Line + Handle */}
           <div
-            className="absolute top-0 bottom-0 w-0.5 bg-white shadow-[0_0_16px_rgba(56,189,248,0.9)] pointer-events-none"
+            className="absolute top-0 bottom-0 w-0.5 bg-white shadow-[0_0_16px_rgba(210,210,210,0.9)] pointer-events-none"
             style={{ left: `${splitPct}%` }}
           >
             <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-9 h-9 rounded-full bg-white text-zinc-950 shadow-xl flex items-center justify-center">
@@ -305,7 +305,7 @@ export const CompareModal: React.FC = () => {
               step={0.02}
               value={Math.min(curTime, duration || 1)}
               onChange={(e) => syncSeek(Number(e.target.value))}
-              className="flex-1 accent-sky-400 cursor-pointer"
+              className="flex-1 accent-ui-400 cursor-pointer"
             />
             <span className="font-mono text-zinc-300 tabular-nums shrink-0">
               {curTime.toFixed(2)}s / {duration.toFixed(2)}s
@@ -314,7 +314,7 @@ export const CompareModal: React.FC = () => {
               type="button"
               onClick={toggleSlowMo}
               className={`px-2.5 h-7 rounded-lg border text-[11px] shrink-0 ${
-                slowMo ? 'bg-amber-500/20 border-amber-400/50 text-amber-200' : 'bg-white/[0.06] border-white/10 text-zinc-300'
+                slowMo ? 'bg-white/15 border-white/40 text-white' : 'bg-white/[0.06] border-white/10 text-zinc-300'
               }`}
             >
               {slowMo ? '0.5x 慢放' : '1.0x 原速'}

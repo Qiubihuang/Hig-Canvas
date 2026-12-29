@@ -1,3 +1,4 @@
+import {ExpandableText} from '../ExpandableText'
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   X,
@@ -46,7 +47,6 @@ import type {
 } from '../../types/canvas';
 import { useStudioStore } from '../../store/studioStore';
 import { api } from '../../services/api';
-import { NewBadge } from '../NewBadge';
 
 interface Props {
   node: CanvasNode;
@@ -128,7 +128,16 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
   const [targetSec, setTargetSec] = useState(scriptData.targetDurationSec || 60);
   const [shotCount, setShotCount] = useState(scriptData.shotCount || 6);
   const [shots, setShots] = useState<ScriptShot[]>(scriptData.shots || []);
-  useEffect(()=>{if(node.scriptData?.shots)setShots(node.scriptData.shots)},[node.scriptData?.shots])
+  useEffect(()=>{
+    const data=node.scriptData
+    setShots(data?.shots??[])
+    setStory(data?.story??'')
+    setTargetSec(data?.targetDurationSec??60)
+    setShotCount(data?.shotCount??6)
+    setBible(data?.bible??null)
+    setSelectedSkillId(data?.selectedSkillId??'storyboard_cinema_h3')
+    setActiveView(data?.activeView??'script')
+  },[node.scriptData])
   const [bible, setBible] = useState<ScriptBible | null>(scriptData.bible || null);
   const [selectedSkillId, setSelectedSkillId] = useState<string>(
     scriptData.selectedSkillId || 'storyboard_cinema_h3'
@@ -244,18 +253,19 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape'||e.defaultPrevented||e.isComposing||document.fullscreenElement||
+          document.querySelector('dialog[open],.look-mask,.expansion-shade')) return;
       if (auditPopoverOpen) {
         setAuditPopoverOpen(false);
       } else if (thinkingPopoverOpen) {
         setThinkingPopoverOpen(false);
       } else if (agentPaneOpen) {
         setAgentPaneOpen(false);
-      }
+      } else onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [auditPopoverOpen, thinkingPopoverOpen, agentPaneOpen]);
+  }, [auditPopoverOpen, thinkingPopoverOpen, agentPaneOpen,onClose]);
 
   // Debounced background quality check whenever shots or character/style lock changes
   useEffect(() => {
@@ -899,9 +909,9 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
   const auditPillStyle = !auditReport
     ? 'border-white/10 bg-white/[0.04] text-zinc-400'
     : auditReport.score >= 92
-      ? 'border-emerald-400/35 bg-emerald-500/[0.12] text-emerald-200 hover:bg-emerald-500/20'
+      ? 'border-ui-400/35 bg-ui-500/[0.12] text-ui-200 hover:bg-ui-500/20'
       : auditReport.score >= 75
-        ? 'border-sky-400/35 bg-sky-500/[0.12] text-sky-200 hover:bg-sky-500/20'
+        ? 'border-ui-400/35 bg-ui-500/[0.12] text-ui-200 hover:bg-ui-500/20'
         : 'border-amber-400/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25';
 
   // Reusable spacious Storyboard Table component (used in both `script` and `table` tabs)
@@ -919,7 +929,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
           <button
             type="button"
             onClick={() => switchView('cast')}
-            className="flex items-center gap-1 rounded-full border border-indigo-400/30 bg-indigo-500/[0.12] px-2.5 py-0.5 text-[11px] font-medium text-indigo-200 hover:bg-indigo-500/[0.22] transition-colors shrink-0"
+            className="flex items-center gap-1 rounded-full border border-ui-400/30 bg-ui-500/[0.12] px-2.5 py-0.5 text-[11px] font-medium text-ui-200 hover:bg-ui-500/[0.22] transition-colors shrink-0"
             title="点击查看或编辑全片角色外观、定妆提示词与场景光线设定"
           >
             <Users className="h-3 w-3 shrink-0" />
@@ -954,7 +964,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                   type="button"
                   disabled={agentBusy}
                   onClick={() => handleSendAgentMsg(auditReport.fixPrompt)}
-                  className="rounded-full border border-violet-400/40 bg-violet-500/20 px-2 py-0.5 text-[10.5px] font-medium text-violet-100 hover:bg-violet-500/35 disabled:opacity-40"
+                  className="rounded-full border border-ui-400/40 bg-ui-500/20 px-2 py-0.5 text-[10.5px] font-medium text-ui-100 hover:bg-ui-500/35 disabled:opacity-40"
                   title="让分镜Agent自动修复全部检查告警"
                 >
                   ✨ 一键修
@@ -972,7 +982,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                       {auditReport.errorCount > 0 ? (
                         <ShieldAlert className="h-4 w-4 text-amber-300" />
                       ) : (
-                        <ShieldCheck className="h-4 w-4 text-emerald-300" />
+                        <ShieldCheck className="h-4 w-4 text-ui-300" />
                       )}
                       <span>
                         出片体检 {auditReport.score}/100（通过 {auditReport.passedCount}/{auditReport.totalShots} 镜）
@@ -988,7 +998,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                   </div>
                   <div className="max-h-[260px] divide-y divide-white/[0.06] overflow-y-auto px-3.5 py-2 text-[11px]">
                     {auditReport.issues.length === 0 ? (
-                      <div className="py-4 text-center text-emerald-300">
+                      <div className="py-4 text-center text-ui-300">
                         全部镜头已通过出片前检查：无否定词、三段式完整、景别与首尾帧衔接合理。
                       </div>
                     ) : (
@@ -1007,7 +1017,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                               </span>
                               <span className="font-medium text-zinc-100">{it.title}</span>
                               {it.shotNumbers?.length > 0 && (
-                                <span className="text-[10px] text-sky-300">#{it.shotNumbers.join(', #')}</span>
+                                <span className="text-[10px] text-ui-300">#{it.shotNumbers.join(', #')}</span>
                               )}
                             </div>
                             <div className="text-[10.5px] text-zinc-300">{it.detail}</div>
@@ -1021,7 +1031,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                                 const targetShot = shots.find((x) => x.shotNumber === it.shotNumber);
                                 if (targetShot) handleRefineSingleShot(targetShot);
                               }}
-                              className="shrink-0 rounded-lg border border-white/10 bg-white/[0.05] px-2 py-1 text-[10px] text-violet-200 hover:bg-violet-500/25 disabled:opacity-40"
+                              className="shrink-0 rounded-lg border border-white/10 bg-white/[0.05] px-2 py-1 text-[10px] text-ui-200 hover:bg-ui-500/25 disabled:opacity-40"
                             >
                               修第 #{it.shotNumber} 镜
                             </button>
@@ -1036,7 +1046,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                         type="button"
                         disabled={agentBusy}
                         onClick={() => handleSendAgentMsg(auditReport.fixPrompt)}
-                        className="flex items-center gap-1.5 rounded-lg bg-violet-500/85 px-3 py-1 text-[11px] font-medium text-white hover:bg-violet-500 disabled:opacity-40"
+                        className="flex items-center gap-1.5 rounded-lg bg-ui-600 px-3 py-1 text-[11px] font-medium text-white hover:bg-neutral-600 disabled:opacity-40"
                       >
                         <Sparkles className="h-3.5 w-3.5" />
                         <span>让分镜Agent 一键全部修复</span>
@@ -1057,17 +1067,17 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                   setThinkingPopoverOpen((v) => !v);
                   setAuditPopoverOpen(false);
                 }}
-                className="flex items-center gap-1 rounded-full border border-violet-400/25 bg-violet-500/10 px-2.5 py-0.5 text-[10.5px] text-violet-200 hover:bg-violet-500/20"
+                className="flex items-center gap-1 rounded-full border border-ui-400/25 bg-ui-500/10 px-2.5 py-0.5 text-[10.5px] text-ui-200 hover:bg-ui-500/20"
               >
                 <Brain className="h-3 w-3" />
                 <span>导演构思</span>
               </button>
               {thinkingPopoverOpen && (
                 <div
-                  className="absolute left-0 top-8 z-40 w-[440px] max-w-[78vw] overflow-hidden rounded-2xl border border-violet-400/25 bg-[#181720]/[0.92] shadow-[0_20px_60px_rgba(0,0,0,0.75)] backdrop-blur-xl"
+                  className="absolute left-0 top-8 z-40 w-[440px] max-w-[78vw] overflow-hidden rounded-2xl border border-ui-400/25 bg-[#1b1b1b]/[0.92] shadow-[0_20px_60px_rgba(0,0,0,0.75)] backdrop-blur-xl"
                   onMouseDown={(e) => e.stopPropagation()}
                 >
-                  <div className="flex items-center justify-between border-b border-white/[0.08] px-3.5 py-2 text-[11.5px] text-violet-200">
+                  <div className="flex items-center justify-between border-b border-white/[0.08] px-3.5 py-2 text-[11.5px] text-ui-200">
                     <span className="flex items-center gap-1.5 font-medium">
                       <Brain className="h-3.5 w-3.5" />
                       <span>导演构思记录 {breakdownProvider ? `· ${breakdownProvider}` : ''}</span>
@@ -1080,7 +1090,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                       <X className="h-3.5 w-3.5" />
                     </button>
                   </div>
-                  <div className="max-h-[240px] overflow-y-auto px-3.5 py-2.5 text-[11px] leading-relaxed text-violet-100/85 whitespace-pre-wrap select-text">
+                  <div className="max-h-[240px] overflow-y-auto px-3.5 py-2.5 text-[11px] leading-relaxed text-ui-100/85 whitespace-pre-wrap select-text">
                     {directorThinking}
                   </div>
                 </div>
@@ -1111,7 +1121,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
             type="button"
             disabled={exportingFmt !== null}
             onClick={() => handleExportDoc('xlsx')}
-            className="flex items-center gap-1 rounded-lg border border-emerald-400/30 bg-emerald-500/[0.12] px-2 py-1 text-[10.5px] text-emerald-200 hover:bg-emerald-500/[0.22] disabled:opacity-50"
+            className="flex items-center gap-1 rounded-lg border border-ui-400/30 bg-ui-500/[0.12] px-2 py-1 text-[10.5px] text-ui-200 hover:bg-ui-500/[0.22] disabled:opacity-50"
           >
             {exportingFmt === 'xlsx' ? <Loader2 className="h-3 w-3 animate-spin" /> : <FileSpreadsheet className="h-3 w-3" />}
             Excel
@@ -1120,7 +1130,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
             type="button"
             disabled={exportingFmt !== null}
             onClick={() => handleExportDoc('docx')}
-            className="flex items-center gap-1 rounded-lg border border-sky-400/30 bg-sky-500/[0.12] px-2 py-1 text-[10.5px] text-sky-200 hover:bg-sky-500/[0.22] disabled:opacity-50"
+            className="flex items-center gap-1 rounded-lg border border-ui-400/30 bg-ui-500/[0.12] px-2 py-1 text-[10.5px] text-ui-200 hover:bg-ui-500/[0.22] disabled:opacity-50"
           >
             {exportingFmt === 'docx' ? <Loader2 className="h-3 w-3 animate-spin" /> : <FileText className="h-3 w-3" />}
             Word
@@ -1189,7 +1199,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                     <td className="px-2.5 py-2.5 align-top">
                       <div className="flex flex-col items-center gap-1">
                         <div className="flex items-center gap-1">
-                          <span className="font-semibold text-sky-400">#{s.shotNumber}</span>
+                          <span className="font-semibold text-ui-400">#{s.shotNumber}</span>
                           {rowIssues.length > 0 && (
                             <span
                               title={rowIssues.map((it) => `[${it.title}] ${it.detail}`).join('\n')}
@@ -1224,7 +1234,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                         value={s.location || ''}
                         onChange={(e) => updateShot(idx, { location: e.target.value })}
                         placeholder="所在场景名"
-                        className="w-full rounded-md border border-indigo-400/20 bg-indigo-500/[0.07] px-2 py-1 text-[10.5px] text-indigo-100 placeholder-indigo-300/40 outline-none select-text"
+                        className="w-full rounded-md border border-ui-400/20 bg-ui-500/[0.07] px-2 py-1 text-[10.5px] text-ui-100 placeholder-ui-300/40 outline-none select-text"
                       />
                       <input
                         value={s.scale}
@@ -1240,7 +1250,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                       />
                     </td>
                     <td className="px-2 py-2.5 align-top space-y-1">
-                      <textarea
+                      <ExpandableText historyNode={node.id} caption="分镜提示词"
                         rows={4}
                         value={s.h3Prompt}
                         onChange={(e) => updateShot(idx, { h3Prompt: e.target.value })}
@@ -1268,7 +1278,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                       />
                     </td>
                     <td className="px-2 py-2.5 align-top">
-                      <textarea
+                      <ExpandableText historyNode={node.id} caption="对白与声音"
                         rows={5}
                         value={s.dialogueAudio}
                         onChange={(e) => updateShot(idx, { dialogueAudio: e.target.value })}
@@ -1277,7 +1287,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                     </td>
                     <td className="px-2 py-2.5 align-top space-y-1.5">
                       <div className="flex items-center gap-1 rounded-md bg-white/[0.05] px-2 py-1 text-[10.5px] text-zinc-200">
-                        <Users className="h-3 w-3 text-sky-400 shrink-0" />
+                        <Users className="h-3 w-3 text-ui-400 shrink-0" />
                         <select
                           value={s.character}
                           onChange={(e) => updateShot(idx, { character: e.target.value })}
@@ -1298,7 +1308,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                       <select
                         value={s.recommendedMode}
                         onChange={(e) => updateShot(idx, { recommendedMode: e.target.value as VideoGenMode })}
-                        className="w-full rounded-md bg-sky-500/15 px-2 py-1 text-[10.5px] text-sky-300 outline-none"
+                        className="w-full rounded-md bg-ui-500/15 px-2 py-1 text-[10.5px] text-ui-300 outline-none"
                       >
                         <option value="ref2va" className="bg-[#1e1e1f]">Ref2VA 多图锚点</option>
                         <option value="flf2v" className="bg-[#1e1e1f]">FLF2V 首尾帧续接</option>
@@ -1334,7 +1344,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                           disabled={agentBusy}
                           onClick={() => handleRefineSingleShot(s)}
                           title="让分镜Agent 单独精修这一镜"
-                          className="rounded-md bg-violet-500/15 p-1 text-violet-300 hover:bg-violet-500/30 hover:text-white disabled:opacity-40"
+                          className="rounded-md bg-ui-500/15 p-1 text-ui-300 hover:bg-ui-500/30 hover:text-white disabled:opacity-40"
                         >
                           <Sparkles className="h-3.5 w-3.5" />
                         </button>
@@ -1360,7 +1370,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/[0.72] p-4 sm:p-5 backdrop-blur-sm"
+      data-history-node={node.id} className="fixed inset-0 node-panel-mask script-mask flex items-center justify-center p-4 sm:p-5 backdrop-blur-sm"
       onMouseDown={() => {
         if (agentPaneOpen) {
           setAgentPaneOpen(false);
@@ -1371,7 +1381,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
     >
       <div
         className={`relative flex h-[88vh] w-full max-w-[1400px] flex-col rounded-[20px] libtv-glass overflow-hidden ${
-          dragOverDoc ? 'ring-2 ring-sky-400/70' : ''
+          dragOverDoc ? 'ring-2 ring-ui-400/70' : ''
         }`}
         onMouseDown={(e) => {
           e.stopPropagation();
@@ -1423,9 +1433,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
               <span className="text-[14px] font-medium text-white">{node.title}</span>
               {isLegacy ? (
                 <span className="rounded px-1.5 py-0.5 text-[10px] font-semibold bg-white/10 text-zinc-400">旧版 Beta</span>
-              ) : (
-                <NewBadge />
-              )}
+              ) : null}
             </div>
 
             {/* 3-Tab Switcher mapped 1:1 to the Script node card's 3 modes */}
@@ -1455,7 +1463,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                   <Users className="h-3.5 w-3.5" />
                   <span>角色与画风</span>
                   {(bible?.characters?.length || 0) > 0 && (
-                    <span className="rounded-full bg-indigo-500/30 px-1.5 py-0.2 text-[10px] text-indigo-200">
+                    <span className="rounded-full bg-ui-500/30 px-1.5 py-0.2 text-[10px] text-ui-200">
                       {bible?.characters?.length}
                     </span>
                   )}
@@ -1472,7 +1480,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                   <Table2 className="h-3.5 w-3.5" />
                   <span>纯分镜表</span>
                   {shots.length > 0 && (
-                    <span className="rounded-full bg-sky-500/25 px-1.5 py-0.2 text-[10px] text-sky-200">
+                    <span className="rounded-full bg-ui-500/25 px-1.5 py-0.2 text-[10px] text-ui-200">
                       {shots.length}
                     </span>
                   )}
@@ -1481,7 +1489,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
             )}
 
             {importedBadge && (
-              <span className="hidden md:inline-block rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2 py-0.5 text-[10.5px] text-emerald-200 shrink-0">
+              <span className="hidden md:inline-block rounded-full border border-ui-400/35 bg-ui-500/15 px-2 py-0.5 text-[10.5px] text-ui-200 shrink-0">
                 {importedBadge}
               </span>
             )}
@@ -1496,7 +1504,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                   onClick={openApiConfigTab}
                   className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
                     isApiConnected
-                      ? 'border-emerald-400/35 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                      ? 'border-ui-400/35 bg-ui-500/15 text-ui-200 hover:bg-ui-500/25'
                       : 'border-amber-400/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
                   }`}
                   title="配置大模型 API（DeepSeek V4.1 / 通义千问 / 豆包 / OpenAI 等）"
@@ -1537,16 +1545,16 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                     scriptData: { story: node.text || '', targetDurationSec: 60, shotCount: 6, shots: [], activeView: 'script' },
                   })
                 }
-                className="rounded-lg bg-sky-500/20 px-3 py-1 text-sky-300 hover:bg-sky-500/30"
+                className="rounded-lg bg-ui-500/20 px-3 py-1 text-ui-300 hover:bg-ui-500/30"
               >
                 升级为「脚本 NEW」结构化分镜
               </button>
             </div>
-            <textarea
+            <ExpandableText historyNode={node.id} caption="剧本正文" grow
               value={node.text || ''}
               onChange={(e) => updateNode(node.id, { text: e.target.value })}
               placeholder="在此自由撰写剧本、对白与场次说明..."
-              className="flex-1 resize-none rounded-2xl border border-white/[0.08] bg-[#161618] p-4 text-[13.5px] leading-relaxed text-zinc-100 outline-none select-text"
+              className="flex-1 resize-none rounded-2xl border border-white/[0.08] bg-[#161618] p-4 text-[length:var(--writing-size)] leading-[1.9] text-zinc-100 outline-none select-text"
             />
           </div>
         ) : activeView === 'cast' ? (
@@ -1555,7 +1563,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/[0.07] bg-[#171719] px-4 py-3">
               <div className="min-w-0 space-y-0.5">
                 <div className="flex items-center gap-2 text-[13px] font-medium text-white">
-                  <Palette className="h-4 w-4 text-indigo-300" />
+                  <Palette className="h-4 w-4 text-ui-300" />
                   <span>角色与画风锁定</span>
                 </div>
                 <div className="text-[11.5px] text-zinc-400">
@@ -1578,7 +1586,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                       '请根据当前故事大纲，帮我生成或完善「角色与画风锁定 (bible)」，包括全片视觉风格、色调、声音基调、每位出场角色的 <Picture N> 不可变外观与定妆生图提示词、以及主要场景光线。'
                     )
                   }
-                  className="flex items-center gap-1.5 rounded-xl border border-violet-400/35 bg-violet-500/15 px-3 py-1.5 text-[11.5px] text-violet-200 hover:bg-violet-500/25 disabled:opacity-40"
+                  className="flex items-center gap-1.5 rounded-xl border border-ui-400/35 bg-ui-500/15 px-3 py-1.5 text-[11.5px] text-ui-200 hover:bg-ui-500/25 disabled:opacity-40"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
                   <span>AI 生成角色与场景设定</span>
@@ -1587,7 +1595,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                   type="button"
                   disabled={breaking}
                   onClick={() => handleBreakdown(true)}
-                  className="flex items-center gap-1.5 rounded-xl bg-sky-500 px-3.5 py-1.5 text-[11.5px] font-semibold text-zinc-950 hover:bg-sky-400 disabled:opacity-50"
+                  className="flex items-center gap-1.5 rounded-xl bg-ui-500 px-3.5 py-1.5 text-[11.5px] font-semibold text-zinc-950 hover:bg-ui-400 disabled:opacity-50"
                 >
                   {breaking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Wand2 className="h-3.5 w-3.5" />}
                   <span>{breaking ? '生成分镜中…' : '按这些角色生成分镜 →'}</span>
@@ -1603,7 +1611,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                   value={effectiveBible.visualStyle || ''}
                   onChange={(e) => updateBible({ ...effectiveBible, visualStyle: e.target.value })}
                   placeholder="如：35mm 变形宽银幕电影实拍，自然浅景深"
-                  className="w-full rounded-xl border border-white/[0.08] bg-black/35 px-3 py-2 text-[12px] text-zinc-100 outline-none focus:border-indigo-400/50 select-text"
+                  className="w-full rounded-xl border border-white/[0.08] bg-black/35 px-3 py-2 text-[12px] text-zinc-100 outline-none focus:border-ui-400/50 select-text"
                 />
               </label>
               <label className="rounded-2xl border border-white/[0.07] bg-[#171719] p-3.5">
@@ -1612,7 +1620,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                   value={effectiveBible.colorPalette || ''}
                   onChange={(e) => updateBible({ ...effectiveBible, colorPalette: e.target.value })}
                   placeholder="如：电影青橙冷暖反差，暗部细节干净"
-                  className="w-full rounded-xl border border-white/[0.08] bg-black/35 px-3 py-2 text-[12px] text-zinc-100 outline-none focus:border-indigo-400/50 select-text"
+                  className="w-full rounded-xl border border-white/[0.08] bg-black/35 px-3 py-2 text-[12px] text-zinc-100 outline-none focus:border-ui-400/50 select-text"
                 />
               </label>
               <label className="rounded-2xl border border-white/[0.07] bg-[#171719] p-3.5">
@@ -1621,7 +1629,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                   value={effectiveBible.audioTone || ''}
                   onChange={(e) => updateBible({ ...effectiveBible, audioTone: e.target.value })}
                   placeholder="如：32kHz 立体声环境雨声、材质拟音与克制弦乐"
-                  className="w-full rounded-xl border border-white/[0.08] bg-black/35 px-3 py-2 text-[12px] text-zinc-100 outline-none focus:border-indigo-400/50 select-text"
+                  className="w-full rounded-xl border border-white/[0.08] bg-black/35 px-3 py-2 text-[12px] text-zinc-100 outline-none focus:border-ui-400/50 select-text"
                 />
               </label>
             </div>
@@ -1632,7 +1640,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
               <div className="lg:col-span-7 flex flex-col rounded-2xl border border-white/[0.07] bg-[#161618] p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2 text-[12.5px] font-medium text-zinc-100">
-                    <Users className="h-4 w-4 text-sky-400" />
+                    <Users className="h-4 w-4 text-ui-400" />
                     <span>出场角色锁定 ({effectiveBible.characters.length})</span>
                     <span className="text-[11px] font-normal text-zinc-500">建节点时自动生成前 4 位角色的定妆图节点</span>
                   </div>
@@ -1649,7 +1657,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                   {effectiveBible.characters.map((ch, idx) => (
                     <div key={idx} className="rounded-xl border border-white/[0.07] bg-black/25 p-3 space-y-2">
                       <div className="flex items-center gap-2">
-                        <span className="rounded-md bg-sky-500/20 px-2 py-0.5 font-mono text-[11px] font-semibold text-sky-300">
+                        <span className="rounded-md bg-ui-500/20 px-2 py-0.5 font-mono text-[11px] font-semibold text-ui-300">
                           &lt;Picture {ch.slot}&gt;
                         </span>
                         <input
@@ -1679,7 +1687,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                         placeholder="外观锁定（年龄、发型发色、唯一标志性衣服与配饰）"
                         className="w-full rounded-lg border border-white/[0.07] bg-black/35 px-2.5 py-1.5 text-[11.5px] text-zinc-200 outline-none select-text"
                       />
-                      <textarea
+                      <ExpandableText historyNode={node.id} caption="角色定妆提示词"
                         rows={2}
                         value={ch.anchorPrompt}
                         onChange={(e) => updateBibleCharacter(idx, { anchorPrompt: e.target.value })}
@@ -1695,7 +1703,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
               <div className="lg:col-span-5 flex flex-col rounded-2xl border border-white/[0.07] bg-[#161618] p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2 text-[12.5px] font-medium text-zinc-100">
-                    <MapPin className="h-4 w-4 text-emerald-400" />
+                    <MapPin className="h-4 w-4 text-ui-400" />
                     <span>主要场景与光线 ({effectiveBible.locations.length})</span>
                   </div>
                   <button
@@ -1758,7 +1766,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                   <span>故事大纲 / 剧本输入</span>
                   <span className="text-[10.5px] text-zinc-500">支持拖拽 .xlsx / .docx / .pdf / .md 进窗口</span>
                 </div>
-                <textarea
+                <ExpandableText historyNode={node.id} caption="故事梗概" grow
                   rows={3}
                   value={story}
                   onChange={(e) => {
@@ -1767,7 +1775,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                     syncData(shots, val, targetSec, shotCount);
                   }}
                   placeholder="输入你的故事梗概或完整台本，选好右侧题材模板后点击「AI 自动拆解分镜」..."
-                  className="w-full flex-1 resize-none rounded-xl border border-white/[0.07] bg-black/35 p-2.5 text-[12.5px] leading-relaxed text-zinc-100 placeholder-zinc-500 outline-none select-text focus:border-sky-400/50"
+                  className="w-full flex-1 resize-none rounded-xl border border-white/[0.07] bg-black/35 p-2.5 text-[12.5px] leading-relaxed text-zinc-100 placeholder-zinc-500 outline-none select-text focus:border-ui-400/50"
                 />
               </div>
 
@@ -1780,7 +1788,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                       type="button"
                       disabled={uploadingSkill}
                       onClick={() => skillFileInputRef.current?.click()}
-                      className="flex items-center gap-1 text-[10.5px] text-sky-300 hover:text-sky-200 disabled:opacity-50"
+                      className="flex items-center gap-1 text-[10.5px] text-ui-300 hover:text-ui-200 disabled:opacity-50"
                     >
                       {uploadingSkill ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3" />}
                       <span>上传模板</span>
@@ -1861,7 +1869,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                     type="button"
                     disabled={breaking}
                     onClick={() => handleBreakdown(false)}
-                    className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-sky-500/20 border border-sky-400/40 py-1.5 text-[12px] font-medium text-sky-200 hover:bg-sky-500/30 hover:text-white disabled:opacity-50"
+                    className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-ui-500/20 border border-ui-400/40 py-1.5 text-[12px] font-medium text-ui-200 hover:bg-ui-500/30 hover:text-white disabled:opacity-50"
                   >
                     {breaking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
                     <span>{breaking ? 'AI 拆镜中…' : 'AI 自动拆解分镜'}</span>
@@ -1914,7 +1922,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                   onClick={() => setAgentTab('chat')}
                   className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
                     agentTab === 'chat'
-                      ? 'bg-violet-500/25 text-violet-100'
+                      ? 'bg-ui-500/25 text-ui-100'
                       : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
@@ -1926,7 +1934,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                   onClick={() => setAgentTab('api')}
                   className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
                     agentTab === 'api'
-                      ? 'bg-sky-500/25 text-sky-100'
+                      ? 'bg-ui-500/25 text-ui-100'
                       : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
@@ -1934,7 +1942,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                   <span>连接 API</span>
                   <span
                     className={`h-1.5 w-1.5 rounded-full ${
-                      isApiConnected ? 'bg-emerald-400' : 'bg-amber-400'
+                      isApiConnected ? 'bg-ui-400' : 'bg-amber-400'
                     }`}
                   />
                 </button>
@@ -1976,7 +1984,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                         type="checkbox"
                         checked={cfgEnabled}
                         onChange={(e) => setCfgEnabled(e.target.checked)}
-                        className="accent-sky-400"
+                        className="accent-ui-400"
                       />
                       启用
                     </label>
@@ -1999,8 +2007,8 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                         }}
                         className={`rounded-lg border px-2 py-1 text-[10.5px] transition-colors ${
                           cfgBaseUrl === p.baseUrl && cfgModel === p.model
-                            ? 'border-sky-400/55 bg-sky-500/20 text-sky-100'
-                            : 'border-white/[0.08] bg-white/[0.04] text-zinc-300 hover:border-sky-400/40 hover:text-white'
+                            ? 'border-ui-400/55 bg-ui-500/20 text-ui-100'
+                            : 'border-white/[0.08] bg-white/[0.04] text-zinc-300 hover:border-ui-400/40 hover:text-white'
                         }`}
                       >
                         {p.label}
@@ -2015,7 +2023,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                         value={cfgBaseUrl}
                         onChange={(e) => setCfgBaseUrl(e.target.value)}
                         placeholder="https://api.deepseek.com/v1"
-                        className="w-full rounded-lg border border-white/10 bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white outline-none focus:border-sky-400/60 select-text"
+                        className="w-full rounded-lg border border-white/10 bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white outline-none focus:border-ui-400/60 select-text"
                       />
                     </div>
                     <div>
@@ -2040,7 +2048,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                             ? `已保存 (${llmConfig.apiKeyPreview || '••••••••'})，留空保持不变`
                             : 'sk-...'
                         }
-                        className="w-full rounded-lg border border-white/10 bg-black/50 px-2.5 py-1.5 text-[11.5px] text-white outline-none focus:border-sky-400/60 select-text"
+                        className="w-full rounded-lg border border-white/10 bg-black/50 px-2.5 py-1.5 text-[11.5px] text-white outline-none focus:border-ui-400/60 select-text"
                       />
                     </div>
                     <div>
@@ -2050,7 +2058,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                           type="button"
                           disabled={fetchingModels}
                           onClick={handleFetchRemoteModels}
-                          className="flex items-center gap-1 text-[10px] text-sky-300 hover:text-sky-200 disabled:opacity-50"
+                          className="flex items-center gap-1 text-[10px] text-ui-300 hover:text-ui-200 disabled:opacity-50"
                         >
                           <RefreshCw className={`h-2.5 w-2.5 ${fetchingModels ? 'animate-spin' : ''}`} />
                           <span>{fetchingModels ? '拉取中…' : '拉取最新模型'}</span>
@@ -2060,7 +2068,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                         value={cfgModel}
                         onChange={(e) => setCfgModel(e.target.value)}
                         placeholder="deepseek-flash / deepseek-v4-pro / qwen4-max"
-                        className="w-full rounded-lg border border-white/10 bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white outline-none focus:border-sky-400/60 select-text"
+                        className="w-full rounded-lg border border-white/10 bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white outline-none focus:border-ui-400/60 select-text"
                       />
                       {remoteModels.length > 0 && (
                         <select
@@ -2068,7 +2076,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                           onChange={(e) => {
                             if (e.target.value) setCfgModel(e.target.value);
                           }}
-                          className="mt-1.5 w-full rounded-lg border border-sky-400/30 bg-[#181a22] px-2 py-1 font-mono text-[11px] text-sky-100 outline-none"
+                          className="mt-1.5 w-full rounded-lg border border-ui-400/30 bg-[#181a22] px-2 py-1 font-mono text-[11px] text-ui-100 outline-none"
                         >
                           <option value="">— 从接口实时返回的 {remoteModels.length} 个模型中选择 —</option>
                           {remoteModels.map((m) => (
@@ -2084,7 +2092,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                   {apiTestResult && (
                     <div
                       className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] ${
-                        apiTestResult.ok ? 'bg-emerald-500/15 text-emerald-200' : 'bg-rose-500/15 text-rose-200'
+                        apiTestResult.ok ? 'bg-ui-500/15 text-ui-200' : 'bg-rose-500/15 text-rose-200'
                       }`}
                     >
                       {apiTestResult.ok ? (
@@ -2109,7 +2117,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                       type="button"
                       disabled={savingApi}
                       onClick={() => handleSaveApiConfig(false)}
-                      className="rounded-lg bg-sky-500 px-3.5 py-1.5 text-[11.5px] font-semibold text-zinc-950 hover:bg-sky-400 disabled:opacity-50"
+                      className="rounded-lg bg-ui-500 px-3.5 py-1.5 text-[11.5px] font-semibold text-zinc-950 hover:bg-ui-400 disabled:opacity-50"
                     >
                       {savingApi ? '保存中…' : '保存并生效'}
                     </button>
@@ -2120,9 +2128,9 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
               <>
                 <div className="border-b border-white/[0.06] px-3 py-2 space-y-2">
                   {activeSkillObj && (
-                    <div className="flex items-center justify-between gap-1.5 rounded-lg border border-violet-400/20 bg-violet-500/[0.08] px-2 py-1 text-[10.5px] text-violet-200">
+                    <div className="flex items-center justify-between gap-1.5 rounded-lg border border-ui-400/20 bg-ui-500/[0.08] px-2 py-1 text-[10.5px] text-ui-200">
                       <span className="truncate">模板：{activeSkillObj.name}</span>
-                      <span className="shrink-0 text-[9.5px] text-violet-300/75">流式思考</span>
+                      <span className="shrink-0 text-[9.5px] text-ui-300/75">流式思考</span>
                     </div>
                   )}
                   <div className="flex flex-wrap gap-1">
@@ -2151,7 +2159,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                         type="button"
                         disabled={agentBusy}
                         onClick={() => handleSendAgentMsg(q.prompt)}
-                        className="rounded-full border border-white/[0.08] bg-white/[0.03] px-2 py-0.5 text-[10px] text-zinc-300 hover:border-violet-400/45 hover:bg-violet-500/15 hover:text-white disabled:opacity-40"
+                        className="rounded-full border border-white/[0.08] bg-white/[0.03] px-2 py-0.5 text-[10px] text-zinc-300 hover:border-ui-400/45 hover:bg-ui-500/15 hover:text-white disabled:opacity-40"
                       >
                         {q.label}
                       </button>
@@ -2163,7 +2171,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                       type="checkbox"
                       checked={autoApplyAgent}
                       onChange={(e) => setAutoApplyAgent(e.target.checked)}
-                      className="accent-violet-400"
+                      className="accent-ui-400"
                     />
                   </label>
                 </div>
@@ -2181,22 +2189,22 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                     return (
                       <div key={m.id} className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
                         {m.role === 'assistant' && m.thinking && (
-                          <div className="mb-1.5 w-[96%] overflow-hidden rounded-xl border border-violet-400/20 bg-violet-500/[0.07]">
+                          <div className="mb-1.5 w-[96%] overflow-hidden rounded-xl border border-ui-400/20 bg-ui-500/[0.07]">
                             <button
                               type="button"
                               onClick={() =>
                                 setCollapsedAgentThink((prev) => ({ ...prev, [m.id]: !prev[m.id] }))
                               }
-                              className="flex w-full items-center justify-between px-2.5 py-1 text-[10.5px] text-violet-200 hover:bg-violet-500/10"
+                              className="flex w-full items-center justify-between px-2.5 py-1 text-[10.5px] text-ui-200 hover:bg-ui-500/10"
                             >
                               <span className="flex items-center gap-1 font-medium">
-                                <Brain className="h-3 w-3 text-violet-300" />
+                                <Brain className="h-3 w-3 text-ui-300" />
                                 <span>导演思考过程</span>
                               </span>
                               {thinkOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
                             </button>
                             {thinkOpen && (
-                              <div className="max-h-[145px] overflow-y-auto border-t border-violet-400/15 px-2.5 py-1.5 text-[10.5px] leading-relaxed text-violet-100/80 whitespace-pre-wrap select-text">
+                              <div className="max-h-[145px] overflow-y-auto border-t border-ui-400/15 px-2.5 py-1.5 text-[10.5px] leading-relaxed text-ui-100/80 whitespace-pre-wrap select-text">
                                 {m.thinking}
                               </div>
                             )}
@@ -2206,7 +2214,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                         <div
                           className={`max-w-[96%] whitespace-pre-wrap rounded-2xl px-3 py-2 leading-relaxed select-text ${
                             m.role === 'user'
-                              ? 'border border-sky-400/25 bg-sky-500/20 text-sky-100'
+                              ? 'border border-ui-400/25 bg-ui-500/20 text-ui-100'
                               : 'border border-white/[0.07] bg-white/[0.05] text-zinc-200'
                           }`}
                         >
@@ -2218,7 +2226,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                                   className={`rounded px-1.5 py-0.5 ${
                                     m.usedFallback
                                       ? 'bg-amber-500/15 text-amber-300'
-                                      : 'bg-emerald-500/[0.12] text-emerald-300'
+                                      : 'bg-ui-500/[0.12] text-ui-300'
                                   }`}
                                 >
                                   {m.provider}
@@ -2228,9 +2236,9 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                                 <span
                                   className={`rounded px-1.5 py-0.5 ${
                                     m.audit.score >= 90
-                                      ? 'bg-emerald-500/15 text-emerald-200'
+                                      ? 'bg-ui-500/15 text-ui-200'
                                       : m.audit.score >= 75
-                                        ? 'bg-sky-500/15 text-sky-200'
+                                        ? 'bg-ui-500/15 text-ui-200'
                                         : 'bg-amber-500/15 text-amber-200'
                                   }`}
                                 >
@@ -2241,7 +2249,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                                 <button
                                   type="button"
                                   onClick={() => setAgentTab('api')}
-                                  className="text-sky-300 underline decoration-sky-400/40 hover:text-sky-200"
+                                  className="text-ui-300 underline decoration-ui-400/40 hover:text-ui-200"
                                 >
                                   连接 API →
                                 </button>
@@ -2276,8 +2284,8 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                             }}
                             className={`mt-1.5 flex w-[96%] items-center justify-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-medium transition-colors ${
                               m.applied
-                                ? 'border-emerald-400/35 bg-emerald-500/[0.12] text-emerald-200 hover:bg-emerald-500/20'
-                                : 'border-violet-400/45 bg-violet-500/20 text-violet-100 hover:bg-violet-500/30'
+                                ? 'border-ui-400/35 bg-ui-500/[0.12] text-ui-200 hover:bg-ui-500/20'
+                                : 'border-ui-400/45 bg-ui-500/20 text-ui-100 hover:bg-ui-500/30'
                             }`}
                           >
                             {m.applied ? <Check className="h-3.5 w-3.5" /> : <Wand2 className="h-3.5 w-3.5" />}
@@ -2300,15 +2308,15 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
 
                   {/* Live Streaming Thinking Card */}
                   {agentBusy && (
-                    <div className="w-[96%] overflow-hidden rounded-2xl border border-violet-400/30 bg-violet-500/[0.08] p-2.5 space-y-1.5">
-                      <div className="flex items-center justify-between gap-2 text-[11px] text-violet-200">
+                    <div className="w-[96%] overflow-hidden rounded-2xl border border-ui-400/30 bg-ui-500/[0.08] p-2.5 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-ui-200">
                         <span className="flex items-center gap-1.5 font-medium min-w-0">
-                          <Brain className="h-3.5 w-3.5 shrink-0 animate-pulse text-violet-300" />
+                          <Brain className="h-3.5 w-3.5 shrink-0 animate-pulse text-ui-300" />
                           <span className="truncate">{streamStatus || '分镜Agent 正在实时思考…'}</span>
                         </span>
                         <div className="flex items-center gap-1.5 shrink-0">
                           {streamChars > 0 && (
-                            <span className="font-mono text-[10px] text-violet-300/80">
+                            <span className="font-mono text-[10px] text-ui-300/80">
                               {streamChars} 字
                             </span>
                           )}
@@ -2324,9 +2332,9 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                         </div>
                       </div>
                       {streamThinking && (
-                        <div className="max-h-[160px] overflow-y-auto rounded-lg border border-violet-400/15 bg-black/30 p-2 text-[10.5px] leading-relaxed text-violet-100/85 whitespace-pre-wrap select-text">
+                        <div className="max-h-[160px] overflow-y-auto rounded-lg border border-ui-400/15 bg-black/30 p-2 text-[10.5px] leading-relaxed text-ui-100/85 whitespace-pre-wrap select-text">
                           {streamThinking}
-                          <span className="ml-0.5 inline-block h-3 w-1.5 animate-pulse bg-violet-300 align-middle" />
+                          <span className="ml-0.5 inline-block h-3 w-1.5 animate-pulse bg-ui-300 align-middle" />
                         </div>
                       )}
                     </div>
@@ -2362,7 +2370,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
                     <button
                       type="submit"
                       disabled={!agentInput.trim()}
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-violet-400 text-zinc-950 hover:bg-violet-300 disabled:bg-white/10 disabled:text-zinc-500"
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ui-400 text-zinc-950 hover:bg-ui-300 disabled:bg-white/10 disabled:text-zinc-500"
                     >
                       <ArrowUp className="h-3.5 w-3.5 stroke-[2.2]" />
                     </button>
@@ -2381,7 +2389,7 @@ export const ScriptPanel: React.FC<Props> = ({ node, onClose }) => {
             onClick={() => setAgentPaneOpen((v) => !v)}
             className={`absolute bottom-4 right-5 z-30 flex items-center gap-2.5 rounded-full border px-4 py-2 text-[13px] font-medium transition-all duration-200 ${
               agentPaneOpen
-                ? 'border-sky-400/50 bg-[#1D242E]/95 text-white shadow-[0_14px_40px_rgba(14,165,233,0.3)]'
+                ? 'border-ui-400/50 bg-[#1D242E]/95 text-white shadow-[0_14px_40px_rgba(210,210,210,0.3)]'
                 : 'border-white/[0.12] bg-[#1E1E20]/95 text-zinc-100 shadow-[0_14px_38px_rgba(0,0,0,0.62)] hover:border-white/[0.22] hover:bg-[#252529]'
             }`}
           >

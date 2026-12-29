@@ -26,6 +26,15 @@ export function advancedField(f){
   return /^[a-z][a-z0-9_]*$/.test(f.name)&&!['aspect_ratio','mode','resolution','duration','sound','generate_audio','extension_mode','batch_size','is_inpaint','draft_upscale_model','prompt','type','model','wait','json'].includes(f.name)
     && (f.type==='boolean'||!!f.enum?.length);
 }
+// Dedicated image tasks use one image, never the normal model picker.
+const imageTools=new Map([
+  ['bytedance_image_upscale',['resolution']],
+  ['image_background_remover',[]],
+  ['3d_jutsu_angles',['prompt','aspect_ratio','resolution']],
+  ['nano_banana_3_layer_separation',['layer_count']],
+  ['flux_2_pro_outpaint',['expand_top','expand_bottom','expand_left','expand_right']],
+  ['nano_banana_2_relight',['light_quality','light_source','brightness','color']]
+])
 export class Higgsfield {
   catalog=selectModels(JSON.parse(readFileSync(existsSync(cachePath)?cachePath:catalogPath)));
   schemas=new Map();
@@ -37,7 +46,7 @@ export class Higgsfield {
     this.catalog=next;this.schemas.clear();return next;
   }
   async schema(model){
-    const entry=this.catalog.find(m=>m.id===model);
+    const entry=imageTools.has(model)?{kind:'image'}:this.catalog.find(m=>m.id===model);
     if(!entry)throw Error('请选择有效模型');
     if(!this.schemas.has(model)){
       const request=this.run(['model','get',model,'--json']).then(schema=>{
@@ -58,6 +67,20 @@ export class Higgsfield {
       if(f.enum?.length&&!f.enum.some(v=>String(v)===String(value)))throw Error(name+' 可用值 '+f.enum.join(' / '));
       if(f.type==='boolean'&&typeof value!=='boolean')throw Error(name+' 需要开关值');
       a.push('--'+name,String(value));
+    }
+    const tool=imageTools.get(p.model)
+    if(tool){
+      if(p.urls.length!==1||!fields.has('image_references'))throw Error('该工具需要一张原图')
+      a.push('--image-references',this.media(p.urls[0]))
+      for(const name of tool){
+        const f=fields.get(name)
+        const value=name==='prompt'?p.prompt:p.options?.[name]
+        if(!f||value==null||value==='')throw Error('缺少图片工具参数 '+name)
+        if(f.type==='integer'&&(!Number.isInteger(value)||value<0||value>4096))throw Error('无效数值 '+name)
+        if(name==='color'&&!/^#[0-9a-f]{6}$/i.test(value))throw Error('无效光色')
+        add(name,value)
+      }
+      return a
     }
     if(!fields.has('prompt'))throw Error('该工具需要专用输入');
     add('prompt',p.prompt);
@@ -170,7 +193,7 @@ export class Higgsfield {
       throw Error('此版本不支持本地超分、控制图、音频参考或 LoRA');
     let model=modelPreset||models[kind][0];
     if(kind==='image'&&model.startsWith('moss-')||kind==='video'&&model.startsWith('h3-'))model=models[kind][0];
-    if(!this.catalog.some(m=>m.kind===kind&&m.id===model))throw Error('请选择 Higgsfield 模型');
+    if(!(kind==='image'&&imageTools.has(model))&&!this.catalog.some(m=>m.kind===kind&&m.id===model))throw Error('请选择 Higgsfield 模型');
     const prompt=String(spec.prompt||'').trim();
     if(!prompt)throw Error('请输入提示词');
     const urls=[...new Set([spec.firstFrameUrl,...(spec.refImageUrls||[]),spec.lastFrameUrl].filter(Boolean))];

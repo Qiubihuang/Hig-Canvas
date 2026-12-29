@@ -17,12 +17,29 @@ function saved(key:string):string[]{
   try{const ids=JSON.parse(localStorage.getItem(key)||'[]');return Array.isArray(ids)?ids:[]}catch{return []}
 }
 const builtins=new Set(["action_impact_frames", "cinematic_film_director", "commercial_portrait_consistency", "continuity_check", "facial_acting", "game_scene", "guofeng_anime_aesthetics", "mg_bauhaus", "mg_caption", "mg_cel", "mg_collage", "mg_flat_vector", "mg_glass", "mg_hud", "mg_isometric", "mg_line_art", "mg_liquid", "mg_morph", "mg_pixel", "mg_render", "mg_sticker", "mg_synthwave", "music_cut", "shot_language", "social_hook", "storyboard_cinema_h3", "storyboard_commercial_tvc", "storyboard_manju_fast", "storyboard_wuxia_action"])
-export function ChatSkills({refresh,items,selected,choose,close,upload}:{refresh:()=>Promise<unknown>,items:PromptSkillItem[],selected:string[],choose:(id:string)=>void,close:()=>void,upload:()=>void}){
+export function skillSource(id=''){
+  if(id.startsWith('adil_'))return 'Adil'
+  if(id.startsWith('local_web_'))return 'LibTV'
+  return builtins.has(id)&&!saved('hig.mySkills').includes(id)?'内置':'私人'
+}
+
+export function SkillCover({id=''}:{id?:string}){
+  const article=/^adil_(\d+)_/.exec(id)?.[1]
+  const src=article&&!['30','31','42','43','45','48'].includes(article)
+    ? '/adil-covers/'+article+'.webp'
+    : /^mg_|music|shot|action|facial|portrait|anime|game/.test(id)&&!article
+      ? '/direction/still-style'+Array.from(id).reduce((v,x)=>v+x.charCodeAt(0),0)%16+'.webp' : ''
+  return <span className="skill-cover">
+    {src?<img loading="lazy" alt="" src={src} onError={e=>e.currentTarget.hidden=true}/>:null}
+    <span>{id?skillSource(id):'Skill'}</span>
+  </span>
+}
+export function ChatSkills({embedded=false,action,refresh,items,selected,choose,close,upload}:{embedded?:boolean,action?:string,refresh:()=>Promise<unknown>,items:PromptSkillItem[],selected:string[],choose:(id:string)=>void,close:()=>void,upload:()=>void}){
   const ref=useRef<HTMLDialogElement>(null)
   const [tab,page]=useState(0),[cat,filter]=useState(0),[q,search]=useState('')
   const [stars,star]=useState(()=>saved('hig.skillStars'))
   const mine=saved('hig.mySkills')
-  useEffect(()=>{const el=ref.current!;el.showModal();return ()=>el.close()},[])
+  useEffect(()=>{if(embedded)return;const el=ref.current!;el.showModal();return ()=>el.close()},[embedded])
   const [source,setSource]=useState(()=>{
     try{return Number(localStorage.getItem('hig.skillSource'))||0}catch{return 0}
   })
@@ -54,8 +71,8 @@ export function ChatSkills({refresh,items,selected,choose,close,upload}:{refresh
   }
   const [syncing,setSyncing]=useState(false)
   const [notice,setNotice]=useState('')
-  const origin=(id:string)=>id.startsWith('local_web_')?1:mine.includes(id)||!builtins.has(id)?2:3
-  const labels=['全部','LibTV','私人','内置']
+  const origin=(id:string)=>id.startsWith('adil_')?4:id.startsWith('local_web_')?1:mine.includes(id)||!builtins.has(id)?2:3
+  const labels=['全部','LibTV','私人','内置','Adil']
   function switchSource(i:number){
     setOnline(false);setSource(i);filter(0);search('');page(0);setNotice('')
     try{localStorage.setItem('hig.skillSource',String(i))}catch{}
@@ -77,31 +94,29 @@ export function ChatSkills({refresh,items,selected,choose,close,upload}:{refresh
     (!cat||category(s)===cat||(cat===8&&!selected.includes(s.id)&&!stars.includes(s.id)))&&
     (s.name+s.description+s.id).toLowerCase().includes(q.trim().toLowerCase()))
   if(!cat)list.sort((a,b)=>Number(b.id.startsWith('mg_'))*-1+Number(a.id.startsWith('mg_')))
-  return <dialog ref={ref} data-keep-agent="" onCancel={close} onKeyDown={e=>e.stopPropagation()}
-    onClick={e=>{if(e.target===ref.current)close()}}
-    className="m-auto h-[88vh] w-[min(1120px,95vw)] overflow-hidden rounded-3xl border border-white/10 bg-[#171717] p-0 text-zinc-100 shadow-2xl backdrop:bg-black/60">
-    <div className="flex h-full flex-col gap-4 p-5 sm:p-7">
+  const content = (
+    <div className="skill-browser flex h-full flex-col gap-4 p-5 sm:p-7">
       <div className="flex flex-wrap items-center gap-4 text-sm font-semibold">{['技能','收藏'].map((name,i)=><button key={name} className={tab===i?'text-white':'text-zinc-400 hover:text-white'} onClick={()=>{page(i);filter(0);search('')}}>{name}</button>)}
         <a className="ml-auto text-xs text-zinc-400 hover:text-white" href="/skill-import.html" target="_blank" rel="noopener">导入 LibTV</a><button onClick={upload} className=" flex items-center gap-1 text-xs text-zinc-400 hover:text-white"><Upload size={14}/>导入私人技能</button>
-        <button aria-label="关闭技能库" onClick={close}><X size={17}/></button>
+        {!embedded&&<button aria-label="关闭技能库" onClick={close}><X size={17}/></button>}
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <div role="group" aria-label="技能来源" className="flex gap-1 rounded-xl bg-black/25 p-1">
+        <div role="group" aria-label="技能来源" className="flex flex-wrap gap-1 rounded-xl bg-black/25 p-1">
           {labels.map((label,i)=><button key={label} aria-pressed={source===i} onClick={()=>switchSource(i)}
             className="rounded-lg px-3 py-1.5 text-xs text-zinc-400 transition-colors hover:text-white aria-pressed:bg-[#353535] aria-pressed:text-white">
             {label}<span className="ml-1.5 text-[11px] tabular-nums opacity-60">{items.filter(s=>(!i||origin(s.id)===i)&&(!tab||stars.includes(s.id))).length}</span>
           </button>)}
         </div>
-        {source===1&&<button title="读取 LibTV 桌面端技能和用户 Downloads 下的 LibTV-*.json" disabled={syncing} onClick={sync} className="rounded-lg bg-white/5 px-3 py-2 text-xs hover:bg-white/10 disabled:opacity-50">{syncing?'同步中…':'同步桌面端与下载包'}</button>}
-        {source===1&&<button disabled={syncing} onClick={()=>requestCatalog()} className="rounded-lg bg-white px-3 py-2 text-xs text-black disabled:opacity-50">搜 LibTV 在线库</button>}
+        {!embedded&&source===1&&<button title="读取 LibTV 桌面端技能和用户 Downloads 下的 LibTV-*.json" disabled={syncing} onClick={sync} className="rounded-lg bg-white/5 px-3 py-2 text-xs hover:bg-white/10 disabled:opacity-50">{syncing?'同步中…':'同步桌面端与下载包'}</button>}
+        {!embedded&&source===1&&<button disabled={syncing} onClick={()=>requestCatalog()} className="rounded-lg bg-white px-3 py-2 text-xs text-black disabled:opacity-50">搜 LibTV 在线库</button>}
         {online&&<button className="text-xs" onClick={()=>{setOnline(false);setNotice('')}}>返回本地</button>}
         {source===1&&notice&&<span role="status" className="text-xs text-zinc-400">{notice}</span>}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex flex-wrap gap-1">{categories.map((c,i)=><button key={c} onClick={()=>filter(i)} aria-pressed={cat===i} className="rounded-full px-3 py-2 text-xs font-medium text-zinc-400 hover:text-white aria-pressed:bg-white/10 aria-pressed:text-white">{c}</button>)}</div>
+        <div className="skill-categories flex flex-wrap gap-1">{categories.map((c,i)=><button key={c} onClick={()=>filter(i)} aria-pressed={cat===i} className="rounded-full px-3 py-2 text-xs font-medium text-zinc-400 hover:text-white aria-pressed:bg-white/10 aria-pressed:text-white">{c}</button>)}</div>
         <label className="ml-auto flex items-center gap-2 rounded-xl bg-white/[.055] px-3 py-2 text-zinc-400"><Search size={15}/><input placeholder="搜索技能…" value={q} onChange={e=>search(e.target.value)} className="w-40 bg-transparent text-sm text-white outline-none"/></label>
       </div>
-      <div className="grid min-h-0 grid-cols-1 content-start gap-4 overflow-y-auto pr-1 md:grid-cols-2" style={{scrollbarWidth:'thin',colorScheme:'dark'}}>
+      <div className="skill-grid grid min-h-0 grid-cols-1 content-start gap-4 overflow-y-auto pr-1 md:grid-cols-2" style={{scrollbarWidth:'thin',colorScheme:'dark'}}>
         {online&&<div className="col-span-full flex flex-wrap items-center gap-3 text-xs text-zinc-400">测试空间
           <input className="rounded-lg bg-white/10 p-2 text-white" placeholder="spaceId 或画布链接" value={space} onChange={e=>setSpace(e.target.value.match(/spaceId=(\d+)/)?.[1]||e.target.value.trim())}/>
           使用本机 Codex 的 LibTV 授权 · 仅在确认获取后对话
@@ -114,18 +129,13 @@ export function ChatSkills({refresh,items,selected,choose,close,upload}:{refresh
         {!online&&!list.length&&<div className="col-span-full py-16 text-center text-sm text-zinc-400">{source===2&&!items.some(s=>origin(s.id)===2)?'导入本机的 .md、.txt 或 .json 技能文件':tab===1&&!stars.length?'点击星标收藏常用技能':'没有匹配的技能'}</div>}
         {!online&&list.map((s)=>{
           const active=selected.includes(s.id),fav=stars.includes(s.id)
-          const type=/^mg_|music|shot|action|facial/.test(s.id)?'视频':/portrait|anime|game/.test(s.id)?'图片':'文本'
-          const art=Array.from(s.id).reduce((v,x)=>v+x.charCodeAt(0),0)%16
           return <article key={s.id} className="relative">
-            <button aria-pressed={active} onClick={()=>choose(s.id)} className="flex h-[118px] w-full items-stretch gap-3 rounded-[20px] border border-white/10 p-1 text-left transition-colors hover:bg-white/[.055] aria-pressed:border-teal-300/50">
-              <span className="relative grid w-[36%] shrink-0 place-items-center overflow-hidden rounded-2xl text-xs" style={{background:'linear-gradient(135deg,hsl('+art*23+' 45% 37%),#ef956c,#a29cd9)'}}>
-                {type==='文本'?<span>{origin(s.id)===1?'LibTV':'Hig'} Skill</span>:<img alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" src={'/direction/still-style'+art+'.webp'} onError={e=>e.currentTarget.hidden=true}/>}
-                <span className="absolute left-2 top-2 rounded-lg bg-black/40 px-2 py-1 text-[10px] backdrop-blur">{type}</span>
-              </span>
+            <button title={action ? s.name + " · " + action : s.name} aria-pressed={active} onClick={()=>choose(s.id)} className="flex h-[118px] w-full items-stretch gap-3 rounded-[20px] border border-white/10 p-1 text-left transition-colors hover:bg-white/[.055] aria-pressed:border-white/50">
+              <SkillCover id={s.id}/>
               <span className="flex min-w-0 flex-1 flex-col py-2 pr-2">
                 <strong className="truncate text-sm">{s.name}</strong>
-                <span className="mt-1 line-clamp-2 text-xs leading-5 text-zinc-400">{s.description||s.filename}</span>
-                <span className="mt-auto flex items-center gap-1 text-xs text-zinc-400">{active?<><Check size={13}/>已引用</>:labels[origin(s.id)]+' 技能'}</span>
+                <span className="mt-1 line-clamp-2 text-xs leading-5 text-zinc-400">{s.description||s.name}</span>
+                <span className="mt-auto flex items-center gap-1 text-xs text-zinc-400">{active?<><Check size={13}/>已引用</>:action || (categories[category(s)] || '技能')}</span>
               </span>
             </button>
             <button aria-label={(fav?'取消收藏':'收藏')+s.name} aria-pressed={fav} className="absolute bottom-2 right-3 rounded-lg p-2 text-zinc-400 hover:bg-white/10 aria-pressed:text-amber-300" onClick={()=>{
@@ -136,5 +146,11 @@ export function ChatSkills({refresh,items,selected,choose,close,upload}:{refresh
         })}
       </div>
     </div>
+  )
+  if(embedded)return <section className="plaza-skills" onKeyDown={e=>e.stopPropagation()}>{content}</section>
+  return <dialog ref={ref} data-keep-agent="" onCancel={close} onKeyDown={e=>e.stopPropagation()}
+    onClick={e=>{if(e.target===ref.current)close()}}
+    className="m-auto h-[88vh] w-[min(1120px,95vw)] overflow-hidden rounded-3xl border border-white/10 bg-[#171717] p-0 text-zinc-100 shadow-2xl backdrop:bg-black/60">
+    {content}
   </dialog>
 }

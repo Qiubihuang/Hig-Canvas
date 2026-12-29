@@ -19,14 +19,15 @@ export async function openAssistantSetup(id){
     child.once('error',reject)
     child.once('close',code=>code===0?resolve():reject(Error('无法打开设置窗口，请双击 assistant.cmd')))
   })
-  return '请在弹出的终端完成设置，再点击测试对话。'
+  return id==='workbuddy'
+    ? '画布独立登录。国内账号选 Chinese Site，海外账号选 International Site。授权后输入 /exit，再验证连接。'
+    : '在弹出的终端完成登录后，回到这里验证连接。'
 }
 export async function testAssistant(id,model,effort){
   if(running.has(id))throw Error('正在测试，请稍候')
   running.add(id)
   try{
-    const r=await runClient(id,[{role:'user',content:'只返回 {"reply":"HIG_OK"}'}],[],AbortSignal.timeout(60000),model,effort)
-    if(!r.text.includes('HIG_OK'))throw Error('未收到预期回复，请检查命令行登录和额度')
+    const r=await runClient(id,[{role:'user',content:'只返回 {"reply":"HIG_OK"}'}],[],AbortSignal.timeout(60000),model,effort,true)
     return '测试通过 · '+r.provider
   }finally{running.delete(id)}
 }

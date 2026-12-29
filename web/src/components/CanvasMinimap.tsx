@@ -2,18 +2,6 @@ import React, { useMemo, useRef } from 'react';
 import { Map as MapIcon, X } from 'lucide-react';
 import { useStudioStore } from '../store/studioStore';
 
-const KIND_COLOR: Record<string, string> = {
-  video: '#38bdf8',
-  image: '#34d399',
-  skill: '#4ade80',
-  script: '#818cf8',
-  script_legacy: '#818cf8',
-  director: '#fbbf24',
-  editor: '#fb7185',
-  audio: '#a78bfa',
-  text: '#94a3b8',
-};
-
 export const CanvasMinimap: React.FC = () => {
   const minimapOpen = useStudioStore((s) => s.minimapOpen);
   const toggleMinimap = useStudioStore((s) => s.toggleMinimap);
@@ -92,7 +80,7 @@ export const CanvasMinimap: React.FC = () => {
     >
       <div className="flex items-center justify-between border-b border-white/[0.07] px-2.5 py-1.5 text-[10.5px] text-zinc-400">
         <span className="flex items-center gap-1.5 text-zinc-200">
-          <MapIcon className="h-3 w-3 text-sky-400" />
+          <MapIcon className="h-3 w-3 text-ui-400" />
           画布小地图 ({nodes.length})
         </span>
         <button
@@ -135,7 +123,7 @@ export const CanvasMinimap: React.FC = () => {
               y1={(s.y + 24 + s.height / 2) * bounds.scale + bounds.offsetY}
               x2={t.x * bounds.scale + bounds.offsetX}
               y2={(t.y + 24 + t.height / 2) * bounds.scale + bounds.offsetY}
-              stroke="rgba(56,189,248,0.38)"
+              stroke="rgba(210,210,210,0.38)"
               strokeWidth={1}
             />
           );
@@ -151,7 +139,7 @@ export const CanvasMinimap: React.FC = () => {
               width={Math.max(4, n.width * bounds.scale)}
               height={Math.max(3, (n.height+24) * bounds.scale)}
               rx={1.5}
-              fill={KIND_COLOR[n.kind] || '#94a3b8'}
+              fill={isSel ? '#fafafa' : '#a3a3a3'}
               fillOpacity={isSel ? 1 : 0.72}
               stroke={isSel ? '#ffffff' : 'none'}
               strokeWidth={isSel ? 1 : 0}
@@ -164,8 +152,8 @@ export const CanvasMinimap: React.FC = () => {
           y={vy}
           width={Math.max(8, vw)}
           height={Math.max(8, vh)}
-          fill="rgba(56,189,248,0.08)"
-          stroke="rgba(186,230,253,0.75)"
+          fill="rgba(210,210,210,0.08)"
+          stroke="rgba(210,210,210,0.75)"
           strokeWidth={1.2}
           rx={2}
         />

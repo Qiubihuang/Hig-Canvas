@@ -1,3 +1,4 @@
+import {DeskText, ExpandableText} from './ExpandableText'
 import {trialId} from './StudioV2';
 import { previewUrl } from './PreviewTile';
 import { AssetTools, LocalTools, Portable } from './LibraryV2';
@@ -140,7 +141,7 @@ function Write({ node, apply }: { node: N; apply: (text: string) => void }) {
   return (
     <details>
       <summary>长提示词编辑 · {text.length} 字</summary>
-      <textarea
+      <ExpandableText caption="节点提示词"
         id="desk-prompt"
         style={{ height: '32vh' }}
         disabled={busy || node.lockedContent}
@@ -740,13 +741,8 @@ function Panel({ tab, set }: { tab: string; set: (s: string) => void }) {
                       </label>
                       <div className="pair">
                         <Media video url={x.mediaUrl} />
-                        <textarea
-                          disabled={x.lockedContent}
-                          key={x.id}
-                          defaultValue={x.prompt}
-                          onBlur={(e) => {
-                            if (e.target.value !== x.prompt) patch(x, { prompt: e.target.value });
-                          }}
+                        <DeskText caption="镜头提示词" disabled={x.lockedContent}
+                          key={x.id} value={x.prompt} commit={prompt=>patch(x,{prompt})}
                         />
                       </div>
                     </article>
@@ -767,26 +763,25 @@ function Panel({ tab, set }: { tab: string; set: (s: string) => void }) {
                       </button>
                       <p>{x.scriptData?.story}</p>
                       {x.scriptData?.shots?.map((t) => (
-                        <p key={t.id}>
+                        <div key={t.id}>
                           #{t.shotNumber}　{t.arc}　{t.scale}　{t.camera}　{t.duration}s<br />
                           {t.visual}　{t.dialogueAudio}
-                          <textarea
+                          <DeskText caption="分镜提示词"
                             aria-label="分镜提示词"
                             disabled={x.lockedContent}
-                            defaultValue={t.h3Prompt}
-                            onBlur={(e) => {
-                              if (e.target.value !== t.h3Prompt)
+                            value={t.h3Prompt}
+                            commit={text => {
                                 patch(x, {
                                   scriptData: {
                                     ...x.scriptData!,
                                     shots: x.scriptData!.shots.map((m) =>
-                                      m.id === t.id ? { ...m, h3Prompt: e.target.value } : m,
+                                      m.id === t.id ? { ...m, h3Prompt: text } : m,
                                     ),
                                   },
                                 });
                             }}
                           />
-                        </p>
+                        </div>
                       ))}
                     </article>
                   ))}
@@ -961,7 +956,7 @@ function Panel({ tab, set }: { tab: string; set: (s: string) => void }) {
               <ContextPanel brief={projectBrief} changeBrief={changeBrief} />
               <h3>项目创作设定</h3>
               <p>填写世界观、角色造型、光线及风格。使用魔法润色时，设定会一同发送给已配置的语言模型。</p>
-              <textarea
+              <ExpandableText caption="项目统一设定"
                 placeholder="本项目统一设定…"
                 value={projectBrief}
                 onChange={(e) => {

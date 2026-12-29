@@ -158,7 +158,7 @@ export const HardwareWorkflowModal: React.FC = () => {
       >
         <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-3.5">
           <div className="flex items-center gap-2.5">
-            <Cpu className="h-4 w-4 text-sky-400" />
+            <Cpu className="h-4 w-4 text-ui-400" />
             <span className="text-[14px] font-medium text-white">本机硬件监控 & ComfyUI 运行环境</span>
           </div>
           <div className="flex items-center gap-2">
@@ -168,7 +168,7 @@ export const HardwareWorkflowModal: React.FC = () => {
               className="flex items-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.05] px-2.5 py-1 text-[11.5px] text-zinc-300 hover:bg-white/[0.1] hover:text-white"
               title="查看静默后台运行的 ComfyUI 与工作台日志"
             >
-              <Terminal className="h-3.5 w-3.5 text-sky-400" />
+              <Terminal className="h-3.5 w-3.5 text-ui-400" />
               <span>{logsOpen ? '收起日志' : '运行日志'}</span>
             </button>
             <button
@@ -193,10 +193,10 @@ export const HardwareWorkflowModal: React.FC = () => {
 
         <div className="flex-1 space-y-5 overflow-y-auto p-5 text-[12.5px]">
           {logsOpen && (
-            <div className="rounded-2xl border border-sky-500/25 bg-[#121318] p-3.5">
+            <div className="rounded-2xl border border-ui-500/25 bg-[#121318] p-3.5">
               <div className="mb-2 flex items-center justify-between">
-                <div className="flex items-center gap-1.5 text-[12px] font-medium text-sky-200">
-                  <Terminal className="h-3.5 w-3.5 text-sky-400" />
+                <div className="flex items-center gap-1.5 text-[12px] font-medium text-ui-200">
+                  <Terminal className="h-3.5 w-3.5 text-ui-400" />
                   <span>静默后台运行日志</span>
                   {logsData?.logsDir && <span className="text-[10.5px] font-normal text-zinc-500">({logsData.logsDir})</span>}
                 </div>
@@ -232,7 +232,7 @@ export const HardwareWorkflowModal: React.FC = () => {
               {hardware && hardware.gpu.vramTotalMB > 0 && hardware.gpu.detected !== false ? (
                 <>
                   <div className="mt-1 text-[13px] font-semibold text-white">{hardware.gpu.name}</div>
-                  <div className="mt-1 text-[11.5px] text-sky-300">
+                  <div className="mt-1 text-[11.5px] text-ui-300">
                     {(hardware.gpu.vramTotalMB / 1024).toFixed(1)} GB VRAM · 可用 {(hardware.gpu.vramFreeMB / 1024).toFixed(1)} GB
                   </div>
                   <div className="mt-0.5 text-[10.5px] text-zinc-500">
@@ -242,7 +242,7 @@ export const HardwareWorkflowModal: React.FC = () => {
               ) : comfy.connected && comfy.remoteGpu && comfy.remoteGpu.vramTotalMB > 0 ? (
                 <>
                   <div className="mt-1 text-[13px] font-semibold text-white">{comfy.remoteGpu.name}</div>
-                  <div className="mt-1 text-[11.5px] text-sky-300">
+                  <div className="mt-1 text-[11.5px] text-ui-300">
                     {(comfy.remoteGpu.vramTotalMB / 1024).toFixed(1)} GB VRAM · 可用 {(comfy.remoteGpu.vramFreeMB / 1024).toFixed(1)} GB
                   </div>
                   <div className="mt-0.5 text-[10.5px] text-zinc-500">
@@ -271,7 +271,7 @@ export const HardwareWorkflowModal: React.FC = () => {
                   ? `${hardware.cpu.model.replace(/\s+\d+-Core Processor/i, '').trim()} (${hardware.cpu.threads}T)`
                   : '检测本机 CPU 中…'}
               </div>
-              <div className="mt-1 text-[11.5px] text-emerald-300">
+              <div className="mt-1 text-[11.5px] text-ui-300">
                 {hardware
                   ? `CPU ${hardware.cpu.usagePct ?? 0}% · 内存 ${hardware.ram.usedGB ?? Number((hardware.ram.totalGB - hardware.ram.freeGB).toFixed(1))}/${hardware.ram.totalGB} GB (${hardware.ram.usagePct ?? 0}%)`
                   : '检测中…'}
@@ -283,7 +283,7 @@ export const HardwareWorkflowModal: React.FC = () => {
               <div>
                 <div className="text-[11px] text-zinc-500">本地 ComfyUI 引擎</div>
                 <div className="mt-1 flex items-center gap-1.5 text-[13px] font-semibold text-white">
-                  <span className={`h-2 w-2 shrink-0 rounded-full ${comfy.connected ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+                  <span className={`h-2 w-2 shrink-0 rounded-full ${comfy.connected ? 'bg-ui-400' : 'bg-amber-400'}`} />
                   <span className="truncate">
                     {comfy.connected ? `已连接 (${comfy.baseUrl.replace(/^https?:\/\//, '')})` : '未启动'}
                   </span>
@@ -295,7 +295,7 @@ export const HardwareWorkflowModal: React.FC = () => {
                     type="button"
                     disabled={starting}
                     onClick={handleStartComfy}
-                    className="flex items-center gap-1 rounded-lg bg-sky-500/20 px-2.5 py-1 text-[11px] font-medium text-sky-300 hover:bg-sky-500/35"
+                    className="flex items-center gap-1 rounded-lg bg-ui-500/20 px-2.5 py-1 text-[11px] font-medium text-ui-300 hover:bg-ui-500/35"
                   >
                     {starting ? <Loader2 className="h-3 w-3 animate-spin" /> : <Play className="h-3 w-3" />} 启动 ComfyUI
                   </button>
@@ -334,7 +334,7 @@ export const HardwareWorkflowModal: React.FC = () => {
                 type="button"
                 disabled={validating}
                 onClick={handleValidateAll}
-                className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-sky-400/35 bg-sky-500/15 px-3 py-1.5 text-[11.5px] text-sky-300 hover:bg-sky-500/25"
+                className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-ui-400/35 bg-ui-500/15 px-3 py-1.5 text-[11.5px] text-ui-300 hover:bg-ui-500/25"
               >
                 {validating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
                 节点在线校验
@@ -361,7 +361,7 @@ export const HardwareWorkflowModal: React.FC = () => {
                               <span>{wf.nodeCount} 节点 · {wf.linkCount} 连线</span>
                               {(wf.error||v?.error)?<span className="text-rose-300" title={wf.error||v.error}>读取或校验失败</span>:v&&!v.connected?<span className="text-amber-300">离线，未验证依赖</span>:v && (
                                 ok ? (
-                                  <span className="flex items-center gap-0.5 text-emerald-400">
+                                  <span className="flex items-center gap-0.5 text-ui-400">
                                     <CheckCircle2 className="h-3 w-3" /> 节点可用
                                   </span>
                                 ) : (
@@ -411,7 +411,7 @@ export const HardwareWorkflowModal: React.FC = () => {
                       <span
                         className={`rounded-full px-2.5 py-0.5 text-[10.5px] border ${
                           hardware.localVlm.downloaded
-                            ? 'border-emerald-400/35 bg-emerald-500/15 text-emerald-200'
+                            ? 'border-ui-400/35 bg-ui-500/15 text-ui-200'
                             : 'border-amber-400/35 bg-amber-500/15 text-amber-200'
                         }`}
                       >
@@ -474,7 +474,7 @@ export const HardwareWorkflowModal: React.FC = () => {
                           <span className="truncate font-medium">{g.basename}</span>
                           <span className="shrink-0 font-mono text-amber-300">{g.sizeGB} GB</span>
                         </div>
-                        <div className="mt-1 text-[10.5px] text-emerald-300/90">保留主本：{g.keep.rel}</div>
+                        <div className="mt-1 text-[10.5px] text-ui-300/90">保留主本：{g.keep.rel}</div>
                         {g.duplicates.map((d) => {
                           const checked = selectedDups.includes(d.rel);
                           return (

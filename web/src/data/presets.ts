@@ -220,7 +220,9 @@ export function composeStudioPrompt(node:import('../types/canvas').CanvasNode,te
  const tokens=resolvePresetPromptTokens(node.presets).entries
    .filter(e=>node.kind==='video'||['style','palette','composition','camera'].includes(e.key))
    .map(e=>e.promptToken).filter(tok=>!(node.prompt||'').includes(tok));
- const raw=node.prompt||'';
+ const recipe=node.kind==='image'?node.imageRecipe:undefined
+ const raw=recipe?[recipe.instruction,recipe.maskFaces?'仅将所有全身图的面部五官均匀模糊，保留发型与头部轮廓。右侧肖像特写保持清晰。':'',
+   node.prompt?.trim()?'补充要求：'+node.prompt.trim():''].filter(Boolean).join('\n'):node.prompt||'';
  const at=node.kind==='video'?raw.search(/^\s*(?:overall_soundscape|non_diegetic_music):/im):-1;
  return [at<0?raw:raw.slice(0,at).trimEnd(),...textParts,...tokens,at<0?'':raw.slice(at).trimStart()].filter(Boolean).join('\n').trim()||
   'Cinematic live-action film shot, natural daylight, smooth camera movement, native 32kHz stereo ambience.';

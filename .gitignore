@@ -72,6 +72,8 @@ config/*.local.*
 /config/extra_model_paths.example.yaml
 
 /skills/local_web_*.md
+/skills/adil_*.md
+/web/public/adil-covers/
 /libtv-archive/
 /libtv-remote-showbiz.json
 /server/src/libArchive.mjs

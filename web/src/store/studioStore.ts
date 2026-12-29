@@ -1,8 +1,11 @@
+import {rememberSettings,readSettings} from '../data/nodeDefaults'
+import {emptyMediaSize} from '../videoSize'
+import {lastModel} from '../data/modelOrder'
 import {editLive} from './liveEdit'
 import {regroup,exactGroup,arrangeMembers} from '../groupLayout'
 import {linkedMaterials} from '../data/material'
 import {mediaSize,sourceSize,videoSize} from '../videoSize'
-import {useMinimal,imageMode} from '../minimal'
+
 import {clearFixed} from '../geometry'
 import { create } from 'zustand';
 import type {
@@ -41,7 +44,15 @@ interface ToastMsg {
   tone?: 'info' | 'success' | 'error';
 }
 
+type NodeField = keyof CanvasNode
+interface NodeEdit {
+  input:number
+  id:string
+  fields:NodeField[]
+  time:number
+}
 interface HistorySnapshot {
+  edit?:NodeEdit
   nodes: CanvasNode[];
   edges: CanvasEdge[];
   groups: NodeGroup[];
@@ -83,12 +94,14 @@ interface StudioState {
   videoToolsModal: { open: boolean; initialTab: 'keyframes' | 'trim' | 'crop'; videoUrl?: string };
   compareModal: { beforeUrl: string; afterUrl: string; title: string; mediaType?: 'image' | 'video' } | null;
   imagePreviewModal: { url: string; title: string; resolution?: string } | null;
+  boardPreviewId?:string;
   agentAttachedNodeIds: string[];
   agentAttachedAssets: AssetItem[];
   agentPickMode: boolean;
   expandedPanelNodeId: string | null;
   storyboardOpen: boolean;
   mcpEditing:boolean;
+  agentImageDraft: string;
   agentOpen: boolean;
   agentRunning: boolean;
   assetModalOpen: boolean;
@@ -117,7 +130,7 @@ interface StudioState {
   refreshAssets: () => Promise<void>;
   refreshCharacters: () => Promise<void>;
   refreshSkills: () => Promise<void>;
-  refreshPromptSkills: () => Promise<void>;
+  refreshPromptSkills: (maxAgeMs?: number) => Promise<void>;
   refreshCustomWorkflows: () => Promise<void>;
   refreshQueue: () => Promise<void>;
   saveLlmConfig: (patch: Partial<LlmConfig>) => Promise<void>;
@@ -328,6 +341,13 @@ function createInitialNode(
 
   if((kind==='video'||kind==='image')&&!overrides?.modelPreset&&!overrides?.mediaUrl){
     try{
+      const saved=!overrides?.imageRecipe&&readSettings(kind)
+      if(saved){
+        const {maskFaces,...params}=saved
+        return {...base,...params,...emptyMediaSize(overrides?.aspect||params.aspect),...overrides}
+      }
+      const recent=lastModel(kind)
+      if(recent)return {...base,...recent,...overrides}
       const key='desk.presets.'+kind
       const chosen=localStorage.getItem(key+'.default')
       const preset=chosen&&JSON.parse(localStorage.getItem(key)||'{}')[chosen]
@@ -675,9 +695,65 @@ function hasAnyPendingNodes(nodes: CanvasNode[], canvases: CanvasTabPage[], acti
   return false;
 }
 
+// Only user-editable fields start an undo step. Job progress, measurements and
+// background media refreshes must neither consume slots nor invalidate redo.
+const editableFields = new Set<NodeField>([
+  'title','text','brief','prompt','imageRecipe','annotations','pinnedRefUrls','presets','fixedInputs',
+  'modelPreset','videoMode','imageMode','aspect','resolutionTier','clipDuration',
+  'nativeAudio','batchCount','advanced','hfOptions','controlImageUrl','depthMapUrl',
+  'lockedContent','lockedPosition','lockedGeneration','skillData','scriptData',
+  'directorData','editorData','audioData','loraData','material'
+])
+const continuous = new Set<NodeField>(['text','brief','prompt','scriptData','directorData','advanced','editorData','audioData'])
+// Group typing only within the same control, even in a multi-field script.
+const inputIds=new WeakMap<Element,number>()
+let nextInputId=0
+function currentInput(){
+  const el=typeof document!=='undefined'&&document.activeElement
+  if(!el)return 0
+  if(!inputIds.has(el))inputIds.set(el,++nextInputId)
+  return inputIds.get(el)!
+}
+function recordEdit(s:StudioState,src:CanvasNode,next:CanvasNode,patch:Partial<CanvasNode>){
+  if(batchingHistory||'status' in patch||'activeJobId' in patch)return
+  const fields=(Object.keys(patch) as NodeField[]).filter(k=>!Object.is(src[k],next[k])).sort()
+  if(!fields.some(k=>editableFields.has(k)))return
+  const last=s.historyPast[s.historyPast.length-1]
+  // Explicit checkpoints (including compound actions) already own this change.
+  if(last?.nodes===s.nodes&&last.edges===s.edges&&last.groups===s.groups)return
+  const edit={id:src.id,fields,time:Date.now(),input:currentInput()}
+
+  const previous=last?.edit
+  if(!s.historyFuture.length&&previous?.id===src.id&&previous.input===edit.input&&fields.length===1&&continuous.has(fields[0])&&
+     previous.fields.length===1&&previous.fields[0]===fields[0]&&edit.time-previous.time<850){
+    return {historyPast:[...s.historyPast.slice(0,-1),{...last,edit}]}
+  }
+  return {historyPast:[...s.historyPast.slice(-39),{nodes:s.nodes,edges:s.edges,groups:s.groups,edit}],historyFuture:[]}
+}
+
+// Restore only edited fields, including the synchronized side of a shot link.
+// A render finishing while someone types must survive text undo and redo.
+function restoreNodes(current:CanvasNode[],snap:HistorySnapshot){
+  const edit=snap.edit
+  if(!edit)return snap.nodes
+  const old=new Map(snap.nodes.map(n=>[n.id,n]))
+  const source=old.get(edit.id)
+  return current.map(n=>{
+    const before=old.get(n.id)
+    if(!before)return n
+    if(n.id===edit.id)return {...n,...Object.fromEntries(edit.fields.map(k=>[k,before[k]]))}
+    if(n.shotLink?.script===edit.id&&edit.fields.includes('scriptData')&&!n.lockedContent)
+      return {...n,prompt:before.prompt,title:before.title,clipDuration:before.clipDuration}
+    if(source?.shotLink?.script===n.id&&edit.fields.some(k=>k==='prompt'||k==='clipDuration'))
+      return {...n,scriptData:before.scriptData}
+    return n
+  })
+}
+
 let batchingHistory=false;
 const clampCanvasZoom = (scale: number) => Math.max(0.2, Math.min(10, scale));
 
+let skillsFetchedAt = 0;
 export const useStudioStore = create<StudioState>((set, get) => ({
   projectId:'legacy',
   projectName: '未命名项目',
@@ -718,6 +794,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   agentPickMode: false,
   expandedPanelNodeId: null,
   mcpEditing:false,
+  agentImageDraft: '',
   agentOpen: (() => {
     try {
       return typeof sessionStorage !== 'undefined' && sessionStorage.getItem('qiyu_creation_agent_open_v1') === '1';
@@ -817,7 +894,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         void api.getAssets().then(r=>apply({assets:r.assets||[]})).catch(()=>{})
         void api.getCharacters().then(r=>apply({characters:r.characters||[]})).catch(()=>{})
         void api.getSkills().then(r=>apply({skills:r.skills||[]})).catch(()=>{})
-        void api.getPromptSkills().then(r=>apply({promptSkills:r.skills||[],skillsDir:r.skillsDir||''})).catch(()=>{})
+        void api.getPromptSkills().then(r=>{apply({promptSkills:r.skills||[],skillsDir:r.skillsDir||''}); skillsFetchedAt = Date.now()}).catch(()=>{})
         void api.getCustomWorkflows().then(r=>apply({customWorkflows:r.workflows||[]})).catch(()=>{})
         void api.getLlmConfig().then(r=>apply({llmConfig:r.config||null})).catch(()=>{})
         void api.getAutosaveSettings().then(r=>{
@@ -1061,8 +1138,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     set({ skills: res.skills || [] });
   },
 
-  refreshPromptSkills: async () => {
-    const res = await api.getPromptSkills().catch(() => ({ skillsDir: '', skills: [] }));
+  refreshPromptSkills: async (maxAgeMs = 0) => {
+    if (maxAgeMs && Date.now() - skillsFetchedAt < maxAgeMs) return;
+    const res = await api.getPromptSkills().catch(() => null);
+    if (!res) return;
+    skillsFetchedAt = Date.now();
     set({ promptSkills: res.skills || [], skillsDir: res.skillsDir || '' });
   },
 
@@ -1102,7 +1182,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const before=get();
     before.pushHistory();
     batchingHistory=true;
-    try { edit(); }
+    try {
+      edit()
+      const after=get()
+      if(after.nodes===before.nodes&&after.edges===before.edges&&after.groups===before.groups)
+        set({historyPast:before.historyPast,historyFuture:before.historyFuture})
+    }
     catch(error) {
       set({ nodes:before.nodes, edges:before.edges, groups:before.groups,
         selectedNodeIds:before.selectedNodeIds, selectedEdgeId:before.selectedEdgeId,
@@ -1113,11 +1198,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   pushHistory: () => {
     if(batchingHistory)return;
     const { nodes, edges, groups, historyPast } = get();
-    const snap: HistorySnapshot = {
-      nodes: JSON.parse(JSON.stringify(nodes)),
-      edges: JSON.parse(JSON.stringify(edges)),
-      groups: JSON.parse(JSON.stringify(groups)),
-    };
+    // Store actions replace changed objects, so history can share untouched data.
+    const snap: HistorySnapshot = {nodes, edges, groups};
     set({ historyPast: [...historyPast.slice(-39), snap], historyFuture: [] });
   },
 
@@ -1125,42 +1207,32 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const { historyPast, historyFuture, nodes, edges, groups } = get();
     if (!historyPast.length) return;
     const prev = historyPast[historyPast.length - 1];
-    const currentSnap: HistorySnapshot = {
-      nodes: JSON.parse(JSON.stringify(nodes)),
-      edges: JSON.parse(JSON.stringify(edges)),
-      groups: JSON.parse(JSON.stringify(groups)),
-    };
+    const currentSnap: HistorySnapshot = {nodes, edges, groups,edit:prev.edit};
     set({
-      nodes: prev.nodes,
-      edges: prev.edges,
-      groups: prev.groups,
+      nodes: restoreNodes(nodes,prev),
+      edges: prev.edit?edges:prev.edges,
+      groups: prev.edit?groups:prev.groups,
       historyPast: historyPast.slice(0, -1),
       historyFuture: [currentSnap, ...historyFuture.slice(0, 39)],
-      selectedNodeIds: [],
+      selectedNodeIds: get().selectedNodeIds.filter(id=>prev.nodes.some(n=>n.id===id)),
       selectedEdgeId: null,
     });
-    get().pushToast('已撤销上一步操作 (Ctrl+Z)', 'info');
   },
 
   redo: () => {
     const { historyPast, historyFuture, nodes, edges, groups } = get();
     if (!historyFuture.length) return;
     const next = historyFuture[0];
-    const currentSnap: HistorySnapshot = {
-      nodes: JSON.parse(JSON.stringify(nodes)),
-      edges: JSON.parse(JSON.stringify(edges)),
-      groups: JSON.parse(JSON.stringify(groups)),
-    };
+    const currentSnap: HistorySnapshot = {nodes, edges, groups,edit:next.edit&&{...next.edit,time:0}};
     set({
-      nodes: next.nodes,
-      edges: next.edges,
-      groups: next.groups,
+      nodes: restoreNodes(nodes,next),
+      edges: next.edit?edges:next.edges,
+      groups: next.edit?groups:next.groups,
       historyPast: [...historyPast.slice(-39), currentSnap],
       historyFuture: historyFuture.slice(1),
-      selectedNodeIds: [],
+      selectedNodeIds: get().selectedNodeIds.filter(id=>next.nodes.some(n=>n.id===id)),
       selectedEdgeId: null,
     });
-    get().pushToast('已重做操作 (Ctrl+Y)', 'info');
   },
 
   switchCanvas: (canvasId) => {
@@ -1431,8 +1503,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         else if (!lastFrameUrl) lastFrameUrl = pin.url;
         refImageUrls.push(pin.url);
       }
-      const minimal=useMinimal.getState().enabled;
-      const prompt=composeStudioPrompt({...node,presets:linkedMaterials(node,upNodes,minimal).presets},textParts);
+
+      const prompt=composeStudioPrompt({...node,presets:linkedMaterials(node,upNodes).presets},textParts);
       const presets=isVideo?VIDEO_MODEL_PRESETS:IMAGE_MODEL_PRESETS;
       const preset=node.modelPreset||presets[0].id;
       const defaultSteps=presets.find(p=>p.id===preset)?.steps||s.customWorkflows.find(w=>w.presetId===preset)?.defaultSteps||20;
@@ -1443,7 +1515,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         kind: isVideo ? 'video' : 'image',
         title: node.title,
         prompt,
-        mode: isVideo ? node.videoMode || 't2v' : minimal?imageMode(refImageUrls,firstFrameUrl,lastFrameUrl):node.imageMode || 't2i',
+        mode: isVideo ? node.videoMode || 't2v' : node.imageMode || 't2i',
         refVideoUrl:upNodes.find(n=>n.kind==='video'&&n.mediaUrl)?.mediaUrl,
         ...generationSettings(node,preset,defaultSteps),
         sourceMediaUrl: !isVideo && node.imageMode?.startsWith('upscale_')
@@ -1578,11 +1650,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
   updateNode: (id, patch) =>
     set((s) => {
-      const src=s.nodes.find(x=>x.id===id);
+      const index=s.nodes.findIndex(x=>x.id===id)
+      const src=s.nodes[index]
+      if(!src||Object.keys(patch).every(k=>Object.is(src[k as NodeField],patch[k as NodeField])))return s
       const nextShots=patch.scriptData && new Map(patch.scriptData.shots?.map(t=>[t.id,t]));
       const priorShots=nextShots && new Map(src?.scriptData?.shots?.map(t=>[t.id,t]));
-      return {
-      nodes: s.nodes.map(n=>{
+      const nodes=s.nodes.map(n=>{
         if(n.id!==id){
           if(n.shotLink?.script===id&&nextShots&&!n.lockedContent&&!src?.lockedContent){
             const t=nextShots.get(n.shotLink.shot)
@@ -1596,21 +1669,27 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           return n
         }
         if(!n.lockedContent||patch.lockedContent===false)return {...n,...patch};
-        const keep=new Set(['depthMapUrl','controlImageUrl','fixedInputs','scriptData','prompt','advanced','presets','text','hfOptions','modelPreset','videoMode','imageMode','nativeAudio','clipDuration','resolutionTier','aspect','brief','batchCount','pinnedRefUrls']);
+        const keep=new Set(['depthMapUrl','controlImageUrl','fixedInputs','scriptData','imageRecipe','prompt','advanced','presets','text','hfOptions','modelPreset','videoMode','imageMode','nativeAudio','clipDuration','resolutionTier','aspect','brief','batchCount','pinnedRefUrls']);
         return {...n,...Object.fromEntries(Object.entries(patch).filter(([k])=>!keep.has(k)))};
-      }),
-      };
+      })
+      rememberSettings(nodes[index],patch)
+      return {nodes,...recordEdit(s,src,nodes[index],patch)}
     }),
 
-  moveNodes: (ids, dx, dy) =>
-    set((s) => ({
-      nodes: s.nodes.map((n) => (ids.includes(n.id) && !n.lockedPosition ? { ...n, x: n.x + dx, y: n.y + dy } : n)),
-    })),
+  moveNodes: (ids, dx, dy) => {
+    if (!ids.length || (!dx && !dy)) return;
+    const moving = new Set(ids);
+    set(s => ({
+      nodes: s.nodes.map(n => moving.has(n.id) && !n.lockedPosition
+        ? {...n, x:n.x+dx, y:n.y+dy} : n),
+    }));
+  },
 
   duplicateNodes: (ids, options={}) => {
     const { nodes, edges } = options.source ?? get();
     const offset=options.offset ?? {x:48,y:48};
-    const picked = nodes.filter((n) => ids.includes(n.id));
+    const pickedIds = new Set(ids);
+    const picked = nodes.filter(n => pickedIds.has(n.id));
     if (!picked.length) return [];
     get().pushHistory();
     const idMap = new Map<string, string>();
@@ -1675,7 +1754,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   alignSelected: (mode) => {
     const { nodes, selectedNodeIds } = get();
-    const picked = nodes.filter((n) => selectedNodeIds.includes(n.id));
+    const pickedIds = new Set(selectedNodeIds);
+    const picked = nodes.filter(n => pickedIds.has(n.id));
     if (picked.length < 2) return;
     get().pushHistory();
     const pos = new Map<string, { x: number; y: number }>();
@@ -1990,7 +2070,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   saveSelectionAsSkill: async (name, ids) => {
     const { nodes, edges } = get();
-    const picked = nodes.filter((n) => ids.includes(n.id));
+    const pickedIds = new Set(ids);
+    const picked = nodes.filter(n => pickedIds.has(n.id));
     if (!picked.length) return;
     const minX = Math.min(...picked.map((n) => n.x));
     const minY = Math.min(...picked.map((n) => n.y));
@@ -2195,7 +2276,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         shotLink:{script:scriptNode!.id,shot:shot.id},
         prompt: shot.h3Prompt,
         videoMode: resolvedMode,
-        modelPreset: resolvedMode === 'ref2va' ? 'seedance_2_5' : 'seedance_2_5',
         clipDuration: Math.min(15, Math.max(3, Number(shot.duration || 5))),
         aspect: '16:9',
         nativeAudio: true,

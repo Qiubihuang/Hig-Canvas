@@ -18,8 +18,8 @@ export function Shortcuts(){
    const text=normalize(name+pair.join(''))
    return terms.every(t=>text.includes(t)||text.split('+').join('').includes(t))
  })})).filter(x=>x.shown.length)
- return <><input className="mb-2 w-full rounded-lg bg-black/30 p-2 outline-none focus:ring-1 focus:ring-sky-500" placeholder="搜索快捷键或操作…" value={query} onChange={e=>set(e.target.value)} onKeyDown={e=>{if(e.key!=='Escape')e.stopPropagation()}}/>
- <div className="max-h-[62vh] overflow-y-auto overscroll-contain pr-2" onWheel={e=>e.stopPropagation()}>{!results.length&&<p className="p-3 text-zinc-400">没有匹配的操作　<button className="text-sky-300" onClick={()=>set('')}>清空搜索</button></p>}{results.map(({name,shown})=>{
- return shown.length?<section key={name}><h4 className="py-2 text-sky-300">{name}</h4>{shown.map(([keys,label])=><div key={keys} className="flex items-center justify-between gap-2 border-b border-white/5 py-1.5"><kbd className="rounded bg-white/[.06] px-1.5 py-0.5 font-sans">{keys}</kbd><span className="text-right text-zinc-400">{label}</span></div>)}</section>:null
+ return <><input className="mb-2 w-full rounded-lg bg-black/30 p-2 outline-none focus:ring-1 focus:ring-ui-500" placeholder="搜索快捷键或操作…" value={query} onChange={e=>set(e.target.value)} onKeyDown={e=>{if(e.key!=='Escape')e.stopPropagation()}}/>
+ <div className="max-h-[62vh] overflow-y-auto overscroll-contain pr-2" onWheel={e=>e.stopPropagation()}>{!results.length&&<p className="p-3 text-zinc-400">没有匹配的操作　<button className="text-ui-300" onClick={()=>set('')}>清空搜索</button></p>}{results.map(({name,shown})=>{
+ return shown.length?<section key={name}><h4 className="py-2 text-ui-300">{name}</h4>{shown.map(([keys,label])=><div key={keys} className="flex items-center justify-between gap-2 border-b border-white/5 py-1.5"><kbd className="rounded bg-white/[.06] px-1.5 py-0.5 font-sans">{keys}</kbd><span className="text-right text-zinc-400">{label}</span></div>)}</section>:null
  })}</div></>
 }

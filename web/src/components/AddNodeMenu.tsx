@@ -15,7 +15,6 @@ import {
   Sliders,
 } from 'lucide-react';
 import type { NodeKind } from '../types/canvas';
-import { NewBadge } from './NewBadge';
 
 interface Props {
   x: number;
@@ -137,7 +136,6 @@ export const AddNodeMenu: React.FC<Props> = ({ x, y, onSelectNode, onUploadFile,
                 <Icon className="h-4 w-4 stroke-[1.6] text-zinc-400" />
                 <span>{item.label}</span>
               </span>
-              {item.badge === 'NEW' && <NewBadge />}
             </button>
           );
         })}

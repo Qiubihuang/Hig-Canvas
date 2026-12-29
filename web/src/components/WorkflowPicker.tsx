@@ -61,7 +61,7 @@ export function WorkflowPicker({video,items,active,pick,manage,direction,node,sp
       if(next!==target){
         if(target)target.style.boxShadow='';
         target=next;
-        if(target&&target!==el)target.style.boxShadow='inset 0 '+(rows.indexOf(target)>rows.indexOf(el)?'-3px':'3px')+' #38bdf8';
+        if(target&&target!==el)target.style.boxShadow='inset 0 '+(rows.indexOf(target)>rows.indexOf(el)?'-3px':'3px')+' #dedede';
       }
       frame=requestAnimationFrame(mark);
     }
@@ -120,12 +120,12 @@ export function WorkflowPicker({video,items,active,pick,manage,direction,node,sp
         setMenu(m);
       }}
       onClick={e=>{if(e.detail && suppress.current){e.preventDefault();return}pick(m)}}
-      className={'mb-0.5 flex w-full touch-pan-y select-none items-center gap-1 rounded-xl py-2 pl-1 pr-2 text-left text-zinc-200 hover:bg-white/[.07] '+(m.id===active?(m.isCustom?'bg-emerald-500/20':'bg-sky-500/[.18]'):'')}>
+      className={'mb-0.5 flex w-full touch-pan-y select-none items-center gap-1 rounded-xl py-2 pl-1 pr-2 text-left text-zinc-200 hover:bg-white/[.07] '+(m.id===active?(m.isCustom?'bg-ui-500/20':'bg-ui-500/[.18]'):'')}>
       {recent.find(j=>j.modelPreset===m.id&&j.kind==='image'&&j.result?.url)&&<img loading="lazy" className="h-10 w-10 rounded-lg object-cover" src={recent.find(j=>j.modelPreset===m.id&&j.kind==='image'&&j.result?.url )?.result?.url||undefined}/>}
       <GripVertical size={13} className="shrink-0 cursor-grab touch-none text-zinc-500"/>
       <span className="min-w-0 flex-1">
         <span className="flex items-center justify-between gap-2 text-xs font-medium"><span className="truncate">{m.label}</span>
-        <span className={'shrink-0 rounded bg-white/10 px-1.5 py-0.5 text-[10px] '+(m.isCustom?'text-emerald-300':'text-sky-300')}>{m.tag}</span></span>
+        <span className={'shrink-0 rounded bg-white/10 px-1.5 py-0.5 text-[10px] '+(m.isCustom?'text-ui-300':'text-ui-300')}>{m.tag}</span></span>
         <span className="mt-0.5 block text-[10.5px] text-zinc-400">{m.desc}</span>
       </span>
       <span title="收藏工作流" className="p-1 text-base text-amber-200" onPointerDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();const next=stars.includes(m.id)?stars.filter(x=>x!==m.id):[...stars,m.id];star(next);localStorage.setItem(key+'.stars',next.join('|'))}}>{stars.includes(m.id)?'★':'☆'}</span>
@@ -139,15 +139,15 @@ export function WorkflowPicker({video,items,active,pick,manage,direction,node,sp
       {sorted.filter(m=>stars.includes(m.id)&&match(m)).map(m=><button key={m.id} className="block w-full truncate p-2 text-left text-xs text-amber-200" onClick={()=>pick(m)}>★ {m.label}</button>)}
       <div className="flex justify-between px-2 py-1 text-[11px] text-zinc-400">内置{video?'视频':'生图'}工作流<span>长按排序 · 右键管理</span></div>
       {(expanded||query?built:compact).map(row)}
-      {!built.length&&!custom.length&&query&&<p className="p-3 text-xs text-zinc-400">未找到工作流　<button onClick={()=>search('')} className="text-sky-300">清空搜索</button></p>}
+      {!built.length&&!custom.length&&query&&<p className="p-3 text-xs text-zinc-400">未找到工作流　<button onClick={()=>search('')} className="text-ui-300">清空搜索</button></p>}
       {!query&&built.length>2&&<button className="flex w-full items-center justify-between px-2 py-2 text-[11px] text-zinc-400" onClick={()=>expand(!expanded)}>
         {expanded?'收起额外内置预设':'展开更多内置预设 ('+(built.length-top.length)+')'}<ChevronDown size={13}/></button>}
-      {!!custom.length&&<><div className="border-t border-white/10 px-2 py-2 text-[11px] text-emerald-300">我的自定义工作流 ({custom.length})</div>{custom.map(row)}</>}
+      {!!custom.length&&<><div className="border-t border-white/10 px-2 py-2 text-[11px] text-ui-300">我的自定义工作流 ({custom.length})</div>{custom.map(row)}</>}
       {!!hidden.length&&<details className="p-2 text-[11px] text-zinc-400"><summary className="cursor-pointer">已从列表删除 ({hidden.length})</summary>
-        {hidden.map(m=><button key={m.id} className="flex w-full justify-between gap-2 py-2" onClick={()=>{save({...layout,hidden:layout.hidden.filter(id=>id!==m.id)});expand(true)}}><span className="truncate">{m.label}</span><span className="shrink-0 text-sky-300">恢复</span></button>)}
+        {hidden.map(m=><button key={m.id} className="flex w-full justify-between gap-2 py-2" onClick={()=>{save({...layout,hidden:layout.hidden.filter(id=>id!==m.id)});expand(true)}}><span className="truncate">{m.label}</span><span className="shrink-0 text-ui-300">恢复</span></button>)}
       </details>}
     </div>
-    <button onClick={manage} className="mt-1 flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-sky-400/35 bg-sky-500/10 py-1.5 text-xs text-sky-200"><Plus size={14}/>导入 / 管理自定义工作流</button>
+    <button onClick={manage} className="mt-1 flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-ui-400/35 bg-ui-500/10 py-1.5 text-xs text-ui-200"><Plus size={14}/>导入 / 管理自定义工作流</button>
     {menu&&<WorkflowSettings item={menu} node={node} active={active===menu.id} spec={spec} close={()=>setMenu(undefined)}
       apply={values=>pick(menu,values)} hide={()=>{
         save({...layout,hidden:[...layout.hidden,menu.id]});setMenu(undefined);

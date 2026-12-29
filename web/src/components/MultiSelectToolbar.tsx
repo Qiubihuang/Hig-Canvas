@@ -211,7 +211,7 @@ export const MultiSelectToolbar: React.FC<Props> = ({
             e.stopPropagation();
             onAddDownstreamFromSelection(maxX + 80, (minY + maxY) / 2 - 90, rightmostNode);
           }}
-          className="pointer-events-auto absolute -right-11 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border border-white/25 bg-[#1D1D20] text-zinc-200 shadow-lg transition-all hover:scale-110 hover:border-sky-400/70 hover:text-white"
+          className="pointer-events-auto absolute -right-11 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border border-white/25 bg-[#1D1D20] text-zinc-200 shadow-lg transition-all hover:scale-110 hover:border-ui-400/70 hover:text-white"
         >
           <Plus className="h-4 w-4" />
         </button>
@@ -282,7 +282,7 @@ export const MultiSelectToolbar: React.FC<Props> = ({
             <Group className="h-3.5 w-3.5 text-zinc-400" />
             <span>打组</span>
             </button><button title="分组选项" onClick={()=>setOpenDrop(openDrop==='group'?null:'group')}><ChevronDown size={12}/>
-            <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-sky-400" />
+            <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-ui-400" />
           </button>
           {openDrop === 'group' && (
             <div className="absolute left-0 top-[calc(100%+8px)] z-50 w-[156px] rounded-[14px] libtv-glass p-1.5 text-[12px]">
@@ -291,7 +291,7 @@ export const MultiSelectToolbar: React.FC<Props> = ({
                 onClick={() => { groupSelected(); setOpenDrop(null); }}
                 className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-zinc-200 hover:bg-white/[0.08]"
               >
-                <Group className="h-3.5 w-3.5 text-sky-400" />
+                <Group className="h-3.5 w-3.5 text-ui-400" />
                 <span>打组 (Ctrl+G)</span>
               </button>
               <button
@@ -357,7 +357,7 @@ export const MultiSelectToolbar: React.FC<Props> = ({
                 onChange={(e) => setSkillName(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleCreateSkill()}
                 placeholder={`如：H3 双镜头接续模板 (${selectedNodes.length}节点)`}
-                className="w-full rounded-lg border border-white/10 bg-black/35 px-2.5 py-1.5 text-[12px] text-white outline-none focus:border-sky-400/60 select-text"
+                className="w-full rounded-lg border border-white/10 bg-black/35 px-2.5 py-1.5 text-[12px] text-white outline-none focus:border-ui-400/60 select-text"
               />
               <div className="mt-2.5 flex justify-end gap-1.5">
                 <button
@@ -370,7 +370,7 @@ export const MultiSelectToolbar: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={handleCreateSkill}
-                  className="flex items-center gap-1 rounded-lg bg-sky-500 px-3 py-1 text-[11px] font-medium text-zinc-950 hover:bg-sky-400"
+                  className="flex items-center gap-1 rounded-lg bg-ui-500 px-3 py-1 text-[11px] font-medium text-zinc-950 hover:bg-ui-400"
                 >
                   <Check className="h-3 w-3" /> 保存 Skill
                 </button>

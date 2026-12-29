@@ -109,7 +109,7 @@ export const FolderPickerModal: React.FC<FolderPickerModalProps> = ({
         {/* Header */}
         <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3">
           <div className="flex items-center gap-2 text-[13.5px] font-medium text-white">
-            <FolderOpen className="h-4 w-4 text-sky-400" />
+            <FolderOpen className="h-4 w-4 text-ui-400" />
             <span>{title}</span>
           </div>
           <button
@@ -141,7 +141,7 @@ export const FolderPickerModal: React.FC<FolderPickerModalProps> = ({
               }
             }}
             placeholder="输入完整目录路径后按回车跳转，如 D:\QiyuBackups"
-            className="h-7 min-w-0 flex-1 rounded-lg border border-white/[0.11] bg-black/45 px-2.5 font-mono text-[11.5px] text-zinc-100 placeholder-zinc-500 outline-none focus:border-sky-400/60 select-text"
+            className="h-7 min-w-0 flex-1 rounded-lg border border-white/[0.11] bg-black/45 px-2.5 font-mono text-[11.5px] text-zinc-100 placeholder-zinc-500 outline-none focus:border-ui-400/60 select-text"
           />
           <button
             type="button"
@@ -162,19 +162,19 @@ export const FolderPickerModal: React.FC<FolderPickerModalProps> = ({
             title="在当前位置新建文件夹"
             className={`flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] transition-colors ${
               creatingFolder
-                ? 'border-sky-400/50 bg-sky-500/20 text-sky-100'
+                ? 'border-ui-400/50 bg-ui-500/20 text-ui-100'
                 : 'border-white/10 bg-white/[0.05] text-zinc-200 hover:bg-white/10'
             }`}
           >
-            <FolderPlus className="h-3.5 w-3.5 text-sky-300" />
+            <FolderPlus className="h-3.5 w-3.5 text-ui-300" />
             <span>新建</span>
           </button>
         </div>
 
         {/* Inline New Folder Row */}
         {creatingFolder && (
-          <div className="flex items-center gap-2 border-b border-white/[0.07] bg-sky-500/[0.08] px-3 py-2 text-[11.5px]">
-            <FolderPlus className="h-3.5 w-3.5 shrink-0 text-sky-300" />
+          <div className="flex items-center gap-2 border-b border-white/[0.07] bg-ui-500/[0.08] px-3 py-2 text-[11.5px]">
+            <FolderPlus className="h-3.5 w-3.5 shrink-0 text-ui-300" />
             <input
               autoFocus
               value={newFolderName}
@@ -184,13 +184,13 @@ export const FolderPickerModal: React.FC<FolderPickerModalProps> = ({
                 if (e.key === 'Escape') setCreatingFolder(false);
               }}
               placeholder="输入新文件夹名称，例如 QiyuStudio_Autosave"
-              className="h-7 min-w-0 flex-1 rounded-lg border border-sky-400/40 bg-black/50 px-2.5 text-[11.5px] text-white outline-none select-text"
+              className="h-7 min-w-0 flex-1 rounded-lg border border-ui-400/40 bg-black/50 px-2.5 text-[11.5px] text-white outline-none select-text"
             />
             <button
               type="button"
               disabled={mkdirBusy || !newFolderName.trim()}
               onClick={handleCreateFolder}
-              className="flex h-7 items-center gap-1 rounded-lg bg-sky-500 px-2.5 text-[11px] font-semibold text-zinc-950 hover:bg-sky-400 disabled:opacity-45"
+              className="flex h-7 items-center gap-1 rounded-lg bg-ui-500 px-2.5 text-[11px] font-semibold text-zinc-950 hover:bg-ui-400 disabled:opacity-45"
             >
               {mkdirBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Check className="h-3 w-3" />}
               <span>创建并进入</span>
@@ -220,11 +220,11 @@ export const FolderPickerModal: React.FC<FolderPickerModalProps> = ({
                       onClick={() => loadDir(sc.path)}
                       className={`flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-[11.5px] transition-colors ${
                         active
-                          ? 'bg-sky-500/20 text-sky-100 font-medium'
+                          ? 'bg-ui-500/20 text-ui-100 font-medium'
                           : 'text-zinc-300 hover:bg-white/[0.07] hover:text-white'
                       }`}
                     >
-                      <Folder className="h-3.5 w-3.5 shrink-0 text-sky-400/85" />
+                      <Folder className="h-3.5 w-3.5 shrink-0 text-ui-400/85" />
                       <span className="truncate">{sc.label}</span>
                     </button>
                   );
@@ -261,7 +261,7 @@ export const FolderPickerModal: React.FC<FolderPickerModalProps> = ({
           <div className="flex-1 overflow-y-auto p-2.5">
             {loading ? (
               <div className="flex h-full items-center justify-center gap-2 text-[12px] text-zinc-400">
-                <Loader2 className="h-4 w-4 animate-spin text-sky-400" />
+                <Loader2 className="h-4 w-4 animate-spin text-ui-400" />
                 <span>读取目录中…</span>
               </div>
             ) : dirs.length === 0 ? (
@@ -278,13 +278,13 @@ export const FolderPickerModal: React.FC<FolderPickerModalProps> = ({
                     type="button"
                     onClick={() => loadDir(d.path)}
                     title={d.path}
-                    className="group flex items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-white/[0.03] px-2.5 py-2 text-left text-[11.5px] text-zinc-200 transition-colors hover:border-sky-400/40 hover:bg-sky-500/[0.12] hover:text-white"
+                    className="group flex items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-white/[0.03] px-2.5 py-2 text-left text-[11.5px] text-zinc-200 transition-colors hover:border-ui-400/40 hover:bg-ui-500/[0.12] hover:text-white"
                   >
                     <span className="flex min-w-0 items-center gap-2">
                       <Folder className="h-3.5 w-3.5 shrink-0 text-amber-300/85" />
                       <span className="truncate">{d.name}</span>
                     </span>
-                    <ChevronRight className="h-3 w-3 shrink-0 text-zinc-600 group-hover:text-sky-300" />
+                    <ChevronRight className="h-3 w-3 shrink-0 text-zinc-600 group-hover:text-ui-300" />
                   </button>
                 ))}
               </div>
@@ -312,7 +312,7 @@ export const FolderPickerModal: React.FC<FolderPickerModalProps> = ({
               onClick={() => {
                 if (currentDir) onSelect(currentDir);
               }}
-              className="flex items-center gap-1.5 rounded-xl bg-sky-500 px-3.5 py-1.5 text-[12px] font-semibold text-zinc-950 hover:bg-sky-400 disabled:opacity-45"
+              className="flex items-center gap-1.5 rounded-xl bg-ui-500 px-3.5 py-1.5 text-[12px] font-semibold text-zinc-950 hover:bg-ui-400 disabled:opacity-45"
             >
               <Check className="h-3.5 w-3.5" />
               <span>选择当前目录</span>

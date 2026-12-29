@@ -202,7 +202,7 @@ export const VideoToolsModal: React.FC = () => {
         {/* Header */}
         <div className="px-5 py-3.5 border-b border-white/10 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-indigo-500/15 border border-indigo-400/25 flex items-center justify-center text-indigo-300">
+            <div className="w-8 h-8 rounded-xl bg-ui-500/15 border border-ui-400/25 flex items-center justify-center text-ui-300">
               <Film className="w-4 h-4" />
             </div>
             <div>
@@ -253,7 +253,7 @@ export const VideoToolsModal: React.FC = () => {
               <select
                 value={selectedUrl}
                 onChange={(e) => {setSelectedUrl(e.target.value);setFrames([]);setStartSec(0)}}
-                className="w-full h-9 rounded-xl bg-black/40 border border-white/[0.12] px-3 text-[12px] text-zinc-100 focus:outline-none focus:border-sky-400/50"
+                className="w-full h-9 rounded-xl bg-black/40 border border-white/[0.12] px-3 text-[12px] text-zinc-100 focus:outline-none focus:border-ui-400/50"
               >
                 <option value="">{videoCandidates.length ? "请选择源视频" : "当前画布和资产库暂无视频"}</option>
                 {videoCandidates.map((c) => (
@@ -275,7 +275,7 @@ export const VideoToolsModal: React.FC = () => {
                         onClick={() => setFrameCount(n)}
                         className={`h-8 rounded-lg text-[12px] font-medium border transition ${
                           frameCount === n
-                            ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
+                            ? 'bg-ui-500/20 border-ui-400/50 text-ui-200'
                             : 'bg-white/5 border-white/10 text-zinc-300 hover:bg-white/10'
                         }`}
                       >
@@ -341,7 +341,7 @@ export const VideoToolsModal: React.FC = () => {
                     </div>
                   </div>
                   <div className="text-[11px] text-zinc-400 flex items-center gap-1.5">
-                    <Clock className="w-3.5 h-3.5 text-sky-400" />
+                    <Clock className="w-3.5 h-3.5 text-ui-400" />
                     总时长 {videoDuration.toFixed(1)}s · 截取后时长 <span className="text-zinc-100 font-medium">{Math.max(0, endSec - startSec).toFixed(1)}s</span>
                   </div>
                   <button
@@ -364,13 +364,13 @@ export const VideoToolsModal: React.FC = () => {
                         onClick={() => setAspect(opt.id)}
                         className={`p-2 rounded-xl border text-left transition ${
                           aspect === opt.id
-                            ? 'bg-sky-500/[0.18] border-sky-400/50 text-sky-100'
+                            ? 'bg-ui-500/[0.18] border-ui-400/50 text-ui-100'
                             : 'bg-white/[0.04] border-white/10 text-zinc-300 hover:bg-white/[0.08]'
                         }`}
                       >
                         <div className="text-[12px] font-semibold flex items-center justify-between">
                           {opt.label}
-                          {aspect === opt.id && <Check className="w-3.5 h-3.5 text-sky-300" />}
+                          {aspect === opt.id && <Check className="w-3.5 h-3.5 text-ui-300" />}
                         </div>
                         <div className="text-[10px] text-zinc-400 mt-0.5 line-clamp-1">{opt.desc}</div>
                       </button>
@@ -434,7 +434,7 @@ export const VideoToolsModal: React.FC = () => {
                 </div>
                 <button
                   onClick={handleAddAllFrames}
-                  className="px-3 h-7 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/35 text-sky-200 text-[11px] font-medium flex items-center gap-1 transition"
+                  className="px-3 h-7 rounded-lg bg-ui-500/20 hover:bg-ui-500/30 border border-ui-400/35 text-ui-200 text-[11px] font-medium flex items-center gap-1 transition"
                 >
                   <Plus className="w-3 h-3" />
                   全部铺入画布
@@ -444,14 +444,14 @@ export const VideoToolsModal: React.FC = () => {
                 {frames.map((frame) => (
                   <div
                     key={frame.url}
-                    className="group relative rounded-xl overflow-hidden border border-white/10 bg-black/50 hover:border-sky-400/50 transition cursor-pointer"
+                    className="group relative rounded-xl overflow-hidden border border-white/10 bg-black/50 hover:border-ui-400/50 transition cursor-pointer"
                     onClick={() => handleAddFrameToCanvas(frame)}
                   >
                     <img src={frame.url} alt={`frame-${frame.index}`} className="w-full aspect-video object-cover" />
                     <div className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/70 text-[10px] font-mono text-zinc-200">
                       #{frame.index + 1} · {frame.timeSec.toFixed(1)}s
                     </div>
-                    <div className="absolute inset-0 bg-sky-500/15 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
+                    <div className="absolute inset-0 bg-ui-500/15 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
                       <span className="px-2.5 py-1 rounded-full bg-black/80 text-white text-[11px] font-medium flex items-center gap-1">
                         <Plus className="w-3 h-3" />
                         加入画布

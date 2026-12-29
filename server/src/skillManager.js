@@ -190,6 +190,7 @@ function extractCompactDirectives(body = '', maxChars = 260) {
 export class SkillManager {
   constructor(skillsDir) {
     this.skillsDir = skillsDir;
+    this.cache = new Map();
     fs.mkdirSync(this.skillsDir, { recursive: true });
     this.seedStarterSkills();
   }
@@ -213,33 +214,32 @@ export class SkillManager {
     const entries = fs.readdirSync(this.skillsDir, { withFileTypes: true });
     const skills = [];
 
+    const nextCache = new Map();
     for (const ent of entries) {
-      if (ent.isFile() && /\.(md|txt|json)$/i.test(ent.name)) {
-        const fullPath = path.join(this.skillsDir, ent.name);
-        try {
-          const stat = fs.statSync(fullPath);
-          const raw = fs.readFileSync(fullPath, 'utf8');
-          const parsed = parseSkillDocument(raw, ent.name, fullPath);
-          skills.push({ ...parsed, updatedAt: stat.mtime.toISOString() });
-        } catch {
-          // ignore unreadable
+      const nested = ent.isDirectory();
+      if (!nested && !(ent.isFile() && /\.(md|txt|json)$/i.test(ent.name))) continue;
+      const filename = nested ? ent.name + '/SKILL.md' : ent.name;
+      const file = path.join(this.skillsDir, filename);
+      try {
+        const stat = fs.statSync(file, { throwIfNoEntry: false });
+        if (!stat?.isFile()) continue;
+        const key = [stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join(':');
+        let entry = this.cache.get(file);
+        if (entry?.key !== key) {
+          const raw = fs.readFileSync(file, 'utf8');
+          const skill = parseSkillDocument(raw, nested ? ent.name + '.md' : filename, file);
+          if (nested) Object.assign(skill, { id: sanitizeId(ent.name), filename });
+          entry = { key, skill: { ...skill, updatedAt: stat.mtime.toISOString() } };
         }
-      } else if (ent.isDirectory()) {
-        const subSkill = path.join(this.skillsDir, ent.name, 'SKILL.md');
-        if (fs.existsSync(subSkill)) {
-          try {
-            const stat = fs.statSync(subSkill);
-            const raw = fs.readFileSync(subSkill, 'utf8');
-            const parsed = parseSkillDocument(raw, `${ent.name}.md`, subSkill);
-            skills.push({ ...parsed, id: sanitizeId(ent.name), filename: `${ent.name}/SKILL.md`, updatedAt: stat.mtime.toISOString() });
-          } catch {
-            // ignore
-          }
-        }
+        nextCache.set(file, entry);
+        const { skill } = entry;
+        skills.push({ ...skill, targets: [...skill.targets] });
+      } catch {
+        // A file may disappear or become unreadable during a scan.
       }
     }
-
-    skills.sort((a, b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime());
+    this.cache = nextCache;
+    skills.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     return skills;
   }
 
@@ -253,6 +253,7 @@ export class SkillManager {
     const finalName = `${safeStem}${ext}`;
     const fullPath = path.join(this.skillsDir, finalName);
     fs.writeFileSync(fullPath, String(content || ''), 'utf8');
+    this.cache.delete(fullPath);
     const stat = fs.statSync(fullPath);
     return { ...parseSkillDocument(String(content || ''), finalName, fullPath), updatedAt: stat.mtime.toISOString() };
   }
@@ -262,6 +263,7 @@ export class SkillManager {
     if (!target || !target.filePath) return false;
     if (fs.existsSync(target.filePath)) {
       fs.unlinkSync(target.filePath);
+      this.cache.delete(target.filePath);
     }
     return true;
   }
@@ -292,10 +294,12 @@ export class SkillManager {
     }
 
     const resolved = [];
+    let available;
     for (const ref of skillRefs) {
       if (!ref) continue;
       if (ref.enabled === false) continue;
-      let skill = ref.skillId ? this.getSkill(ref.skillId) : null;
+      if (ref.skillId) available ??= this.listSkills();
+      let skill = ref.skillId ? available.find(s => s.id === ref.skillId || s.filename === ref.skillId) : null;
       const isDeprecatedCachedSkill = Boolean(
         ref.rawContent &&
           /micro\s+hit-?stop|directional\s+motion\s+blur\s+streaks|shockwave\s+dust\s+burst|Strictly\s+forbidden/i.test(ref.rawContent)

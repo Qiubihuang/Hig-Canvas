@@ -70,7 +70,9 @@ export function MediaDetail({node,dismiss,locate,select}:Props){
         </>}
       </div>}
     </div>
-    <div className={'sb-viewer'+(large?' sb-large':'')}>
+    <div className={'sb-viewer'+(large?' sb-large':'')} onMouseDown={e=>{
+      if(large&&e.button===0&&e.target===e.currentTarget){e.stopPropagation();enlarge(false)}
+    }}>
       {large&&<button title="收起预览" onClick={()=>enlarge(false)}><X/></button>}
       {!url&&reference?<><img src={reference} alt="参考原图"/><small className="sb-reference">参考原图 · 尚未生成</small></>:!url?<span>暂无{image?'图片':'视频'}</span>:image?<img src={url} alt={node.title} onDoubleClick={()=>enlarge(!large)}/>:<video key={url} controls playsInline src={url}/>}
     </div>

@@ -41,7 +41,7 @@ export const AudioPanel: React.FC<Props> = ({ node, onClose }) => {
     .map((e) => nodes.find((n) => n.id === e.sourceId))
     .find((n) => n && n.kind === 'text' && n.text?.trim())?.text;
 
-  const [state, setState] = useState<AudioNodeState>(initial);
+  const state = initial;
   const [busy, setBusy] = useState(false);
   const [ttsText, setTtsText] = useState(upstreamText || '');
   const [ttsVoice, setTtsVoice] = useState('zh-CN-YunxiNeural');
@@ -102,7 +102,7 @@ export const AudioPanel: React.FC<Props> = ({ node, onClose }) => {
   };
 
   const commit = (next: AudioNodeState) => {
-    setState(next);
+
     updateNode(node.id, { audioData: next });
   };
 
@@ -187,7 +187,7 @@ export const AudioPanel: React.FC<Props> = ({ node, onClose }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/[0.72] p-6 backdrop-blur-sm" onMouseDown={onClose}>
+    <div data-history-node={node.id} className="fixed inset-0 node-panel-mask flex items-center justify-center p-6 backdrop-blur-sm" onMouseDown={onClose}>
       <input ref={fileRef} type="file" accept="audio/*" className="hidden" onChange={handleUpload} />
       <div
         className="flex w-full max-w-[780px] flex-col rounded-[20px] libtv-glass overflow-hidden"
@@ -195,7 +195,7 @@ export const AudioPanel: React.FC<Props> = ({ node, onClose }) => {
       >
         <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-3.5">
           <div className="flex items-center gap-2">
-            <AudioLines className="h-4 w-4 text-sky-400" />
+            <AudioLines className="h-4 w-4 text-ui-400" />
             <span className="text-[14px] font-medium text-white">{node.title} · 32kHz 立体声工作台</span>
           </div>
           <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/[0.08] hover:text-white">
@@ -224,7 +224,7 @@ export const AudioPanel: React.FC<Props> = ({ node, onClose }) => {
                     }
                     e.target.value = '';
                   }}
-                  className="rounded-xl border border-sky-400/35 bg-sky-500/15 px-3 py-1.5 text-[12px] text-sky-200 outline-none"
+                  className="rounded-xl border border-ui-400/35 bg-ui-500/15 px-3 py-1.5 text-[12px] text-ui-200 outline-none"
                 >
                   <option value="" className="bg-[#1e1e1f]">从视频提取原生 32kHz 立体声…</option>
                   {videoSources.map((v, idx) => (
@@ -241,10 +241,10 @@ export const AudioPanel: React.FC<Props> = ({ node, onClose }) => {
           </div>
 
           {/* Zero-VRAM Neural TTS Voiceover Generator */}
-          <div className="rounded-2xl border border-emerald-400/20 bg-emerald-500/[0.04] p-3.5 space-y-2.5">
+          <div className="rounded-2xl border border-ui-400/20 bg-ui-500/[0.04] p-3.5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-[12px] font-medium text-emerald-200">
-                <Mic className="h-3.5 w-3.5 text-emerald-400" />
+              <div className="flex items-center gap-1.5 text-[12px] font-medium text-ui-200">
+                <Mic className="h-3.5 w-3.5 text-ui-400" />
                 <span>AI 神经旁白 / 角色配音 (零显存 · 自动输出 32kHz 立体声)</span>
               </div>
               <div className="flex items-center gap-2">
@@ -281,7 +281,7 @@ export const AudioPanel: React.FC<Props> = ({ node, onClose }) => {
                 <select
                   value={ttsFx}
                   onChange={(e) => setTtsFx(e.target.value as 'none' | 'cinema_warm' | 'broadcast' | 'hall_reverb')}
-                  className="rounded-lg border border-white/[0.12] bg-black/45 px-2 py-1 text-[11px] text-emerald-200 outline-none"
+                  className="rounded-lg border border-white/[0.12] bg-black/45 px-2 py-1 text-[11px] text-ui-200 outline-none"
                 >
                   <option value="none" className="bg-[#18181b]">原声直出</option>
                   <option value="cinema_warm" className="bg-[#18181b]">电影暖声 EQ</option>
@@ -296,13 +296,13 @@ export const AudioPanel: React.FC<Props> = ({ node, onClose }) => {
                 onChange={(e) => setTtsText(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && !busy && handleGenerateTts()}
                 placeholder="输入中文/英文旁白或角色台词（可连接上游文本节点自动带入）..."
-                className="flex-1 rounded-xl border border-white/10 bg-black/40 px-3 py-1.5 text-[12px] text-zinc-100 placeholder-zinc-500 outline-none focus:border-emerald-400/50 select-text"
+                className="flex-1 rounded-xl border border-white/10 bg-black/40 px-3 py-1.5 text-[12px] text-zinc-100 placeholder-zinc-500 outline-none focus:border-ui-400/50 select-text"
               />
               <button
                 type="button"
                 disabled={busy || !ttsText.trim()}
                 onClick={handleGenerateTts}
-                className="flex shrink-0 items-center gap-1.5 rounded-xl bg-emerald-400 px-3.5 py-1.5 text-[12px] font-semibold text-zinc-950 hover:bg-emerald-300 disabled:opacity-45"
+                className="flex shrink-0 items-center gap-1.5 rounded-xl bg-ui-400 px-3.5 py-1.5 text-[12px] font-semibold text-zinc-950 hover:bg-ui-300 disabled:opacity-45"
               >
                 {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
                 生成配音
@@ -316,12 +316,12 @@ export const AudioPanel: React.FC<Props> = ({ node, onClose }) => {
               <div className="flex items-center gap-2 min-w-0">
                 <span className="truncate text-zinc-200">{state.name}</span>
                 {state.sourceLabel && (
-                  <span className="shrink-0 rounded-full border border-emerald-400/25 bg-emerald-500/[0.12] px-2 py-0.5 text-[10px] text-emerald-200">
+                  <span className="shrink-0 rounded-full border border-ui-400/25 bg-ui-500/[0.12] px-2 py-0.5 text-[10px] text-ui-200">
                     {state.sourceLabel}
                   </span>
                 )}
               </div>
-              {busy && <span className="flex shrink-0 items-center gap-1 text-sky-300"><Loader2 className="h-3 w-3 animate-spin" /> 处理中…</span>}
+              {busy && <span className="flex shrink-0 items-center gap-1 text-ui-300"><Loader2 className="h-3 w-3 animate-spin" /> 处理中…</span>}
             </div>
             <div className="flex h-28 items-end gap-[2px] rounded-xl bg-black/40 px-3 py-3">
               {(state.peaks.length ? state.peaks : Array.from({ length: 100 }, (_, i) => 0.1 + 0.3 * Math.abs(Math.sin(i * 0.25)))).map((p, idx) => {
@@ -333,7 +333,7 @@ export const AudioPanel: React.FC<Props> = ({ node, onClose }) => {
                     key={idx}
                     style={{ height: `${Math.max(8, Math.round(p * 100))}%` }}
                     className={`flex-1 rounded-full transition-colors ${
-                      state.url ? (inRange ? 'bg-gradient-to-t from-sky-500 to-cyan-200' : 'bg-zinc-700/40') : 'bg-zinc-800'
+                      state.url ? (inRange ? 'bg-gradient-to-t from-ui-500 to-ui-200' : 'bg-zinc-700/40') : 'bg-zinc-800'
                     }`}
                   />
                 );
@@ -381,7 +381,7 @@ export const AudioPanel: React.FC<Props> = ({ node, onClose }) => {
                 step={1}
                 value={state.volumeDb}
                 onChange={(e) => commit({ ...state, volumeDb: Number(e.target.value) })}
-                className="mt-3 w-full accent-sky-400"
+                className="mt-3 w-full accent-ui-400"
               />
             </label>
           </div>
@@ -401,7 +401,7 @@ export const AudioPanel: React.FC<Props> = ({ node, onClose }) => {
                 pushToast('已将本 32kHz 音轨绑定为 MiniMax H3 Ref2VA <Audio 1> 声线参考！', 'success');
                 onClose();
               }}
-              className="flex items-center gap-1.5 rounded-xl border border-sky-400/35 bg-sky-500/15 px-3.5 py-2 text-[12px] font-medium text-sky-200 hover:bg-sky-500/25 disabled:opacity-40"
+              className="flex items-center gap-1.5 rounded-xl border border-ui-400/35 bg-ui-500/15 px-3.5 py-2 text-[12px] font-medium text-ui-200 hover:bg-ui-500/25 disabled:opacity-40"
             >
               <Sparkles className="h-3.5 w-3.5" /> 绑定为 H3 Ref2VA 音色克隆参考 (&lt;Audio 1&gt;)
             </button>

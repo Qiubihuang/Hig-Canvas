@@ -1,39 +1,63 @@
-import {useEffect,useState,useRef} from 'react'
+import {Component,useEffect,useState,useRef} from 'react'
 import {Cloud,ArrowUpRight,X} from 'lucide-react'
 import {useStudioStore} from '../store/studioStore'
 import {clearPrices} from './useCreditQuote'
 
 type Workspace={id:string,name:string,selected:boolean}
-export function CloudComputeDrawer({embedded=false}:{embedded?:boolean}){
+export class CloudComputeDrawer extends Component<{embedded?:boolean}> {
+ state={failed:false}
+ static getDerivedStateFromError(){return {failed:true}}
+ render(){
+   if(!this.state.failed)return <CloudAccount embedded={this.props.embedded}/>
+   return <div role="alert" className="p-4 text-sm text-zinc-300">
+     Higgsfield 面板加载失败
+     <button className="ml-3 text-zinc-100 underline underline-offset-4" onClick={()=>this.setState({failed:false})}>重新打开</button>
+   </div>
+ }
+}
+
+function CloudAccount({embedded=false}:{embedded?:boolean}){
  const {connected}=useStudioStore(s=>s.comfy)
  const close=useStudioStore(s=>s.setSidebarTab)
  const [busy,setBusy]=useState('')
  const [error,setError]=useState('')
  const [rows,setRows]=useState<Workspace[]>([])
  const [armed,arm]=useState(false)
- const pending=useRef(false)
+ const pending=useRef<AbortController|null>(null)
+ const hasRows=useRef(false)
  async function check(action='workspaces',id?:string){
    if(pending.current)return
    if(action==='login'&&useStudioStore.getState().comfy.connected&&!armed)return
-   pending.current=true
+   const controller=new AbortController()
+   pending.current=controller
+   const {signal}=controller
    arm(false)
    setBusy(action);setError('')
    try{
      if(action!=='workspaces'){
        const r=await fetch('/api/higgsfield/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})})
        const status=await r.json()
-       if(!r.ok)throw Error(status.error||'授权失败，请重试')
+       if(!r.ok || typeof status?.connected!=='boolean')throw Error(status?.error||'授权失败，请重试')
        clearPrices()
+       if(signal.aborted)return
        useStudioStore.setState({comfy:status})
      }
-     const res=await fetch('/api/higgsfield/workspaces',{cache:'no-store'})
+     const res=await fetch('/api/higgsfield/workspaces',{cache:'no-store',signal})
      const list=await res.json()
-     if(!Array.isArray(list))throw Error(list.error||'未取得工作区')
+     if(signal.aborted)return
+     if(!res.ok || !Array.isArray(list))throw Error(list?.error||'未取得工作区')
+     if(!list.every(w=>typeof w?.id==='string' && w.id && typeof w.selected==='boolean' &&
+        (w.name==null || typeof w.name==='string')))throw Error('工作区数据异常，请重新检测')
+     hasRows.current=list.length>0
      setRows(list)
+     const connected=list.some(w=>w.selected)
+     useStudioStore.setState(s=>s.comfy.connected===connected?s:{comfy:{...s.comfy,connected}})
      if(!list.length)throw Error('没有可用工作区，请重新授权')
-     useStudioStore.setState(s=>({comfy:{...s.comfy,connected:list.some(w=>w.selected)}}))
-   }catch(e){setError((e as Error).message)}
-   finally{pending.current=false;setBusy('')}
+   }catch(e){
+     if(!signal.aborted)setError(e instanceof SyntaxError?'工作区响应异常':(e as Error).message)
+   }finally{
+     if(pending.current===controller){pending.current=null;setBusy('')}
+   }
  }
  useEffect(()=>{
    const detect=()=>{if(!document.hidden)void check()}
@@ -41,29 +65,35 @@ export function CloudComputeDrawer({embedded=false}:{embedded?:boolean}){
    window.addEventListener('focus',detect)
    document.addEventListener('visibilitychange',detect)
    const timer=window.setInterval(()=>{
-     if(!useStudioStore.getState().comfy.connected||!rows.length)detect()
+     if(!useStudioStore.getState().comfy.connected||!hasRows.current)detect()
    },12000)
    return ()=>{
-     clearInterval(timer)
+     pending.current?.abort()
+     pending.current=null
+     window.clearInterval(timer)
      window.removeEventListener('focus',detect)
      document.removeEventListener('visibilitychange',detect)
    }
- },[connected,rows.length>0])
+ },[])
  const selected=rows.find(w=>w.selected)
+ const nameOf=(w:Workspace)=>/^(null|undefined)$/i.test(w.name?.trim())?'':w.name?.trim()||''
+ const workspaceName=selected&&nameOf(selected)
  return <section className="p-3 text-sm text-zinc-200 space-y-4">
    <header className="flex items-center gap-2"><Cloud size={18}/><b className="grow">Higgsfield 账号</b>{!embedded&&<button onClick={()=>close(null)}><X size={16}/></button>}</header>
    <div className="rounded-2xl border border-white/10 bg-white/[.035] p-4 space-y-4">
      <div className="flex items-center justify-between gap-3">
-       <span className={connected?'text-emerald-300':'text-zinc-300'}>{connected?'已连接'+(selected?' · '+selected.name:''):busy==='workspaces'?'正在检测连接…':error?'连接待确认':rows.length?'请选择工作区':'等待授权'}</span>
+       <span role="status" data-state={error?'failed':connected?'verified':busy?'pending':'unknown'} className="client-state !text-sm">{error?'连接待确认':connected?'已连接'+(workspaceName?' · '+workspaceName:''):busy==='workspaces'?'正在检测连接…':rows.length?'请选择工作区':'等待授权'}</span>
        {connected&&<button disabled={!!busy} className="text-[11px] text-zinc-500 hover:text-white" onClick={()=>arm(!armed)}>{armed?'取消':'强制重新授权'}</button>}
      </div>
      {rows.length>0&&<label className="block text-xs text-zinc-400">生成所用工作区
        <select className="mt-2 w-full rounded-lg bg-[#292929] p-2 text-zinc-100" disabled={!!busy} value={selected?.id||''} onChange={e=>check('workspace',e.target.value)}>
          {!selected&&<option disabled value="">选择工作区</option>}
-         {rows.map(w=><option key={w.id} value={w.id}>{w.name||w.id}</option>)}
+         {rows.map(w=><option key={w.id} value={w.id}>{nameOf(w)||'未命名工作区'}</option>)}
        </select></label>}
      {(!connected||armed)&&<button disabled={!!busy} onClick={()=>check('login')} className="w-full rounded-xl bg-white py-2.5 font-semibold text-black disabled:opacity-60">{busy==='login'?'请在浏览器中完成授权…':connected?'确认重新授权，可能需要重新登录':'连接 Higgsfield'}</button>}
-     {error&&<p className="text-xs text-amber-300">{error}</p>}
+      {error&&<p role="alert" className="text-xs text-amber-300">{error}
+       <button className="ml-2 text-zinc-100 underline underline-offset-4" disabled={!!busy} onClick={()=>check()}>重新检测</button>
+     </p>}
      <p className="text-xs leading-5 text-zinc-400">生成会上传提示词和参考素材，使用所选工作区的积分。结果保存在本地资产库。</p>
    </div>
    <div className="text-xs leading-6 text-zinc-400">

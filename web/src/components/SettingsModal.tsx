@@ -111,7 +111,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* Header */}
         <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-3.5">
           <div className="flex items-center gap-2 text-[14px] font-semibold text-white">
-            <Settings className="h-4 w-4 text-sky-400" />
+            <Settings className="h-4 w-4 text-ui-400" />
             <span>系统设置 · Hig画布</span>
           </div>
           <button
@@ -136,11 +136,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   onClick={() => setTab(id)}
                   className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[12px] transition-colors ${
                     active
-                      ? 'bg-sky-500/[0.18] text-sky-100 font-medium border border-sky-400/30'
+                      ? 'bg-ui-500/[0.18] text-ui-100 font-medium border border-ui-400/30'
                       : 'border border-transparent text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100'
                   }`}
                 >
-                  <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-sky-300' : 'text-zinc-500'}`} />
+                  <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-ui-300' : 'text-zinc-500'}`} />
                   <span>{label}</span>
                 </button>
               );
@@ -155,7 +155,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {tab === 'autosave' && (
               <>
                 <div className="rounded-2xl border border-white/10 bg-white/[.035] p-4">
-                  <div className="text-sm font-semibold">智能自动保存 <span className="ml-2 text-xs text-emerald-300">已启用</span></div>
+                  <div className="text-sm font-semibold">智能自动保存 <span className="ml-2 text-xs text-ui-300">已启用</span></div>
                   <p className="mt-2 leading-5 text-zinc-400">编辑停顿约 0.8 秒后保存当前项目。拖动时暂缓写入，切换浏览器标签时尝试立即保存。Ctrl + S 可随时手动保存。</p>
                 </div>
                 <Locations/>
@@ -173,7 +173,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       type="button"
                       onClick={() => updateAutosaveSettings({ enabled: !autosaveSettings.enabled })}
                       className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-                        autosaveSettings.enabled ? 'bg-emerald-500' : 'bg-white/15'
+                        autosaveSettings.enabled ? 'bg-ui-500' : 'bg-white/15'
                       }`}
                     >
                       <span
@@ -197,7 +197,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             onClick={() => updateAutosaveSettings({ enabled: true, intervalMinutes: mins })}
                             className={`rounded-xl border py-2 text-[11.5px] font-medium transition-colors ${
                               active
-                                ? 'border-sky-400/55 bg-sky-500/20 text-sky-100'
+                                ? 'border-ui-400/55 bg-ui-500/20 text-ui-100'
                                 : 'border-white/[0.08] bg-white/[0.04] text-zinc-300 hover:bg-white/[0.09] hover:text-white'
                             }`}
                           >
@@ -224,7 +224,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             onClick={() => updateAutosaveSettings({ maxFiles: cnt })}
                             className={`rounded-xl border py-1.5 text-[11.5px] font-medium transition-colors ${
                               active
-                                ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-100'
+                                ? 'border-ui-400/50 bg-ui-500/20 text-ui-100'
                                 : 'border-white/[0.08] bg-white/[0.04] text-zinc-300 hover:bg-white/[0.09] hover:text-white'
                             }`}
                           >
@@ -243,7 +243,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <button
                           type="button"
                           onClick={() => handleApplyDir('')}
-                          className="text-[11px] text-sky-300 hover:text-sky-200 hover:underline"
+                          className="text-[11px] text-ui-300 hover:text-ui-200 hover:underline"
                         >
                           恢复默认目录
                         </button>
@@ -259,7 +259,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           }
                         }}
                         placeholder="输入或浏览选择本地文件夹，如 D:\QiyuBackups"
-                        className="min-w-0 flex-1 rounded-xl border border-white/[0.12] bg-black/50 px-3 py-2 font-mono text-[11px] text-zinc-100 placeholder-zinc-500 outline-none focus:border-sky-400/60 select-text"
+                        className="min-w-0 flex-1 rounded-xl border border-white/[0.12] bg-black/50 px-3 py-2 font-mono text-[11px] text-zinc-100 placeholder-zinc-500 outline-none focus:border-ui-400/60 select-text"
                       />
                       <button
                         type="button"
@@ -269,9 +269,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             await handleApplyDir(pickedPath);
                           })
                         }
-                        className="flex shrink-0 items-center gap-1.5 rounded-xl border border-sky-400/35 bg-sky-500/[0.18] px-3 py-2 text-[11.5px] font-medium text-sky-100 hover:bg-sky-500/[0.28]"
+                        className="flex shrink-0 items-center gap-1.5 rounded-xl border border-ui-400/35 bg-ui-500/[0.18] px-3 py-2 text-[11.5px] font-medium text-ui-100 hover:bg-ui-500/[0.28]"
                       >
-                        <FolderOpen className="h-3.5 w-3.5 text-sky-300" />
+                        <FolderOpen className="h-3.5 w-3.5 text-ui-300" />
                         <span>浏览目录</span>
                       </button>
                       {dirDraft.trim() !== (autosavesDir || '').trim() && (
@@ -279,7 +279,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           type="button"
                           disabled={savingDir}
                           onClick={() => handleApplyDir(dirDraft)}
-                          className="flex shrink-0 items-center gap-1 rounded-xl bg-sky-500 px-3 py-2 text-[11.5px] font-semibold text-zinc-950 hover:bg-sky-400 disabled:opacity-50"
+                          className="flex shrink-0 items-center gap-1 rounded-xl bg-ui-500 px-3 py-2 text-[11.5px] font-semibold text-zinc-950 hover:bg-ui-400 disabled:opacity-50"
                         >
                           {savingDir ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
                           <span>应用</span>
@@ -309,7 +309,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <button
                         type="button"
                         onClick={() => triggerAutosaveSnapshot('manual')}
-                        className="flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/20 px-2.5 py-1 text-[11px] font-medium text-sky-100 hover:bg-sky-500/30"
+                        className="flex items-center gap-1 rounded-lg border border-ui-400/35 bg-ui-500/20 px-2.5 py-1 text-[11px] font-medium text-ui-100 hover:bg-ui-500/30"
                       >
                         <Clock className="h-3 w-3" /> 立即备份快照
                       </button>
@@ -323,7 +323,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <a
                         href="/api/backup/export-zip"
                         download
-                        className="flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.05] px-2.5 py-1 text-[11px] text-sky-300 hover:bg-white/10"
+                        className="flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.05] px-2.5 py-1 text-[11px] text-ui-300 hover:bg-white/10"
                       >
                         <Archive className="h-3 w-3" /> 导出完整包
                       </a>
@@ -350,7 +350,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               <div className="flex items-center gap-1.5 text-[11.5px] text-zinc-100">
                                 <span className="font-mono">{labelTime}</span>
                                 {idx === 0 && (
-                                  <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9.5px] text-emerald-300">最新</span>
+                                  <span className="rounded bg-ui-500/20 px-1.5 py-0.5 text-[9.5px] text-ui-300">最新</span>
                                 )}
                                 <span className="text-[10.5px] text-zinc-400 truncate">{snap.projectName}</span>
                               </div>
@@ -365,7 +365,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                   restoreAutosaveSnapshot(snap.filename);
                                   onClose();
                                 }}
-                                className="flex items-center gap-1 rounded-lg bg-sky-500/20 px-2 py-1 text-[10.5px] text-sky-200 hover:bg-sky-500/35"
+                                className="flex items-center gap-1 rounded-lg bg-ui-500/20 px-2 py-1 text-[10.5px] text-ui-200 hover:bg-ui-500/35"
                               >
                                 <RotateCcw className="h-3 w-3" /> 恢复
                               </button>
@@ -391,7 +391,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div className="text-[13px] font-medium text-white">画布操作偏好</div>
                   <div className="flex items-center justify-between rounded-xl border border-white/[0.07] bg-white/[0.03] px-3 py-2.5">
                     <div className="flex items-center gap-2.5">
-                      <Grid className="h-4 w-4 text-sky-400" />
+                      <Grid className="h-4 w-4 text-ui-400" />
                       <div>
                         <div className="font-medium text-zinc-100">节点网格自动吸附</div>
                         <div className="text-[10.5px] text-zinc-400">拖动节点时按 24px 网格自动对齐排布</div>
@@ -401,7 +401,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       type="button"
                       onClick={() => toggleSnapGrid()}
                       className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
-                        snapToGrid ? 'bg-sky-500' : 'bg-white/15'
+                        snapToGrid ? 'bg-ui-500' : 'bg-white/15'
                       }`}
                     >
                       <span className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${snapToGrid ? 'translate-x-4' : 'translate-x-1'}`} />
@@ -410,7 +410,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                   <div className="flex items-center justify-between rounded-xl border border-white/[0.07] bg-white/[0.03] px-3 py-2.5">
                     <div className="flex items-center gap-2.5">
-                      <MapIcon className="h-4 w-4 text-emerald-400" />
+                      <MapIcon className="h-4 w-4 text-ui-400" />
                       <div>
                         <div className="font-medium text-zinc-100">显示画布缩略小地图</div>
                         <div className="text-[10.5px] text-zinc-400">在画布左下角显示全局鸟瞰导航图（快捷键 M）</div>
@@ -420,7 +420,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       type="button"
                       onClick={() => toggleMinimap()}
                       className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
-                        minimapOpen ? 'bg-emerald-500' : 'bg-white/15'
+                        minimapOpen ? 'bg-ui-500' : 'bg-white/15'
                       }`}
                     >
                       <span className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${minimapOpen ? 'translate-x-4' : 'translate-x-1'}`} />
@@ -436,14 +436,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <button
                         type="button"
                         onClick={() => setToolMode('select')}
-                        className={`rounded-md px-2.5 py-1 text-[11px] ${toolMode === 'select' ? 'bg-sky-500/25 text-sky-200 font-medium' : 'text-zinc-400 hover:text-white'}`}
+                        className={`rounded-md px-2.5 py-1 text-[11px] ${toolMode === 'select' ? 'bg-ui-500/25 text-ui-200 font-medium' : 'text-zinc-400 hover:text-white'}`}
                       >
                         选择 (V)
                       </button>
                       <button
                         type="button"
                         onClick={() => setToolMode('connect')}
-                        className={`rounded-md px-2.5 py-1 text-[11px] ${toolMode === 'connect' ? 'bg-sky-500/25 text-sky-200 font-medium' : 'text-zinc-400 hover:text-white'}`}
+                        className={`rounded-md px-2.5 py-1 text-[11px] ${toolMode === 'connect' ? 'bg-ui-500/25 text-ui-200 font-medium' : 'text-zinc-400 hover:text-white'}`}
                       >
                         连线 (C)
                       </button>

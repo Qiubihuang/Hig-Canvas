@@ -29,7 +29,6 @@ import {
 import type { BoneRotationMap, CanvasNode, DirectorActor, DirectorKeyframe, DirectorState } from '../../types/canvas';
 import { useStudioStore } from '../../store/studioStore';
 import { api } from '../../services/api';
-import { NewBadge } from '../NewBadge';
 
 interface Props {
   node: CanvasNode;
@@ -419,10 +418,11 @@ export const DirectorPanel: React.FC<Props> = ({ node, onClose }) => {
         ],
       },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [node.id]
+    [node.id,node.directorData]
   );
 
   const [state, setState] = useState<DirectorState>(initial);
+  useEffect(()=>setState(initial),[initial]);
   const [selectedActorId, setSelectedActorId] = useState<string>(initial.actors[0]?.id || '');
   const [selectedBoneId, setSelectedBoneId] = useState<string>('r_upperarm');
   const [gizmoMode, setGizmoMode] = useState<GizmoMode>('rotate');
@@ -1720,7 +1720,7 @@ export const DirectorPanel: React.FC<Props> = ({ node, onClose }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/[0.78] p-4 backdrop-blur-sm" onMouseDown={onClose}>
+    <div data-history-node={node.id} className="fixed inset-0 node-panel-mask flex items-center justify-center p-4 backdrop-blur-sm" onMouseDown={onClose}>
       <div
         className="flex h-[90vh] w-full max-w-[1320px] flex-col overflow-hidden rounded-[20px] libtv-glass"
         onMouseDown={(e) => {
@@ -1731,9 +1731,8 @@ export const DirectorPanel: React.FC<Props> = ({ node, onClose }) => {
         {/* ===== Top 3ds Max-Style Main Toolbar ===== */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#16171a] px-4 py-2.5">
           <div className="flex items-center gap-2.5">
-            <Bone className="h-4 w-4 text-sky-400" />
+            <Bone className="h-4 w-4 text-ui-400" />
             <span className="text-[13.5px] font-semibold text-white">3D 骨骼导演台</span>
-            <NewBadge />
             <span className="hidden xl:inline text-[11px] text-zinc-400">
               Q选择 / W移动 / E旋转 / R缩放 / K记关键帧 · 空白处左键/右键环绕 · 中键平移 · 滚轮缩放
             </span>
@@ -1760,7 +1759,7 @@ export const DirectorPanel: React.FC<Props> = ({ node, onClose }) => {
                   title={`${label} (${k})`}
                   className={`flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors ${
                     gizmoMode === m
-                      ? 'bg-sky-500 text-zinc-950 shadow'
+                      ? 'bg-ui-500 text-zinc-950 shadow'
                       : 'text-zinc-300 hover:bg-white/[0.08] hover:text-white'
                   }`}
                 >
@@ -1775,7 +1774,7 @@ export const DirectorPanel: React.FC<Props> = ({ node, onClose }) => {
               type="button"
               onClick={() => setCoordSpace((c) => (c === 'local' ? 'world' : 'local'))}
               title="切换参考坐标系 (Local 局部骨骼轴 / World 世界轴)"
-              className="rounded-xl border border-white/[0.08] bg-white/[0.05] px-2.5 py-1 text-[11px] font-medium text-sky-300 hover:bg-white/[0.1]"
+              className="rounded-xl border border-white/[0.08] bg-white/[0.05] px-2.5 py-1 text-[11px] font-medium text-ui-300 hover:bg-white/[0.1]"
             >
               {coordSpace === 'local' ? 'Local 局部' : 'World 世界'}
             </button>
@@ -1808,7 +1807,7 @@ export const DirectorPanel: React.FC<Props> = ({ node, onClose }) => {
               type="button"
               onClick={() => setPreviewPlaying((v) => !v)}
               className={`flex items-center gap-1 rounded-xl px-2.5 py-1 text-[11.5px] font-medium ${
-                previewPlaying ? 'bg-sky-500/25 text-sky-200 border border-sky-400/50' : 'bg-white/[0.07] text-zinc-200 hover:bg-white/[0.12]'
+                previewPlaying ? 'bg-ui-500/25 text-ui-200 border border-ui-400/50' : 'bg-white/[0.07] text-zinc-200 hover:bg-white/[0.12]'
               }`}
             >
               {previewPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
@@ -1820,7 +1819,7 @@ export const DirectorPanel: React.FC<Props> = ({ node, onClose }) => {
               disabled={exporting}
               onClick={handleImportImageToCanvas}
               title="将当前摆好的 3D 导演台构图成图直接导入画布生成图片节点"
-              className="flex items-center gap-1.5 rounded-xl bg-emerald-400 px-3 py-1.5 text-[11.5px] font-semibold text-zinc-950 hover:bg-emerald-300 disabled:opacity-50"
+              className="flex items-center gap-1.5 rounded-xl bg-ui-400 px-3 py-1.5 text-[11.5px] font-semibold text-zinc-950 hover:bg-ui-300 disabled:opacity-50"
             >
               {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ImagePlus className="h-3.5 w-3.5" />}
               <span>成图导入画布</span>
@@ -1831,7 +1830,7 @@ export const DirectorPanel: React.FC<Props> = ({ node, onClose }) => {
               disabled={exporting}
               onClick={handleMultiPassExport}
               title="一次性导出 RGB + 深度图 (Depth) + OpenPose 彩骨，并自动搭建 MOSS 深度控图 + H3 ControlNet 2.0 流水线"
-              className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-400 to-cyan-300 px-2.5 py-1.5 text-[11.5px] font-semibold text-zinc-950 hover:opacity-95 disabled:opacity-50"
+              className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-ui-400 to-ui-300 px-2.5 py-1.5 text-[11.5px] font-semibold text-zinc-950 hover:opacity-95 disabled:opacity-50"
             >
               {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Camera className="h-3.5 w-3.5" />}
               <span>三通道</span>
@@ -1872,7 +1871,7 @@ export const DirectorPanel: React.FC<Props> = ({ node, onClose }) => {
                     key={v.id}
                     type="button"
                     onClick={() => applyViewPreset(v.id)}
-                    className={`rounded px-2 py-0.5 ${viewPreset === v.id ? 'bg-sky-500/30 text-sky-200 font-medium' : 'text-zinc-400 hover:text-white'}`}
+                    className={`rounded px-2 py-0.5 ${viewPreset === v.id ? 'bg-ui-500/30 text-ui-200 font-medium' : 'text-zinc-400 hover:text-white'}`}
                   >
                     {v.lbl}
                   </button>
@@ -1906,7 +1905,7 @@ export const DirectorPanel: React.FC<Props> = ({ node, onClose }) => {
                 onClick={() => setShowGrid((v) => !v)}
                 title="网格开关 (G)"
                 className={`flex items-center gap-1 rounded-lg border border-white/10 px-2 py-1 backdrop-blur ${
-                  showGrid ? 'bg-black/70 text-sky-300' : 'bg-black/50 text-zinc-500'
+                  showGrid ? 'bg-black/70 text-ui-300' : 'bg-black/50 text-zinc-500'
                 }`}
               >
                 <Grid className="h-3 w-3" /> G
@@ -1916,7 +1915,7 @@ export const DirectorPanel: React.FC<Props> = ({ node, onClose }) => {
                 onClick={() => setShowGizmo((v) => !v)}
                 title="坐标轴 Gizmo 开关 (X)"
                 className={`flex items-center gap-1 rounded-lg border border-white/10 px-2 py-1 backdrop-blur ${
-                  showGizmo ? 'bg-black/70 text-sky-300' : 'bg-black/50 text-zinc-500'
+                  showGizmo ? 'bg-black/70 text-ui-300' : 'bg-black/50 text-zinc-500'
                 }`}
               >
                 <Eye className="h-3 w-3" /> X
@@ -1952,13 +1951,13 @@ export const DirectorPanel: React.FC<Props> = ({ node, onClose }) => {
                     title="播放 / 暂停关键帧动画 (Space)"
                     className={`flex h-6 w-6 items-center justify-center rounded-lg transition-colors ${
                       previewPlaying
-                        ? 'bg-sky-500 text-zinc-950'
+                        ? 'bg-ui-500 text-zinc-950'
                         : 'bg-white/[0.08] text-zinc-200 hover:bg-white/[0.15]'
                     }`}
                   >
                     {previewPlaying ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3 translate-x-[0.5px]" />}
                   </button>
-                  <span className="font-mono text-[11px] tabular-nums text-sky-300">
+                  <span className="font-mono text-[11px] tabular-nums text-ui-300">
                     {playheadSec.toFixed(1)}s <span className="text-zinc-500">/ {timelineDuration.toFixed(1)}s</span>
                   </span>
                   <div className="flex items-center gap-0.5 rounded-lg border border-white/[0.07] bg-black/40 p-0.5 text-[10px]">
@@ -1969,7 +1968,7 @@ export const DirectorPanel: React.FC<Props> = ({ node, onClose }) => {
                         onClick={() => commit({ ...stateRef.current, timelineDurationSec: sec })}
                         className={`rounded px-1.5 py-0.5 transition-colors ${
                           timelineDuration === sec
-                            ? 'bg-sky-500/25 text-sky-200 font-medium'
+                            ? 'bg-ui-500/25 text-ui-200 font-medium'
                             : 'text-zinc-500 hover:text-zinc-200'
                         }`}
                       >
@@ -2007,7 +2006,7 @@ export const DirectorPanel: React.FC<Props> = ({ node, onClose }) => {
                     disabled={exporting || sortedKeyframes.length < 2}
                     onClick={handleExportKeyframesFlf2v}
                     title="将首尾两个关键帧直接导出为首帧图 + 尾帧图，并自动连线生成 FLF2V 首尾帧视频节点"
-                    className="flex items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/[0.18] px-2.5 py-1 text-[10.5px] font-medium text-sky-200 hover:bg-sky-500/30 disabled:opacity-35 transition-colors"
+                    className="flex items-center gap-1 rounded-lg border border-ui-400/40 bg-ui-500/[0.18] px-2.5 py-1 text-[10.5px] font-medium text-ui-200 hover:bg-ui-500/30 disabled:opacity-35 transition-colors"
                   >
                     <Film className="h-3 w-3" />
                     <span>导出首尾帧视频</span>
@@ -2019,7 +2018,7 @@ export const DirectorPanel: React.FC<Props> = ({ node, onClose }) => {
               <div className="relative flex h-6 items-center">
                 <div className="relative h-1.5 w-full rounded-full bg-white/[0.08]">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-sky-400/70 to-amber-400/80"
+                    className="h-full rounded-full bg-gradient-to-r from-ui-400/70 to-amber-400/80"
                     style={{ width: `${Math.min(100, (playheadSec / timelineDuration) * 100)}%` }}
                   />
                 </div>
@@ -2079,8 +2078,8 @@ export const DirectorPanel: React.FC<Props> = ({ node, onClose }) => {
                   {(
                     [
                       { k: 'x' as const, label: 'X', col: 'text-rose-400', val: activeActor.x },
-                      { k: 'y' as const, label: 'Y', col: 'text-emerald-400', val: activeActor.y || 0 },
-                      { k: 'z' as const, label: 'Z', col: 'text-sky-400', val: activeActor.z },
+                      { k: 'y' as const, label: 'Y', col: 'text-ui-400', val: activeActor.y || 0 },
+                      { k: 'z' as const, label: 'Z', col: 'text-ui-400', val: activeActor.z },
                     ] as const
                   ).map((ax) => (
                     <label key={ax.k} className="flex items-center gap-1 rounded-lg border border-white/10 bg-black/40 px-2 py-0.5">
@@ -2100,8 +2099,8 @@ export const DirectorPanel: React.FC<Props> = ({ node, onClose }) => {
                   {(
                     [
                       { idx: 0 as const, label: 'X', col: 'text-rose-400', val: activeBoneRot[0] },
-                      { idx: 1 as const, label: 'Y', col: 'text-emerald-400', val: activeBoneRot[1] },
-                      { idx: 2 as const, label: 'Z', col: 'text-sky-400', val: activeBoneRot[2] },
+                      { idx: 1 as const, label: 'Y', col: 'text-ui-400', val: activeBoneRot[1] },
+                      { idx: 2 as const, label: 'Z', col: 'text-ui-400', val: activeBoneRot[2] },
                     ] as const
                   ).map((ax) => (
                     <label key={ax.label} className="flex items-center gap-1 rounded-lg border border-white/10 bg-black/40 px-2 py-0.5">
@@ -2135,9 +2134,9 @@ export const DirectorPanel: React.FC<Props> = ({ node, onClose }) => {
               <div
                 style={{ left: Math.min(quadMenu.x, window.innerWidth - 260), top: Math.min(quadMenu.y, window.innerHeight - 260) }}
                 onMouseDown={(e) => e.stopPropagation()}
-                className="fixed z-50 w-[224px] rounded-2xl border border-sky-400/35 bg-[#1b1c20]/[0.92] p-1.5 text-[12px] shadow-2xl backdrop-blur-xl"
+                className="fixed z-50 w-[224px] rounded-2xl border border-ui-400/35 bg-[#1b1c20]/[0.92] p-1.5 text-[12px] shadow-2xl backdrop-blur-xl"
               >
-                <div className="border-b border-white/[0.07] px-2.5 py-1 text-[10.5px] font-semibold text-sky-300">
+                <div className="border-b border-white/[0.07] px-2.5 py-1 text-[10.5px] font-semibold text-ui-300">
                   3ds Max 四元菜单 · {activeBoneDef.label}
                 </div>
                 <button
@@ -2166,7 +2165,7 @@ export const DirectorPanel: React.FC<Props> = ({ node, onClose }) => {
                   onClick={() => { setCoordSpace((c) => (c === 'local' ? 'world' : 'local')); setQuadMenu(null); }}
                   className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-zinc-200 hover:bg-white/[0.09]"
                 >
-                  <RotateCw className="h-3.5 w-3.5 text-sky-400" /> 切换 {coordSpace === 'local' ? 'World 世界轴' : 'Local 局部轴'}
+                  <RotateCw className="h-3.5 w-3.5 text-ui-400" /> 切换 {coordSpace === 'local' ? 'World 世界轴' : 'Local 局部轴'}
                 </button>
                 <div className="my-1 border-t border-white/[0.07]" />
                 <div className="grid grid-cols-2 gap-1 p-1">
@@ -2175,7 +2174,7 @@ export const DirectorPanel: React.FC<Props> = ({ node, onClose }) => {
                       key={pk}
                       type="button"
                       onClick={() => { applyPosePreset(pk); setQuadMenu(null); }}
-                      className="rounded-lg bg-white/[0.05] px-2 py-1 text-[11px] text-zinc-200 hover:bg-sky-500/25 hover:text-white"
+                      className="rounded-lg bg-white/[0.05] px-2 py-1 text-[11px] text-zinc-200 hover:bg-ui-500/25 hover:text-white"
                     >
                       {POSE_PRESETS[pk].label}
                     </button>
@@ -2219,7 +2218,7 @@ export const DirectorPanel: React.FC<Props> = ({ node, onClose }) => {
                     onClick={() => setSelectedActorId(a.id)}
                     className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] ${
                       selectedActorId === a.id
-                        ? 'border-sky-400/60 bg-sky-500/[0.18] text-white'
+                        ? 'border-ui-400/60 bg-ui-500/[0.18] text-white'
                         : 'border-white/[0.06] bg-white/[0.04] text-zinc-400 hover:text-zinc-200'
                     }`}
                   >
@@ -2237,7 +2236,7 @@ export const DirectorPanel: React.FC<Props> = ({ node, onClose }) => {
                 <button
                   type="button"
                   onClick={mirrorActivePose}
-                  className="flex items-center gap-1 text-[11px] text-sky-400 hover:underline"
+                  className="flex items-center gap-1 text-[11px] text-ui-400 hover:underline"
                 >
                   <FlipHorizontal2 className="h-3 w-3" /> 左右镜像
                 </button>
@@ -2250,7 +2249,7 @@ export const DirectorPanel: React.FC<Props> = ({ node, onClose }) => {
                     onClick={() => applyPosePreset(pk)}
                     className={`rounded-xl px-2.5 py-1.5 text-left text-[11px] transition-colors ${
                       activeActor?.posePreset === pk
-                        ? 'border border-sky-400/50 bg-sky-500/20 text-sky-200'
+                        ? 'border border-ui-400/50 bg-ui-500/20 text-ui-200'
                         : 'bg-white/[0.04] text-zinc-300 hover:bg-white/[0.09]'
                     }`}
                   >
@@ -2292,8 +2291,8 @@ export const DirectorPanel: React.FC<Props> = ({ node, onClose }) => {
                 {(
                   [
                     { idx: 0 as const, label: '俯仰 X', col: 'accent-rose-400', val: activeBoneRot[0] },
-                    { idx: 1 as const, label: '偏航 Y', col: 'accent-emerald-400', val: activeBoneRot[1] },
-                    { idx: 2 as const, label: '侧倾 Z', col: 'accent-sky-400', val: activeBoneRot[2] },
+                    { idx: 1 as const, label: '偏航 Y', col: 'accent-ui-400', val: activeBoneRot[1] },
+                    { idx: 2 as const, label: '侧倾 Z', col: 'accent-ui-400', val: activeBoneRot[2] },
                   ] as const
                 ).map((ax) => (
                   <label key={ax.label} className="block">
@@ -2319,7 +2318,7 @@ export const DirectorPanel: React.FC<Props> = ({ node, onClose }) => {
             <div className="space-y-2 border-t border-white/[0.07] pt-3">
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1.5 font-medium text-zinc-100">
-                  <Camera className="h-3.5 w-3.5 text-sky-400" /> 相机焦段 & 运镜
+                  <Camera className="h-3.5 w-3.5 text-ui-400" /> 相机焦段 & 运镜
                 </span>
                 <button
                   type="button"
@@ -2340,7 +2339,7 @@ export const DirectorPanel: React.FC<Props> = ({ node, onClose }) => {
                   max={85}
                   value={state.fov}
                   onChange={(e) => commit({ ...state, fov: Number(e.target.value) })}
-                  className="w-full accent-sky-400"
+                  className="w-full accent-ui-400"
                 />
               </label>
               <div className="grid grid-cols-2 gap-1">
@@ -2350,7 +2349,7 @@ export const DirectorPanel: React.FC<Props> = ({ node, onClose }) => {
                     type="button"
                     onClick={() => commit({ ...state, cameraMotion: k })}
                     className={`rounded-lg px-2 py-1 text-left text-[10.5px] ${
-                      state.cameraMotion === k ? 'bg-sky-500/20 text-sky-200 border border-sky-400/50' : 'bg-white/[0.04] text-zinc-300'
+                      state.cameraMotion === k ? 'bg-ui-500/20 text-ui-200 border border-ui-400/50' : 'bg-white/[0.04] text-zinc-300'
                     }`}
                   >
                     {lbl.split(' ')[0]}
@@ -2364,7 +2363,7 @@ export const DirectorPanel: React.FC<Props> = ({ node, onClose }) => {
                     type="button"
                     onClick={() => commit({ ...state, lightingPreset: k })}
                     className={`rounded-lg px-2 py-1 text-left text-[10.5px] ${
-                      state.lightingPreset === k ? 'bg-sky-500/20 text-sky-200 border border-sky-400/50' : 'bg-white/[0.04] text-zinc-300'
+                      state.lightingPreset === k ? 'bg-ui-500/20 text-ui-200 border border-ui-400/50' : 'bg-white/[0.04] text-zinc-300'
                     }`}
                   >
                     {lbl}

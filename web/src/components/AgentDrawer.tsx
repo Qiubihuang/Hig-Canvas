@@ -1,3 +1,4 @@
+import {previewUrl} from './PreviewTile'
 import {ChatSkills} from './ChatSkills'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -212,7 +213,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
   const updateNode = useStudioStore((s) => s.updateNode);
   const addEdge = useStudioStore((s) => s.addEdge);
   const focusNode = useStudioStore((s) => s.focusNode);
-  const pushHistory = useStudioStore((s) => s.pushHistory);
+  const batchEdit = useStudioStore((s) => s.batchEdit);
   const undo = useStudioStore((s) => s.undo);
   const spawnStoryboardPipeline = useStudioStore((s) => s.spawnStoryboardPipeline);
   const pushToast = useStudioStore((s) => s.pushToast);
@@ -257,10 +258,15 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
   const [mentionCursor, setMentionCursor] = useState(0);
 
   // Streaming & persistent background task state (survives F5 page reload!)
-  const [clients,setClients]=useState<{id:string,label:string,installed:boolean}[]>([])
+  type Connection = {profile?:string,state:'verified'|'failed'|'login',model:string,effort:string,time:number,reason?:string}
+  type Client = {id:string,label:string,installed:boolean,profile?:string,connection?:Connection}
+  const [clients,setClients]=useState<Client[]>([])
   const [choice,choose]=useState(()=>localStorage.getItem('hig.chatClient')||'')
   const [refreshKey,refreshClients]=useState(0)
   const [clientStatus,statusFor]=useState<Record<string,string>>({})
+  const lastAction=useRef<Record<string,number>>({})
+  const [legacyBridge,setLegacyBridge]=useState(false)
+  const localChecks=useRef<Record<string,Connection>>({})
   const [clientTesting,setClientTesting]=useState('')
   const [apiOpen,setApiOpen]=useState(false)
   const [models,setModels]=useState<Record<string,string>>(()=>Object.fromEntries(
@@ -311,15 +317,29 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
     setEfforts(prev=>({...prev,[id]:value}))
     localStorage.setItem('hig.effort.'+id,value)
   }
-  async function manageClient(id:string,action:'setup'|'test'){
+  async function manageClient(id:string,action:'setup'|'test',selectAfter=false){
     if(clientTesting)return
+    lastAction.current[id]=Date.now()
     setClientTesting(id)
-    statusFor(prev=>({...prev,[id]:action==='test'?'等待回复…':'正在打开…'}))
+    statusFor(prev=>({...prev,[id]:action==='test'?'验证中…':'正在打开…'}))
+    function recordCheck(ok:boolean,reason?:string){
+      const connection:Connection={profile:clients.find(c=>c.id===id)?.profile,state:ok?'verified':reason?.includes('重新登录')?'login':'failed',time:Date.now(),model:models[id],effort:efforts[id],reason}
+      localChecks.current[id]=connection
+      setClients(prev=>prev.map(c=>c.id===id?{...c,connection}:c))
+    }
     try{
       const response=await fetch('/api/agent/clients/'+id+'/'+action,{method:'POST',headers:{'Content-Type':'application/json','X-Hig-Chat':'1'},body:JSON.stringify({model:models[id],effort:efforts[id]})})
       const result=await response.json()
-      statusFor(prev=>({...prev,[id]:result.message||result.error||'请重启画布服务'}))
-    }catch{statusFor(prev=>({...prev,[id]:'连接失败，请重启画布后台或双击 assistant.cmd'}))}
+      if(action==='test'){
+        recordCheck(response.ok && result.ok===true,result.error)
+        if(response.ok && result.ok && selectAfter) switchClient(id)
+      }
+      statusFor(prev=>({...prev,[id]:result.ok && action==='test' ? '' : result.message||result.error||'请重启画布服务'}))
+    }catch{
+      const reason='无法联系画布服务，请检查后台是否运行。'
+      if(action==='test')recordCheck(false,reason)
+      statusFor(prev=>({...prev,[id]:reason}))
+    }
     finally{setClientTesting('');refreshClients(n=>n+1)}
   }
   useEffect(()=>{
@@ -329,6 +349,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
     const timer=setInterval(refresh,8000)
     return ()=>{window.removeEventListener('focus',refresh);clearInterval(timer)}
   },[agentOpen,subView])
+  const [busy, setBusy] = useState(false);
   const [bridgeError,bridgeFail]=useState(false)
   const [paste,setPaste]=useState(false)
   useEffect(()=>{
@@ -336,12 +357,19 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
     const c=new AbortController()
     fetch('/api/agent/clients',{signal:c.signal}).then(r=>r.json()).then(data=>{
       if(!Array.isArray(data.clients))throw Error()
-      setClients(data.clients)
+      setLegacyBridge(data.clients.some((c:Client)=>!('connection' in c)))
+      setClients(data.clients.map((c:Client)=>{
+        const local=localChecks.current[c.id]
+        return local && local.profile===c.profile && (!c.connection || c.connection.time<local.time) ? {...c,connection:local} : c
+      }))
+      statusFor(prev=>Object.fromEntries(Object.entries(prev).filter(([id])=>
+        id===clientTesting || !data.clients.some((c:Client)=>c.id===id && c.connection?.state==='verified' && c.connection.time>lastAction.current[id])
+      )))
       bridgeFail(false)
     }).catch(()=>{if(!c.signal.aborted)bridgeFail(true)})
     return ()=>c.abort()
-  },[agentOpen,refreshKey])
-  const [busy, setBusy] = useState(false);
+  },[agentOpen,refreshKey,busy,subView])
+
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const [activeTaskSessionId, setActiveTaskSessionId] = useState<string | null>(null);
   const [streamStatus, setStreamStatus] = useState('');
@@ -457,14 +485,15 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
     const onOutside = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
       if (drawerRef.current?.contains(target)) return;
-      if (target?.closest('[data-agent-toggle]') || target?.closest('[data-keep-agent]')) return;
+      if (target?.closest('[data-agent-toggle]') || target?.closest('[data-keep-agent],dialog,.sb-large,.fixed.inset-0')) return;
       if (sessionMenuOpen) setSessionMenuOpen(false);
       if (mentionOpen) setMentionOpen(false);
-      if (storyboard || docked || agentPickMode) return;
+      if (storyboard || docked || agentPickMode || target?.closest('[data-agent-image]')) return;
+      if(target?.closest('[data-canvas-surface]')&&drawerRef.current?.querySelector('[data-pending-image]'))return;
       setAgentOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape'||e.defaultPrevented||document.querySelector('dialog[open],.node-panel-mask,.sb-large,[data-open-editor],.expansion-shade,.look-mask')) return;
       if (mentionOpen) {
         setMentionOpen(false);
       } else if (sessionMenuOpen) {
@@ -841,6 +870,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
 
   // Build searchable @ mention candidates across Nodes, Custom Workflows, Assets, Skills
   const mentionCandidates = useMemo<MentionCandidate[]>(() => {
+    if (!mentionOpen) return [];
     const q = mentionQuery.trim().toLowerCase();
     const list: MentionCandidate[] = [];
 
@@ -899,7 +929,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
     }
 
     return list.slice(0, 28);
-  }, [nodes, customWorkflows, assets, promptSkills, mentionQuery]);
+  }, [nodes, customWorkflows, assets, promptSkills, mentionQuery, mentionOpen]);
 
   useEffect(() => {
     if (mentionCursor >= mentionCandidates.length) {
@@ -912,6 +942,19 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
   const isApiConnected = Boolean(llmConfig?.enabled && llmConfig?.hasApiKey)
   const chatClient=choice||(isApiConnected?'api':clients.find(c=>c.installed)?.id||'manual')
   const currentClient=clients.find(c=>c.id===chatClient)
+  function connectionFor(id:string){
+    const client=clients.find(c=>c.id===id)
+    if(bridgeError)return {state:'unknown',label:'服务不可用'}
+    if(!client?.installed)return {state:'unknown',label:client?'未安装':'检测中'}
+    const last=client.connection
+    const age=last ? Date.now()-last.time : Infinity
+    if(!last || age>=(last.state==='verified'?604800000:300000) || last.model!==models[id] || last.effort!==efforts[id])return {state:'unknown',label:'待验证'}
+    if(last.state==='login')return {state:'login',label:'授权未通过'}
+    if(last.state==='verified' && age>=1800000)return {state:'recent',label:'上次可用'}
+    if(last.state==='failed')return {state:'failed',label:'验证失败'}
+    return {state:'verified',label:'已连接'}
+  }
+  const currentStatus=currentClient && connectionFor(chatClient)
   const assistantNames:Record<string,string>={codex:'Codex',workbuddy:'WorkBuddy',trae:'TRAE',manual:'手动对话',offline:'离线规则',api:'自建 API'}
   const assistantLabel=(id:string)=>assistantNames[id]+(id==='api'?' · '+(isApiConnected?llmConfig?.model:'未配置'):
     models[id]?' · '+models[id]+(efforts[id]?' · '+levels[efforts[id]]:''):'')
@@ -942,18 +985,43 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
     setSessionMenuOpen(false)
     showLibrary(false)
   },[agentOpen])
+  const boardPreviewId=useStudioStore(s=>s.boardPreviewId)
+  const candidate=agentOpen&&!agentPickMode?storyboard?boardPreviewId:selectedNodeIds.length===1?selectedNodeIds[0]:undefined:undefined
+  const [ignored,ignore]=useState<string>()
+  const attached=!!candidate&&agentAttachedNodeIds.includes(candidate)
+  useEffect(()=>{
+    if(!candidate||attached)ignore(candidate)
+    else if(ignored!==candidate)ignore(undefined)
+  },[candidate,attached,ignored])
+  const preview=!attached&&candidate&&candidate!==ignored
+    ?nodes.find(n=>n.id===candidate&&n.kind==='image'&&n.mediaUrl):undefined
+  function confirmImage(){
+    if(preview){
+      ignore(preview.id)
+      attachNodesToAgent([preview.id])
+    }
+    textareaRef.current?.focus()
+  }
+  const imageDraft=useStudioStore(s=>s.agentImageDraft)
+  useEffect(()=>{
+    if(!agentOpen||!imageDraft||!useStudioStore.getState().agentImageDraft)return
+    useStudioStore.setState({agentImageDraft:''})
+    setSubView('chat')
+    prepareDraft('direct',imageDraft)
+  },[agentOpen,imageDraft])
+
   if(!agentOpen)return null
 
   function picker(){
     const options=catalog?.find(m=>m.id===draftModel)?.efforts||[]
     const badge=(id:string)=>{
       const Icon=id==='codex'?Hexagon:id==='workbuddy'?CodeXml:id==='trae'?Triangle:id==='api'?Cloud:Sparkles
-      const tone=id==='workbuddy'?'text-blue-300':id==='trae'?'text-emerald-300':id==='api'?'text-violet-300':'text-white'
+      const tone='text-ui-200'
       return <Icon className={'h-4 w-4 shrink-0 '+tone} strokeWidth={2.2}/>
     }
     const panel='flex flex-col overflow-auto rounded-2xl border border-white/10 bg-[#242424] p-1.5 shadow-[0_10px_36px_#0008] max-h-[72vh]'
     const row='flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] leading-5 transition-colors hover:bg-white/10 focus-visible:bg-white/10 disabled:opacity-40'
-    const tick=<Check className="h-4 w-4 shrink-0 text-teal-300"/>
+    const tick=<Check className="h-4 w-4 shrink-0 text-white"/>
     const modelLabel=chatClient==='api'?(isApiConnected?llmConfig?.model:'配置 API'):
       chatClient in models?models[chatClient]||'自动选择':assistantNames[chatClient]
     function later(fn:()=>void){cancelHover();delay.current=window.setTimeout(fn,115)}
@@ -997,13 +1065,14 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
       if(!menu.contains(document.activeElement))menu.querySelector<HTMLButtonElement>('button:enabled')?.focus()
     }
     return <>
-      <button type="button" ref={modelTrigger} aria-haspopup="menu" aria-expanded={menuOpen} disabled={busy}
+      <button type="button" ref={modelTrigger} aria-haspopup="menu" aria-expanded={menuOpen} disabled={busy||!!clientTesting}
         title={assistantLabel(chatClient)+' · '+chatHint}
         onPointerDown={()=>{closingMenu.current=!!modelMenu.current?.matches(':popover-open')}}
         onClick={e=>{if(!e.detail||!closingMenu.current)toggle();closingMenu.current=false}}
         onMouseDown={e=>e.preventDefault()}
         className="flex min-w-0 items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium text-zinc-100 transition-colors hover:bg-white/[.08] aria-expanded:bg-white/10 disabled:opacity-60">
-        {badge(chatClient)}<span className="truncate">{modelLabel}</span>
+         {badge(chatClient)}<span className="truncate">{modelLabel}</span>
+        {currentStatus&&<span className="client-dot" data-state={currentStatus.state} aria-label={currentStatus.label}/>}
       </button>
       <div ref={modelMenu} {...{popover:'auto'}} aria-label="选择对话模型"
         className="fixed inset-auto m-0 overflow-visible border-0 bg-transparent p-0 text-white"
@@ -1032,7 +1101,8 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
               }}
               className={row+(platform===id?' bg-white/10':'')+(id==='api'?' border-t border-white/10':'')}>
               {badge(id)}{assistantNames[id]}<span className="ml-auto"/>
-              {id===chatClient&&tick}{missing&&'未安装'}
+              {id!=='api'&&<span className="client-state" data-state={connectionFor(id).state}>{connectionFor(id).label}</span>}
+              {id===chatClient&&tick}
             </button>
             {compact&&!missing&&id!=='api'&&<button type="button" className="shrink-0 rounded-lg px-2 py-2 text-xs text-zinc-400 hover:bg-white/10" onClick={()=>browse(id)}>选型号</button>}
             </div>
@@ -1073,13 +1143,13 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
     </>
   }
   function settingsPicker(){
-    return <label className="relative flex min-w-0 items-center gap-1.5 rounded-xl border border-white/10 bg-white/[.04] px-2.5 py-1.5 text-xs text-zinc-100 hover:bg-white/10 focus-within:ring-1 focus-within:ring-sky-400" title={assistantLabel(chatClient)+' · '+chatHint}>
-      <Sparkles className="h-3.5 w-3.5 shrink-0 text-sky-300"/>
+    return <label className="relative flex min-w-0 items-center gap-1.5 rounded-xl border border-white/10 bg-white/[.04] px-2.5 py-1.5 text-xs text-zinc-100 hover:bg-white/10 focus-within:ring-1 focus-within:ring-ui-400" title={assistantLabel(chatClient)+' · '+chatHint}>
+      <Sparkles className="h-3.5 w-3.5 shrink-0 text-ui-300"/>
       <span className="truncate">{assistantLabel(chatClient)}</span><ChevronDown className="h-3.5 w-3.5 shrink-0 text-zinc-400"/>
-      <select aria-label="选择对话助手和模型" disabled={busy} value={chatClient} className="absolute inset-0 h-full w-full cursor-pointer bg-[#222] text-white opacity-0" onChange={e=>switchClient(e.target.value)}>
+      <select aria-label="选择对话助手和模型" disabled={busy||!!clientTesting} value={chatClient} className="absolute inset-0 h-full w-full cursor-pointer bg-[#222] text-white opacity-0" onChange={e=>switchClient(e.target.value)}>
         <optgroup label="本机账号">{Object.keys(models).map(id=>{
           const installed=clients.some(c=>c.id===id&&c.installed)
-          return <option key={id} value={id} disabled={!installed}>{assistantLabel(id)}{installed?'':' · 未检测到'}</option>
+          return <option key={id} value={id} disabled={!installed}>{assistantLabel(id)} · {connectionFor(id).label}</option>
         })}</optgroup>
         {['api','manual','offline'].map(id=><option key={id} value={id}>{assistantLabel(id)}</option>)}
 
@@ -1089,7 +1159,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
   const chatHint=chatClient==='manual'?'发送时复制文字任务到剪贴板，图片请在外部助手中另附。':
     chatClient==='offline'?'离线规则 · 无大模型':chatClient==='api'?(isApiConnected?'自定义 API · '+llmConfig?.model:'请点右侧滑块配置 API'):
     !currentClient?.installed?'未检测到命令行，请安装、登录后重启服务或选手动对话':
-    ((chatClient==='codex'||chatClient==='trae')?'发送文字及最多 4 张引用的本地图片':'发送文字上下文 · 需单独登录 CLI')+' · 使用所选账号额度'
+    connectionFor(chatClient).label+' · '+((chatClient==='codex'||chatClient==='trae')?'发送文字及最多 4 张引用的本地图片':'发送文字上下文')+' · 使用所选账号额度'
 
   const updateCurrentSession = (updater: (prev: AgentSession) => AgentSession) => {
     setSessions((prev) =>
@@ -1249,21 +1319,19 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
       setAttachedSkillIds((prev) => (prev.includes(cand.id) ? prev : [...prev, cand.id]));
     }
 
-    const token = cand.category==='skill'?'': `@${cand.label} `;
     if (mentionStartIdx !== null) {
       const el = textareaRef.current;
       const endPos = el ? el.selectionStart : input.length;
-      const nextText = `${input.slice(0, mentionStartIdx)}${token}${input.slice(endPos)}`;
+      const nextText = `${input.slice(0, mentionStartIdx)}${input.slice(endPos)}`;
       setInput(nextText);
       window.requestAnimationFrame(() => {
         if (el) {
-          const pos = mentionStartIdx + token.length;
+          const pos = mentionStartIdx;
           el.focus();
           el.setSelectionRange(pos, pos);
         }
       });
     } else {
-      if(token)setInput((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}${token}`);
       textareaRef.current?.focus();
     }
     setMentionOpen(false);
@@ -1314,7 +1382,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
 
   const send = async () => {
     const raw = input.trim();
-    if (!raw || busy || uploadingAttach) return;
+    if (!raw || busy || uploadingAttach || clientTesting) return;
     const effectiveMode = activeMode;
     const effectiveAware = canvasAware;
     const effectiveAttachedNodes = attachedNodes;
@@ -1537,7 +1605,6 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
 
   const executeAction = (msgId: string, actionIdx: number, act: AgentActionItem) => {
     if (act.type === 'spawn_pipeline') {
-      pushHistory();
       const bd = act.payload.breakdown as { shots: ScriptShot[]; bible?: ScriptBible | null };
       spawnStoryboardPipeline(String(act.payload.story || ''), bd?.shots || [], undefined, bd?.bible || null);
       markActionApplied(msgId, actionIdx);
@@ -1552,25 +1619,26 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
           }>)
         : [];
       if (!updates.length) return;
-      pushHistory();
       let appliedCount = 0;
-      for (const u of updates) {
-        const target = nodes.find((n) => n.id === u.nodeId);
-        if (!target) continue;
-        const patch: Record<string, unknown> = {};
-        if (typeof u.prompt === 'string' && u.prompt.trim()) {
-          if (target.kind === 'text') patch.text = u.prompt.trim();
-          else patch.prompt = u.prompt.trim();
-        } else if (typeof u.text === 'string' && u.text.trim()) {
-          patch.text = u.text.trim();
+      batchEdit(()=>{
+        for (const u of updates) {
+          const target = nodes.find((n) => n.id === u.nodeId);
+          if (!target) continue;
+          const patch: Record<string, unknown> = {};
+          if (typeof u.prompt === 'string' && u.prompt.trim()) {
+            if (target.kind === 'text') patch.text = u.prompt.trim();
+            else patch.prompt = u.prompt.trim();
+          } else if (typeof u.text === 'string' && u.text.trim()) {
+            patch.text = u.text.trim();
+          }
+          if (typeof u.title === 'string' && u.title.trim()) patch.title = u.title.trim();
+          if (typeof u.clipDuration === 'number' && u.clipDuration >= 1 && u.clipDuration <= 15) {
+            patch.clipDuration = Math.round(u.clipDuration);
+          }
+          updateNode(u.nodeId, patch);
+          appliedCount += 1;
         }
-        if (typeof u.title === 'string' && u.title.trim()) patch.title = u.title.trim();
-        if (typeof u.clipDuration === 'number' && u.clipDuration >= 1 && u.clipDuration <= 15) {
-          patch.clipDuration = Math.round(u.clipDuration);
-        }
-        updateNode(u.nodeId, patch);
-        appliedCount += 1;
-      }
+      })
       if (appliedCount > 0) {
         markActionApplied(msgId, actionIdx);
         pushToast(`已一次性批量更新 ${appliedCount} 个画布节点（支持 Ctrl+Z 撤销）`, 'success');
@@ -1584,7 +1652,6 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
         pushToast(`未找到目标节点 (${nodeId})，可能已被删除`, 'error');
         return;
       }
-      pushHistory();
       const patch: Record<string, unknown> = {};
       if (typeof act.payload.prompt === 'string' && act.payload.prompt.trim()) {
         if (target.kind === 'text') patch.text = act.payload.prompt;
@@ -1610,38 +1677,38 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
         pushToast('源节点或目标节点已不存在，无法连线', 'error');
         return;
       }
-      pushHistory();
       const role = (act.payload.role as 'context' | 'first_frame' | 'ref_image' | 'timeline') || 'context';
       addEdge(srcId, dstId, role, typeof act.payload.label === 'string' ? act.payload.label : undefined);
       markActionApplied(msgId, actionIdx);
       pushToast('已自动完成画布节点连线', 'success');
     } else if (act.type === 'spawn_node') {
-      pushHistory();
       const kind = (act.payload.nodeType as 'video' | 'image' | 'audio' | 'text' | 'script') || 'video';
       const customPreset =
         typeof act.payload.modelPreset === 'string' && act.payload.modelPreset.trim()
           ? act.payload.modelPreset.trim()
           : undefined;
-      const created = addNode(kind, 220 + nodes.length * 42, 160 + nodes.length * 32, {
-        ...(typeof act.payload.title === 'string' && act.payload.title.trim() ? { title: act.payload.title.trim() } : {}),
-        ...(kind === 'text'
-          ? { text: String(act.payload.prompt || act.payload.text || '') }
-          : kind === 'script'
-            ? { scriptData: { story: String(act.payload.prompt || ''), targetDurationSec: 30, shotCount: 6, shots: [] } }
-            : { prompt: String(act.payload.prompt || '') }),
-        ...(typeof act.payload.clipDuration === 'number'
-          ? { clipDuration: Math.max(1, Math.min(15, Math.round(act.payload.clipDuration))) }
-          : {}),
-        ...(customPreset ? { modelPreset: customPreset } : {}),
-      });
-      if (created?.id) {
-        const upstreamId = typeof act.payload.connectFromNodeId === 'string' ? act.payload.connectFromNodeId : '';
-        if (upstreamId && nodes.some((n) => n.id === upstreamId)) {
-          const connectRole = (act.payload.connectRole as 'ref_image' | 'first_frame' | 'context') || 'context';
-          addEdge(upstreamId, created.id, connectRole);
+      batchEdit(()=>{
+        const created = addNode(kind, 220 + nodes.length * 42, 160 + nodes.length * 32, {
+          ...(typeof act.payload.title === 'string' && act.payload.title.trim() ? { title: act.payload.title.trim() } : {}),
+          ...(kind === 'text'
+            ? { text: String(act.payload.prompt || act.payload.text || '') }
+            : kind === 'script'
+              ? { scriptData: { story: String(act.payload.prompt || ''), targetDurationSec: 30, shotCount: 6, shots: [] } }
+              : { prompt: String(act.payload.prompt || '') }),
+          ...(typeof act.payload.clipDuration === 'number'
+            ? { clipDuration: Math.max(1, Math.min(15, Math.round(act.payload.clipDuration))) }
+            : {}),
+          ...(customPreset ? { modelPreset: customPreset } : {}),
+        });
+        if (created?.id) {
+          const upstreamId = typeof act.payload.connectFromNodeId === 'string' ? act.payload.connectFromNodeId : '';
+          if (upstreamId && nodes.some((n) => n.id === upstreamId)) {
+            const connectRole = (act.payload.connectRole as 'ref_image' | 'first_frame' | 'context') || 'context';
+            addEdge(upstreamId, created.id, connectRole);
+          }
+          focusNode(created.id);
         }
-        focusNode(created.id);
-      }
+      })
       markActionApplied(msgId, actionIdx);
       pushToast(
         customPreset ? `已绑定工作流并在画布创建节点` : '创作Agent 已在画布创建节点',
@@ -1649,12 +1716,6 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
       );
     }
   };
-
-  const hasContextChips =
-    attachedNodes.length > 0 ||
-    attachedWorkflows.length > 0 ||
-    agentAttachedAssets.length > 0 ||
-    attachedDocs.length > 0;
 
   return (
     <div
@@ -1752,7 +1813,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                 <button
                   type="button"
                   onClick={handleNewSession}
-                  className="flex items-center gap-1 rounded-md bg-sky-500/20 px-2 py-0.5 text-[10.5px] font-medium text-sky-200 hover:bg-sky-500/30"
+                  className="flex items-center gap-1 rounded-md bg-ui-500/20 px-2 py-0.5 text-[10.5px] font-medium text-ui-200 hover:bg-ui-500/30"
                 >
                   <Plus className="h-3 w-3" /> 新对话
                 </button>
@@ -1768,7 +1829,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                     }}
                     className={`group flex cursor-pointer items-center justify-between gap-2 px-3 py-2 text-[11.5px] transition-colors ${
                       s.id === activeSession.id
-                        ? 'bg-sky-500/15 text-white'
+                        ? 'bg-ui-500/15 text-white'
                         : 'text-zinc-300 hover:bg-white/[0.05]'
                     }`}
                   >
@@ -1805,22 +1866,15 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
           </button>
           <button
             type="button"
-            onClick={() => {
-              const next = !canvasAware;
-              setCanvasAware(next);
-              pushToast(
-                next ? `已开启画布感知（实时读取 ${nodes.length} 个节点与连线）` : '已关闭画布感知（纯自由对话模式）',
-                'info'
-              );
-            }}
-            title={canvasAware ? `画布感知：已开启（读取 ${nodes.length} 节点），点击切换` : '画布感知：已关闭，点击开启'}
-            className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
-              canvasAware
-                ? 'bg-sky-500/[0.18] text-sky-300 hover:bg-sky-500/[0.28]'
-                : 'text-zinc-500 hover:bg-white/[0.08] hover:text-zinc-200'
-            }`}
+            onClick={() => setCanvasAware(value => !value)}
+            aria-label="画布感知"
+            data-live-mode={canvasAware}
+            aria-pressed={canvasAware}
+            aria-description={canvasAware ? '已开启，读取 '+nodes.length+' 个节点与连线' : '已关闭，自由对话'}
+            className="awareness-toggle relative flex h-7 w-7 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-white/[0.08] hover:text-white"
           >
             <Network className="h-4 w-4" />
+            <span aria-hidden="true">{canvasAware?'画布感知已开启 · '+nodes.length+' 个节点':'画布感知已关闭 · 自由对话'}</span>
           </button>
           <button
             type="button"
@@ -1828,7 +1882,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
             aria-label="助手设置" aria-pressed={subView==='api'} title="助手设置"
             className={`relative flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
               subView === 'api'
-                ? 'bg-sky-500/[0.22] text-sky-200'
+                ? 'bg-ui-500/[0.22] text-ui-200'
                 : 'text-zinc-400 hover:bg-white/[0.08] hover:text-white'
             }`}
           >
@@ -1841,9 +1895,9 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
             title="创作规则与 MCP"
             className={`relative flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
               subView === 'skills'
-                ? 'bg-violet-500/[0.22] text-violet-200'
+                ? 'bg-ui-500/[0.22] text-ui-200'
                 : chatClient==='api' && totalConnectedMcpTools > 0
-                  ? 'bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                  ? 'bg-ui-500/15 text-ui-300 hover:bg-ui-500/25'
                   : 'text-zinc-400 hover:bg-white/[0.08] hover:text-white'
             }`}
           >
@@ -1852,6 +1906,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
           <button
             type="button"
             hidden={storyboard} style={storyboard?{display:"none"}:undefined} onClick={() => setDocked((v) => !v)}
+            aria-pressed={docked}
             title={docked ? '切换为右下角悬浮窗' : '停靠为右侧全高边栏'}
             className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
               docked
@@ -1886,25 +1941,56 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
             </button>
           </div>
           <div className="flex items-center justify-between gap-3"><span className="shrink-0 text-zinc-400">当前助手</span>{settingsPicker()}</div>
-          <section className="space-y-3 rounded-2xl border border-white/10 bg-black/20 p-3">
-            <div className="flex justify-between"><strong>使用本机账号</strong><button onClick={()=>refreshClients(n=>n+1)}>重新检测</button></div>
-            <p className="text-zinc-400">测试只发送固定短消息，使用少量账号额度，不切换助手。</p>
-            {clients.map(c=><div key={c.id} className="border-t border-white/10 pt-2">
-              <div className="flex items-center gap-2">
-                <strong className="mr-auto">{assistantNames[c.id]}</strong>
-                <button disabled={busy||!c.installed||chatClient===c.id} onClick={()=>switchClient(c.id)} className={chatClient===c.id?'text-emerald-300':'text-sky-300 disabled:opacity-40'}>{chatClient===c.id?'✓ 当前':'选用'}</button>
-                <button disabled={!!clientTesting} className="rounded-lg bg-white/10 px-2 py-1" onClick={()=>manageClient(c.id,'setup')}>{c.installed?'登录设置':'安装'}</button>
-                <button disabled={!c.installed||!!clientTesting} className="rounded-lg bg-sky-500/15 px-2 py-1 text-sky-300 disabled:opacity-40" onClick={()=>manageClient(c.id,'test')}>测试对话</button>
-              </div>
-              {c.installed&&<input aria-label={c.label+' 模型 ID'} disabled={busy||!!clientTesting} maxLength={100} placeholder="模型 ID（可选）" className="mt-2 w-full rounded-lg border border-white/10 bg-white/[.035] px-3 py-2 outline-none focus:border-sky-400/60" value={models[c.id]||''} onChange={e=>{
-                const value=e.target.value.trim()
-                saveEffort(c.id,'');setModels(prev=>({...prev,[c.id]:value}))
-                localStorage.setItem('hig.model.'+c.id,value)
-                statusFor(prev=>({...prev,[c.id]:''}))
-              }}/>}
-              <div role="status" className="mt-1 text-zinc-400">{clientStatus[c.id]||(c.installed?'已检测到程序 · 未测试':'未检测到命令行')}</div>
-            </div>)}
-            <p className="text-zinc-400">也可双击项目里的 assistant.cmd。TRAE CLI 可能需要会员，腾讯命令行需单独授权。无权限时可选择手动对话。</p>
+          <section className="client-list">
+            <div className="flex justify-between"><strong>本机账号</strong><button className="client-refresh" onClick={()=>refreshClients(n=>n+1)}>重新检测</button></div>
+            <p className="text-zinc-400">沿用本机登录。验证会发送测试短句，消耗少量额度。</p>
+            {legacyBridge&&!bridgeError&&<p className="text-[var(--hig-warning)]">正在使用旧版服务。关闭旧服务窗口，再运行「启动画布.cmd」以启用快捷登录和状态同步。</p>}
+            {bridgeError&&<p role="alert">无法连接画布服务，请重启画布后重新检测。</p>}
+            {clients.map(c=>{
+              const status=connectionFor(c.id)
+              const current=chatClient===c.id
+              const verified=status.state==='verified'||status.state==='recent'
+              const working=clientTesting===c.id
+              const locked=busy||!!clientTesting||bridgeError
+              const checked=verified&&!working&&c.connection ? new Date(c.connection.time) : null
+              const currentTime=checked?.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})
+              const shortDate=checked?.toLocaleDateString('zh-CN',{month:'numeric',day:'numeric'})
+              const statusLabel=working?clientStatus[c.id]:status.state==='verified'?'验证通过':status.label
+              return <div key={c.id} className="client-account" data-current={current}>
+                <div className="client-heading">
+                  <strong>{assistantNames[c.id]}</strong>
+                  {c.id==='workbuddy'&&c.installed&&<span className="text-xs text-neutral-400">{c.profile==='canvas'?'独立登录':c.profile==='shared'?'共享配置':'请重启画布服务'}</span>}
+                  {current&&<span className="client-current"><Check size={13}/>当前</span>}
+                  <span role="status" aria-atomic="true" data-state={working?'pending':status.state} className="client-state ml-auto">
+                    {statusLabel}
+                    {checked&&<time dateTime={checked.toISOString()} title={checked.toLocaleString('zh-CN')}>
+                      {checked.toDateString()!==new Date().toDateString()&&shortDate+' '}{currentTime}
+                    </time>}
+                  </span>
+                </div>
+                {c.installed&&<input aria-label={c.label+' 模型 ID'} disabled={busy||!!clientTesting} maxLength={100}
+                  title={models[c.id]||'填写模型 ID'} placeholder="模型 ID（可选）" className="client-model" value={models[c.id]||''} onChange={e=>{
+                    const value=e.target.value.trim()
+                    saveEffort(c.id,'');setModels(prev=>({...prev,[c.id]:value}))
+                    localStorage.setItem('hig.model.'+c.id,value)
+                    statusFor(prev=>({...prev,[c.id]:''}))
+                  }}/>}
+                <div className="client-actions">
+                  <button disabled={locked} onClick={()=>manageClient(c.id,'setup')}>
+                    {!c.installed?'安装':c.id==='workbuddy'&&c.profile==='shared'?'启用独立登录':status.state==='login'?'重新授权':verified?'账号设置':'登录账号'}
+                  </button>
+                  {c.installed&&<button disabled={locked} onClick={()=>manageClient(c.id,'test')}>
+                    {verified?'重新验证':status.state==='login'?'重试连接':'验证连接'}
+                  </button>}
+                  {c.installed&&!current&&<button disabled={locked} className="ml-auto"
+                    onClick={()=>verified?switchClient(c.id):manageClient(c.id,'test',true)}>
+                    {verified?'选用':'验证并选用'}
+                  </button>}
+                </div>
+              {!working&&<p data-state={status.state} className="client-detail">{clientStatus[c.id]||
+                (status.state==='failed'||status.state==='login'?c.connection?.reason:
+                c.id==='workbuddy'&&c.profile==='shared'?'反复掉线时可启用独立登录，首次需授权一次，不影响桌面端。':!verified&&c.id==='workbuddy'?'使用腾讯 CodeBuddy 命令行。已登录桌面端也可能需要单独授权。':'')}</p>}
+            </div>})}
           </section>
           <details open={apiOpen} onToggle={e=>setApiOpen(e.currentTarget.open)}>
             <summary className="cursor-pointer rounded-xl bg-white/[.04] p-3 text-zinc-200 hover:bg-white/[.08]">自建 API <span className="ml-2 text-zinc-400">{isApiConnected?llmConfig?.model:'可选'}</span></summary>
@@ -1916,7 +2002,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                   type="checkbox"
                   checked={cfgEnabled}
                   onChange={(e) => setCfgEnabled(e.target.checked)}
-                  className="accent-sky-400"
+                  className="accent-ui-400"
                 />
                 启用
               </label>
@@ -1935,8 +2021,8 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                   }}
                   className={`rounded-lg border px-2 py-1 text-[10.5px] transition-colors ${
                     cfgBaseUrl === p.baseUrl && cfgModel === p.model
-                      ? 'border-sky-400/55 bg-sky-500/20 text-sky-100'
-                      : 'border-white/[0.08] bg-white/[0.04] text-zinc-300 hover:border-sky-400/40 hover:text-white'
+                      ? 'border-ui-400/55 bg-ui-500/20 text-ui-100'
+                      : 'border-white/[0.08] bg-white/[0.04] text-zinc-300 hover:border-ui-400/40 hover:text-white'
                   }`}
                 >
                   {p.label}
@@ -1950,7 +2036,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                   value={cfgBaseUrl}
                   onChange={(e) => setCfgBaseUrl(e.target.value)}
                   placeholder="https://api.deepseek.com/v1"
-                  className="w-full rounded-lg border border-white/10 bg-black/45 px-2.5 py-1.5 font-mono text-[11px] text-white outline-none focus:border-sky-400/60 select-text"
+                  className="w-full rounded-lg border border-white/10 bg-black/45 px-2.5 py-1.5 font-mono text-[11px] text-white outline-none focus:border-ui-400/60 select-text"
                 />
               </div>
               <div>
@@ -1975,7 +2061,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                       ? `已保存 (${llmConfig.apiKeyPreview || '••••••••'})，留空保持不变`
                       : 'sk-...'
                   }
-                  className="w-full rounded-lg border border-white/10 bg-black/45 px-2.5 py-1.5 text-[11.5px] text-white outline-none focus:border-sky-400/60 select-text"
+                  className="w-full rounded-lg border border-white/10 bg-black/45 px-2.5 py-1.5 text-[11.5px] text-white outline-none focus:border-ui-400/60 select-text"
                 />
               </div>
               <div>
@@ -1985,7 +2071,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                     type="button"
                     disabled={fetchingModels}
                     onClick={handleFetchModels}
-                    className="flex items-center gap-1 text-[10px] text-sky-300 hover:text-sky-200 disabled:opacity-50"
+                    className="flex items-center gap-1 text-[10px] text-ui-300 hover:text-ui-200 disabled:opacity-50"
                   >
                     <RefreshCw className={`h-2.5 w-2.5 ${fetchingModels ? 'animate-spin' : ''}`} />
                     <span>{fetchingModels ? '拉取中…' : '拉取最新模型'}</span>
@@ -1995,7 +2081,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                   value={cfgModel}
                   onChange={(e) => setCfgModel(e.target.value)}
                   placeholder="deepseek-flash / deepseek-v4-pro / qwen4-max"
-                  className="w-full rounded-lg border border-white/10 bg-black/45 px-2.5 py-1.5 font-mono text-[11px] text-white outline-none focus:border-sky-400/60 select-text"
+                  className="w-full rounded-lg border border-white/10 bg-black/45 px-2.5 py-1.5 font-mono text-[11px] text-white outline-none focus:border-ui-400/60 select-text"
                 />
                 {remoteModels.length > 0 && (
                   <select
@@ -2003,7 +2089,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                     onChange={(e) => {
                       if (e.target.value) setCfgModel(e.target.value);
                     }}
-                    className="mt-1.5 w-full rounded-lg border border-sky-400/30 bg-[#181a22] px-2 py-1 font-mono text-[11px] text-sky-100 outline-none"
+                    className="mt-1.5 w-full rounded-lg border border-ui-400/30 bg-[#181a22] px-2 py-1 font-mono text-[11px] text-ui-100 outline-none"
                   >
                     <option value="">— 从接口实时返回的 {remoteModels.length} 个模型中选择 —</option>
                     {remoteModels.map((m) => (
@@ -2019,7 +2105,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
             {testResult && (
               <div
                 className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] ${
-                  testResult.ok ? 'bg-emerald-500/15 text-emerald-200' : 'bg-rose-500/15 text-rose-200'
+                  testResult.ok ? 'bg-ui-500/15 text-ui-200' : 'bg-rose-500/15 text-rose-200'
                 }`}
               >
                 {testResult.ok ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0" /> : <AlertCircle className="h-3.5 w-3.5 shrink-0" />}
@@ -2039,7 +2125,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
               <button
                 type="button"
                 onClick={() => handleSaveSettings(false)}
-                className="rounded-lg bg-sky-500 px-3.5 py-1.5 text-[11.5px] font-semibold text-zinc-950 hover:bg-sky-400"
+                className="rounded-lg bg-ui-500 px-3.5 py-1.5 text-[11.5px] font-semibold text-zinc-950 hover:bg-ui-400"
               >
                 保存并生效
               </button>
@@ -2064,7 +2150,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
           <div className="rounded-2xl border border-white/[0.08] bg-black/30 p-3.5 space-y-2.5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5 font-medium text-white">
-                <ScrollText className="h-3.5 w-3.5 text-emerald-400" />
+                <ScrollText className="h-3.5 w-3.5 text-zinc-300" />
                 <span>创作规则 ({promptSkills.length})</span>
               </div>
               <div className="flex items-center gap-1.5">
@@ -2079,7 +2165,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                 <button
                   type="button"
                   onClick={() => skillUploadRef.current?.click()}
-                  className="flex items-center gap-1 rounded-md bg-emerald-500/20 px-2 py-1 text-[10.5px] text-emerald-200 hover:bg-emerald-500/30"
+                  className="flex items-center gap-1 rounded-md bg-white/10 px-2 py-1 text-[10.5px] text-zinc-300 hover:bg-white/10"
                 >
                   <Upload className="h-3 w-3" /> 上传 Skill
                 </button>
@@ -2097,7 +2183,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                     key={sk.id}
                     className={`flex cursor-pointer items-start gap-2 rounded-xl border p-2 transition-colors ${
                       checked
-                        ? 'border-emerald-400/40 bg-emerald-500/10'
+                        ? 'border-white/20 bg-white/10'
                         : 'border-white/[0.06] bg-white/[0.02] hover:border-white/[0.15]'
                     }`}
                   >
@@ -2105,7 +2191,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                       type="checkbox"
                       checked={checked}
                       onChange={() => toggleAgentSkill(sk.id)}
-                      className="mt-0.5 accent-emerald-400"
+                      className="mt-0.5 accent-zinc-200"
                     />
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-[11.5px] font-medium text-zinc-100">{sk.name}</div>
@@ -2128,7 +2214,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
               <div className="flex items-center gap-1.5 font-medium text-white">
                 <span>已配置 {mcpServers.length} 个服务</span>
                 {totalConnectedMcpTools > 0 && (
-                  <span className="rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                  <span className="rounded-full bg-ui-500/20 px-1.5 py-0.5 text-[10px] font-medium text-ui-300">
                     {totalConnectedMcpTools} 工具在线
                   </span>
                 )}
@@ -2146,7 +2232,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                 <button
                   type="button"
                   onClick={() => setMcpFormOpen((v) => !v)}
-                  className="flex items-center gap-1 rounded-md bg-emerald-500/20 px-2 py-1 text-[10.5px] font-medium text-emerald-200 hover:bg-emerald-500/30"
+                  className="flex items-center gap-1 rounded-md bg-ui-500/20 px-2 py-1 text-[10.5px] font-medium text-ui-200 hover:bg-ui-500/30"
                 >
                   <Plus className="h-3 w-3" /> {mcpFormOpen ? '收起' : '添加 MCP'}
                 </button>
@@ -2167,7 +2253,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                       value={mcpName}
                       onChange={(e) => setMcpName(e.target.value)}
                       placeholder="例如：项目文档检索"
-                      className="w-full rounded-lg border border-white/10 bg-black/50 px-2.5 py-1.5 text-[11px] text-white outline-none focus:border-emerald-400/50 select-text"
+                      className="w-full rounded-lg border border-white/10 bg-black/50 px-2.5 py-1.5 text-[11px] text-white outline-none focus:border-ui-400/50 select-text"
                     />
                   </div>
                   <div>
@@ -2191,7 +2277,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                         value={mcpUrl}
                         onChange={(e) => setMcpUrl(e.target.value)}
                         placeholder="https://example.com/mcp"
-                        className="w-full rounded-lg border border-white/10 bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white outline-none focus:border-emerald-400/50 select-text"
+                        className="w-full rounded-lg border border-white/10 bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white outline-none focus:border-ui-400/50 select-text"
                       />
                     </div>
                     <div>
@@ -2201,7 +2287,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                         value={mcpAuthToken}
                         onChange={(e) => setMcpAuthToken(e.target.value)}
                         placeholder="留空或填写 Bearer Token"
-                        className="w-full rounded-lg border border-white/10 bg-black/50 px-2.5 py-1.5 text-[11px] text-white outline-none focus:border-emerald-400/50 select-text"
+                        className="w-full rounded-lg border border-white/10 bg-black/50 px-2.5 py-1.5 text-[11px] text-white outline-none focus:border-ui-400/50 select-text"
                       />
                     </div>
                   </div>
@@ -2213,7 +2299,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                         value={mcpCommand}
                         onChange={(e) => setMcpCommand(e.target.value)}
                         placeholder="npx / node / python / uvx"
-                        className="w-full rounded-lg border border-white/10 bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white outline-none focus:border-emerald-400/50 select-text"
+                        className="w-full rounded-lg border border-white/10 bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white outline-none focus:border-ui-400/50 select-text"
                       />
                     </div>
                     <div>
@@ -2222,7 +2308,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                         value={mcpArgs}
                         onChange={(e) => setMcpArgs(e.target.value)}
                         placeholder="例如：server.js"
-                        className="w-full rounded-lg border border-white/10 bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white outline-none focus:border-emerald-400/50 select-text"
+                        className="w-full rounded-lg border border-white/10 bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white outline-none focus:border-ui-400/50 select-text"
                       />
                     </div>
                   </div>
@@ -2240,7 +2326,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                     type="button"
                     disabled={mcpSaving}
                     onClick={handleSaveMcpServer}
-                    className="flex items-center gap-1 rounded-lg bg-emerald-400 px-3 py-1 text-[11px] font-semibold text-zinc-950 hover:bg-emerald-300 disabled:opacity-50"
+                    className="flex items-center gap-1 rounded-lg bg-ui-400 px-3 py-1 text-[11px] font-semibold text-zinc-950 hover:bg-ui-300 disabled:opacity-50"
                   >
                     {mcpSaving && <Loader2 className="h-3 w-3 animate-spin" />}
                     保存并连接
@@ -2264,7 +2350,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                       key={srv.id}
                       className={`rounded-xl border p-2.5 transition-colors ${
                         srv.connected
-                          ? 'border-emerald-400/35 bg-emerald-500/[0.07]'
+                          ? 'border-ui-400/35 bg-ui-500/[0.07]'
                           : 'border-white/[0.08] bg-white/[0.025]'
                       }`}
                     >
@@ -2275,12 +2361,12 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                             checked={srv.enabled}
                             disabled={isBusy}
                             onChange={() => handleToggleMcpEnabled(srv)}
-                            className="accent-emerald-400 shrink-0"
+                            className="accent-ui-400 shrink-0"
                             title="启用 / 停用该 MCP"
                           />
                           <span
                             className={`h-2 w-2 shrink-0 rounded-full ${
-                              srv.connected ? 'bg-emerald-400' : srv.error ? 'bg-rose-400' : 'bg-zinc-500'
+                              srv.connected ? 'bg-[var(--hig-accent)]' : srv.error ? 'bg-[var(--hig-warning)]' : 'bg-zinc-500'
                             }`}
                           />
                           <div className="min-w-0">
@@ -2306,7 +2392,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                             className={`rounded-lg px-2 py-1 text-[10.5px] font-medium transition-colors disabled:opacity-45 ${
                               srv.connected
                                 ? 'bg-white/[0.08] text-zinc-200 hover:bg-rose-500/20 hover:text-rose-200'
-                                : 'bg-emerald-500/25 text-emerald-200 hover:bg-emerald-500/35'
+                                : 'bg-ui-500/25 text-ui-200 hover:bg-ui-500/35'
                             }`}
                           >
                             {isBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : srv.connected ? '断开' : '连接'}
@@ -2334,7 +2420,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                           <button
                             type="button"
                             onClick={() => setMcpExpandedId(isExpanded ? null : srv.id)}
-                            className="flex w-full items-center justify-between text-[10.5px] text-emerald-200/90 hover:text-emerald-100"
+                            className="flex w-full items-center justify-between text-[10.5px] text-ui-200/90 hover:text-ui-100"
                           >
                             <span>已发现 {srv.tools.length} 个可调用工具</span>
                             {isExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
@@ -2350,14 +2436,14 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                                     className="rounded-lg border border-white/[0.06] bg-black/35 px-2 py-1.5"
                                   >
                                     <div className="flex items-center justify-between gap-2">
-                                      <span className="truncate font-mono text-[10.5px] font-medium text-sky-200">
+                                      <span className="truncate font-mono text-[10.5px] font-medium text-ui-200">
                                         {tool.name}
                                       </span>
                                       <button
                                         type="button"
                                         disabled={tBusy}
                                         onClick={() => handleTestMcpTool(srv.id, tool.name)}
-                                        className="flex shrink-0 items-center gap-0.5 rounded bg-white/10 px-1.5 py-0.5 text-[9.5px] text-zinc-200 hover:bg-sky-500/25 hover:text-sky-100"
+                                        className="flex shrink-0 items-center gap-0.5 rounded bg-white/10 px-1.5 py-0.5 text-[9.5px] text-zinc-200 hover:bg-ui-500/25 hover:text-ui-100"
                                       >
                                         {tBusy ? <Loader2 className="h-2.5 w-2.5 animate-spin" /> : <Play className="h-2.5 w-2.5" />}
                                         试调
@@ -2369,7 +2455,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                                     {mcpTestOutput?.key === tKey && (
                                       <pre
                                         className={`mt-1.5 max-h-[110px] overflow-auto rounded bg-black/60 p-1.5 font-mono text-[9.5px] whitespace-pre-wrap select-text ${
-                                          mcpTestOutput.ok ? 'text-emerald-200' : 'text-rose-300'
+                                          mcpTestOutput.ok ? 'text-ui-200' : 'text-rose-300'
                                         }`}
                                       >
                                         {mcpTestOutput.text}
@@ -2399,7 +2485,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
               <p>将下方地址添加到可信的本机 MCP 客户端。默认可读取已保存节点和技能正文。</p>
               <label className="flex cursor-pointer items-center justify-between rounded-xl bg-white/5 p-3 text-sm text-zinc-100">
                 允许本机 MCP 编辑当前画布
-                <input type="checkbox" className="accent-cyan-400" checked={mcpEditing} onChange={e=>useStudioStore.setState({mcpEditing:e.target.checked})}/>
+                <input type="checkbox" className="accent-ui-400" checked={mcpEditing} onChange={e=>useStudioStore.setState({mcpEditing:e.target.checked})}/>
               </label>
               <p>开启后本机客户端可直接新建、移动、改写节点和连线。每批可用 Ctrl+Z 撤销。切换画布、刷新或断开后自动关闭。</p>
               {endpoint&&!mcpError?<div className="flex items-center gap-2 rounded-lg bg-black/30 p-2">
@@ -2416,23 +2502,23 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
         /* Main Chat View */
         <>
           {busy && activeTaskSessionId && activeTaskSessionId !== activeSession.id && (
-            <div className="mx-3 mt-2 flex items-center justify-between gap-2 rounded-xl border border-violet-400/35 bg-violet-500/15 px-3 py-1.5 text-[11px] text-violet-100">
+            <div className="mx-3 mt-2 flex items-center justify-between gap-2 rounded-xl border border-ui-400/35 bg-ui-500/15 px-3 py-1.5 text-[11px] text-ui-100">
               <span className="flex items-center gap-1.5 truncate">
-                <Loader2 className="h-3 w-3 shrink-0 animate-spin text-violet-300" />
+                <Loader2 className="h-3 w-3 shrink-0 animate-spin text-ui-300" />
                 <span className="truncate">{streamStatus || '后台会话正在推演中…'}</span>
               </span>
               <button
                 type="button"
                 onClick={() => setActiveSessionId(activeTaskSessionId)}
-                className="shrink-0 rounded-md bg-violet-500/30 px-2 py-0.5 text-[10.5px] font-medium text-white hover:bg-violet-500/45"
+                className="shrink-0 rounded-md bg-ui-500/30 px-2 py-0.5 text-[10.5px] font-medium text-white hover:bg-ui-500/45"
               >
                 切回查看
               </button>
             </div>
           )}
           {(bridgeError || chatClient==='manual') && <div className="flex items-center justify-between gap-2 px-4 py-1 text-[11px] text-zinc-400">
-            <button className="shrink-0 text-sky-300"  onClick={()=>setSubView('api')}>助手设置</button><span>{bridgeError?'重启画布后端以启用命令行助手':chatHint}</span>
-            {chatClient==='manual'&&<button className="shrink-0 text-sky-300" onClick={()=>setPaste(!paste)}>{paste?'收起':'粘回回复'}</button>}
+            <button className="shrink-0 text-ui-300"  onClick={()=>setSubView('api')}>助手设置</button><span>{bridgeError?'重启画布后端以启用命令行助手':chatHint}</span>
+            {chatClient==='manual'&&<button className="shrink-0 text-ui-300" onClick={()=>setPaste(!paste)}>{paste?'收起':'粘回回复'}</button>}
           </div>}
           {chatClient==='manual'&&paste&&<form className="px-4" onSubmit={e=>{
             e.preventDefault()
@@ -2452,8 +2538,8 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
             appendAssistantResultToSession(activeSession.id,'',{reply,actions,provider:'手动导入',usedFallback:false})
             setPaste(false)
           }}>
-            <textarea name="answer" required placeholder="将外部助手的回复粘贴到这里" className="w-full rounded bg-[#282828] p-2 text-sm"/>
-            <button className="text-xs text-sky-300">导入回复</button>
+            <textarea name="answer" required placeholder="将外部助手的回复粘贴到这里" className="w-full rounded bg-[#282828] p-2 text-[length:var(--writing-size)] leading-[1.9]"/>
+            <button className="text-xs text-ui-300">导入回复</button>
           </form>}
           <div className="agent-feed min-h-0 flex-1 overflow-y-auto px-4 py-3 text-[12.5px]">
             {messages.length === 0 ? (
@@ -2490,7 +2576,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                     className="group flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-[13px] text-zinc-300 transition-colors hover:bg-white/[0.05] hover:text-white disabled:opacity-40"
                   >
                     <span className="flex items-center gap-3">
-                      <Network className="h-4 w-4 text-zinc-400 group-hover:text-sky-300" />
+                      <Network className="h-4 w-4 text-zinc-400 group-hover:text-ui-300" />
                       <span>分析当前画布</span>
                       {nodes.length > 0 && (
                         <span className="rounded-full bg-white/[0.06] px-1.5 py-0.2 text-[10px] text-zinc-400">
@@ -2509,12 +2595,12 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                       className="group flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-[13px] text-zinc-300 transition-colors hover:bg-white/[0.05] hover:text-white disabled:opacity-40"
                     >
                       <span className="flex items-center gap-3">
-                        <ScrollText className="h-4 w-4 text-zinc-400 group-hover:text-violet-300" />
+                        <ScrollText className="h-4 w-4 text-zinc-400 group-hover:text-ui-300" />
                         <span>创作原创剧本</span>
                       </span>
                       <ArrowRight
                         className={`h-3.5 w-3.5 text-zinc-600 transition-transform group-hover:text-zinc-300 ${
-                          showPresetPicker ? 'rotate-90 text-violet-300' : 'group-hover:translate-x-0.5'
+                          showPresetPicker ? 'rotate-90 text-ui-300' : 'group-hover:translate-x-0.5'
                         }`}
                       />
                     </button>
@@ -2530,7 +2616,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                               }
                               prepareDraft('original',p.prompt)
                             }}
-                            className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-2 text-left transition-colors hover:border-violet-400/45 hover:bg-violet-500/[0.12]"
+                            className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-2 text-left transition-colors hover:border-ui-400/45 hover:bg-ui-500/[0.12]"
                           >
                             <div className="text-[11.5px] font-medium text-zinc-100">{p.label}</div>
                             <div className="mt-0.5 text-[10px] text-zinc-500">{p.desc}</div>
@@ -2547,7 +2633,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                     className="group flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-[13px] text-zinc-300 transition-colors hover:bg-white/[0.05] hover:text-white disabled:opacity-40"
                   >
                     <span className="flex items-center gap-3">
-                      <Edit3 className="h-4 w-4 text-zinc-400 group-hover:text-emerald-300" />
+                      <Edit3 className="h-4 w-4 text-zinc-400 group-hover:text-ui-300" />
                       <span>上传文档改编</span>
                       <span className="text-[10px] text-zinc-500">.docx / .pdf / .xlsx / .txt</span>
                     </span>
@@ -2561,10 +2647,10 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                     className="group flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-[13px] text-zinc-300 transition-colors hover:bg-white/[0.05] hover:text-white disabled:opacity-40"
                   >
                     <span className="flex items-center gap-3">
-                      <Clapperboard className="h-4 w-4 text-zinc-400 group-hover:text-amber-300" />
+                      <Clapperboard className="h-4 w-4 text-zinc-400 group-hover:text-ui-300" />
                       <span>批量优化提示词</span>
                       {mediaTargets.length > 0 && (
-                        <span className="rounded-full bg-amber-500/15 px-1.5 py-0.2 text-[10px] text-amber-200">
+                        <span className="rounded-full bg-ui-500/15 px-1.5 py-0.2 text-[10px] text-ui-200">
                           {mediaTargets.length} 镜头
                         </span>
                       )}
@@ -2581,26 +2667,26 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                   return (
                     <div key={m.id} className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
                       {m.role === 'assistant' && m.thinking && (
-                        <div className="mb-1.5 w-[95%] overflow-hidden rounded-xl border border-violet-400/20 bg-violet-500/[0.07]">
+                        <div className="mb-1.5 w-[95%] overflow-hidden rounded-xl border border-ui-400/20 bg-ui-500/[0.07]">
                           <button
                             type="button"
                             onClick={() =>
                               setCollapsedThinking((prev) => ({ ...prev, [m.id]: !prev[m.id] }))
                             }
-                            className="flex w-full items-center justify-between px-2.5 py-1.5 text-[11px] text-violet-200/90 hover:bg-violet-500/10"
+                            className="flex w-full items-center justify-between px-2.5 py-1.5 text-[11px] text-ui-200/90 hover:bg-ui-500/10"
                           >
                             <span className="flex items-center gap-1.5 font-medium">
-                              <Brain className="h-3.5 w-3.5 text-violet-300" />
+                              <Brain className="h-3.5 w-3.5 text-ui-300" />
                               <span>导演思考过程</span>
                             </span>
                             {isThinkingOpen ? (
-                              <ChevronDown className="h-3.5 w-3.5 text-violet-300/80" />
+                              <ChevronDown className="h-3.5 w-3.5 text-ui-300/80" />
                             ) : (
-                              <ChevronRight className="h-3.5 w-3.5 text-violet-300/80" />
+                              <ChevronRight className="h-3.5 w-3.5 text-ui-300/80" />
                             )}
                           </button>
                           {isThinkingOpen && (
-                            <div className="max-h-[160px] overflow-y-auto border-t border-violet-400/15 px-3 py-2 text-[11px] leading-relaxed text-violet-100/80 whitespace-pre-wrap select-text">
+                            <div className="max-h-[160px] overflow-y-auto border-t border-ui-400/15 px-3 py-2 text-[11px] leading-relaxed text-ui-100/80 whitespace-pre-wrap select-text">
                               {m.thinking}
                             </div>
                           )}
@@ -2623,7 +2709,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                               <button
                                 type="button"
                                 onClick={() => setSubView('api')}
-                                className="text-sky-300 underline decoration-sky-400/40 hover:text-sky-200"
+                                className="text-ui-300 underline decoration-ui-400/40 hover:text-ui-200"
                               >
                                 选择对话助手 →
                               </button>
@@ -2666,10 +2752,10 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                                     onClick={() => executeAction(m.id, idx, act)}
                                     className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-[11.5px] font-medium transition-all ${
                                       isApplied
-                                        ? 'border-emerald-400/35 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                                        ? 'border-ui-400/35 bg-ui-500/15 text-ui-200 hover:bg-ui-500/25'
                                         : act.type === 'batch_update_nodes' || act.type === 'update_node'
-                                          ? 'border-emerald-400/40 bg-gradient-to-r from-emerald-500/20 to-teal-500/20 text-emerald-100 hover:from-emerald-500/30 hover:to-teal-500/30'
-                                          : 'border-sky-400/40 bg-gradient-to-r from-sky-500/[0.22] to-blue-500/[0.22] text-sky-100 hover:from-sky-500/[0.32] hover:to-blue-500/[0.32]'
+                                          ? 'border-ui-400/40 bg-gradient-to-r from-ui-500/20 to-ui-500/20 text-ui-100 hover:from-ui-500/30 hover:to-ui-500/30'
+                                          : 'border-ui-400/40 bg-gradient-to-r from-ui-500/[0.22] to-ui-500/[0.22] text-ui-100 hover:from-ui-500/[0.32] hover:to-ui-500/[0.32]'
                                     }`}
                                   >
                                     {isApplied ? (
@@ -2690,7 +2776,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                                       type="button"
                                       onClick={() => undo()}
                                       title="撤销本次画布修改 (Ctrl+Z)"
-                                      className="flex shrink-0 items-center gap-1 rounded-lg border border-amber-400/30 bg-amber-500/[0.12] px-2 py-1.5 text-[11px] text-amber-200 hover:bg-amber-500/[0.22]"
+                                      className="flex shrink-0 items-center gap-1 rounded-lg border border-white/10 bg-white/[0.06] px-2 py-1.5 text-[11px] text-zinc-200 hover:bg-white/[0.12]"
                                     >
                                       <Undo2 className="h-3 w-3" />
                                       撤销
@@ -2750,7 +2836,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                         onMouseEnter={() => setMentionCursor(idx)}
                         onClick={() => selectMentionCandidate(c)}
                         className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left text-[11.5px] transition-colors ${
-                          idx === mentionCursor ? 'bg-sky-500/20 text-white' : 'text-zinc-300 hover:bg-white/[0.05]'
+                          idx === mentionCursor ? 'bg-ui-500/20 text-white' : 'text-zinc-300 hover:bg-white/[0.05]'
                         }`}
                       >
                         <div className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-white/10 bg-black/40">
@@ -2759,13 +2845,13 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                           ) : c.thumbUrl && c.mediaKind === 'video' ? (
                             <video src={c.thumbUrl} muted className="h-full w-full object-cover" />
                           ) : c.category === 'workflow' ? (
-                            <Workflow className="h-3.5 w-3.5 text-amber-300" />
+                            <Workflow className="h-3.5 w-3.5 text-ui-300" />
                           ) : c.category === 'skill' ? (
-                            <Sparkles className="h-3.5 w-3.5 text-violet-300" />
+                            <Sparkles className="h-3.5 w-3.5 text-ui-300" />
                           ) : c.mediaKind === 'audio' ? (
-                            <AudioLines className="h-3.5 w-3.5 text-emerald-300" />
+                            <AudioLines className="h-3.5 w-3.5 text-ui-300" />
                           ) : c.mediaKind === 'video' ? (
-                            <Film className="h-3.5 w-3.5 text-sky-300" />
+                            <Film className="h-3.5 w-3.5 text-ui-300" />
                           ) : (
                             <ImageIcon className="h-3.5 w-3.5 text-zinc-400" />
                           )}
@@ -2808,7 +2894,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                     aria-pressed={active} onClick={() => setCreativeMode(m.id)}
                     className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
                       active
-                        ? 'border-sky-400/50 bg-sky-500/[0.18] text-sky-100'
+                        ? 'border-ui-400/50 bg-ui-500/[0.18] text-ui-100'
                         : 'border-white/[0.08] bg-white/[0.03] text-zinc-300 hover:border-white/[0.18] hover:text-white'
                     }`}
                   >
@@ -2819,101 +2905,62 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
               })}
             </div>
 
-            {/* Attached Context Chips (Nodes / Custom Workflows / Assets / Skills / Uploaded Docs) */}
-            {hasContextChips && (
-              <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-white/[0.07] bg-white/[0.025] px-2.5 py-1.5">
-                {attachedNodes.map((n) => (
-                  <span
-                    key={n.id}
-                    className="inline-flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/15 px-1.5 py-0.5 text-[10.5px] text-sky-100"
-                  >
-                    <span>@{n.title}</span>
-                    <button
-                      type="button"
-                      onClick={() => toggleAttachedNodeForAgent(n.id)}
-                      className="text-sky-300/70 hover:text-white"
-                    >
-                      ×
-                    </button>
-                  </span>
-                ))}
-                {attachedWorkflows.map((wf: CustomWorkflowItem) => (
-                  <span
-                    key={wf.id}
-                    className="inline-flex items-center gap-1 rounded-lg border border-amber-400/35 bg-amber-500/15 px-1.5 py-0.5 text-[10.5px] text-amber-100"
-                  >
-                    <Workflow className="h-2.5 w-2.5" />
-                    <span>{wf.label}</span>
-                    <button
-                      type="button"
-                      onClick={() => setAttachedWorkflowIds((prev) => prev.filter((id) => id !== wf.id))}
-                      className="text-amber-300/70 hover:text-white"
-                    >
-                      ×
-                    </button>
-                  </span>
-                ))}
-                {agentAttachedAssets.map((a) => (
-                  <span
-                    key={a.id}
-                    className="inline-flex items-center gap-1 rounded-lg border border-sky-400/30 bg-black/45 py-0.5 pl-1 pr-1.5 text-[10.5px] text-sky-100"
-                  >
-                    {a.type === 'image' ? (
-                      <img src={a.url} alt="" className="h-3.5 w-3.5 rounded object-cover" />
-                    ) : a.type === 'video' ? (
-                      <video src={a.url} muted className="h-3.5 w-3.5 rounded object-cover" />
-                    ) : (
-                      <span className="text-[9px]">♪</span>
-                    )}
-                    <span className="max-w-[95px] truncate">{a.name}</span>
-                    <button
-                      type="button"
-                      onClick={() => removeAttachedAsset(a.id)}
-                      className="text-zinc-400 hover:text-white"
-                    >
-                      ×
-                    </button>
-                  </span>
-                ))}
-                {attachedDocs.map((d) => (
-                  <span
-                    key={d.id}
-                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-1.5 py-0.5 text-[10.5px] text-emerald-100"
-                  >
-                    <FileText className="h-2.5 w-2.5" />
-                    <span className="max-w-[120px] truncate">{d.filename}</span>
-                    <button
-                      type="button"
-                      onClick={() => setAttachedDocs((prev) => prev.filter((x) => x.id !== d.id))}
-                      className="text-emerald-300/70 hover:text-white"
-                    >
-                      ×
-                    </button>
-                  </span>
-                ))}
-              </div>
-            )}
-
-            {/* Rounded Multi-Line Composer Card (Matches Reference Bottom Composer!) */}
-            <div className="agent-input rounded-2xl border border-white/[0.1] bg-[#19191d]/90 p-2.5 transition-colors focus-within:border-white/[0.22]">
-              <div className="flex flex-wrap items-start gap-1">
+            <div onClick={e=>{if(e.target===e.currentTarget)confirmImage()}} className="agent-input rounded-2xl border border-white/[0.1] bg-[#19191d]/90 p-2.5 transition-colors focus-within:border-white/[0.22]">
+              <div className="agent-writing flex flex-wrap items-start gap-1" onClick={e=>{
+                if((e.target as Element).closest('span.agent-ref'))textareaRef.current?.focus()
+                else if(e.target===e.currentTarget||e.target===textareaRef.current)confirmImage()
+              }}>
+                {attachedNodes.map(n=><span key={'node:'+n.id} className="agent-ref" title={n.title}>
+                  {n.kind==='image'&&n.mediaUrl?<img src={previewUrl(n.mediaUrl,true)||n.mediaUrl} alt=""/>:<Workflow/>}
+                  <span>{n.title}</span>
+                </span>)}
+                {attachedWorkflows.map((wf:CustomWorkflowItem)=><span key={'wf:'+wf.id} className="agent-ref" title={wf.label}>
+                  <Workflow/><span>{wf.label}</span>
+                </span>)}
+                {agentAttachedAssets.map(a=><span key={'asset:'+a.id} className="agent-ref" title={a.name}>
+                  {a.type==='image'?<img src={a.url} alt=""/>:a.type==='video'?<video src={a.url} muted preload="metadata"/>:<FileText/>}
+                  <span>{a.name}</span>
+                </span>)}
+                {attachedDocs.map(d=><span key={'doc:'+d.id} className="agent-ref" title={d.filename}>
+                  <FileText/><span>{d.filename}</span>
+                </span>)}
                 {attachedSkillIds.map(id=>{
-                  const sk=attachedMentionSkills.find(x=>x.id===id)
-                  return <button key={id} type="button" title={(sk?.name||id)+' · 点击移除'} aria-label={'移除技能 '+(sk?.name||id)}
-                    onClick={()=>{setAttachedSkillIds(v=>v.filter(x=>x!==id));textareaRef.current?.focus()}}
-                    className="group inline-flex h-6 max-w-[138px] items-center gap-1 rounded-lg border border-white/20 bg-[#242424] px-1.5 text-xs text-zinc-100 hover:bg-white/10">
-                    <BookMarked className="h-3.5 w-3.5 shrink-0 group-hover:hidden"/><X className="hidden h-3.5 w-3.5 shrink-0 group-hover:block"/>
-                    <span className="truncate">{sk?.name||id}</span>
-                  </button>
+                  const name=attachedMentionSkills.find(x=>x.id===id)?.name||id
+                  return <span key={id} title={name} className="agent-ref"><BookMarked/><span>{name}</span></span>
                 })}
+                {preview&&<button type="button" className="agent-ref" data-pending-image=""
+                  title={'点击输入区引用 '+preview.title} onClick={confirmImage}>
+                  <img src={previewUrl(preview.mediaUrl!,true)||preview.mediaUrl} alt=""/><span>{preview.title}</span>
+                </button>}
               <textarea
                 ref={textareaRef}
                 rows={3}
                 value={input}
                 onChange={(e) => handleInputChange(e.target.value, e.target.selectionStart)}
                 onKeyDown={(e) => {
-                  if(e.key==='Backspace'&&!e.nativeEvent.isComposing&&!e.currentTarget.selectionEnd&&attachedSkillIds.length){
-                    e.preventDefault();setAttachedSkillIds(v=>v.slice(0,-1));return
+                  if(preview&&e.key==='Escape'&&!e.nativeEvent.isComposing){e.stopPropagation();ignore(preview.id);return}
+                  if(e.nativeEvent.isComposing||e.nativeEvent.keyCode===229)return
+                  const back=e.key==='Backspace'&&e.currentTarget.selectionEnd===0
+                  const emptyEnter=e.key==='Enter'&&!e.shiftKey&&!input&&!mentionOpen
+                  if(back||emptyEnter){
+                    // Remove the rightmost inline reference before touching the canvas.
+                    const skill=attachedSkillIds[attachedSkillIds.length-1]
+                    const doc=attachedDocs[attachedDocs.length-1]
+                    const asset=agentAttachedAssets[agentAttachedAssets.length-1]
+                    const flow=attachedWorkflows[attachedWorkflows.length-1]
+                    const node=attachedNodes[attachedNodes.length-1]
+                    if(preview||skill||doc||asset||flow||node){
+                      e.preventDefault()
+                      e.stopPropagation()
+                      if(e.repeat)return
+                      if(preview)ignore(preview.id)
+                      else if(skill)setAttachedSkillIds(v=>v.slice(0,-1))
+                      else if(doc)setAttachedDocs(v=>v.slice(0,-1))
+                      else if(asset)removeAttachedAsset(asset.id)
+                      else if(flow)setAttachedWorkflowIds(v=>v.filter(id=>id!==flow.id))
+                      else if(node){ignore(node.id);toggleAttachedNodeForAgent(node.id)}
+                      return
+                    }
                   }
                   if (mentionOpen && mentionCandidates.length > 0) {
                     if (e.key === 'ArrowDown') {
@@ -2942,7 +2989,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                     send();
                   }
                 }}
-                placeholder={attachedSkillIds.length?"":"开始你的创作，或者 @ 引用工作流/节点/资源"}
+                placeholder={preview||attachedNodes.length||attachedDocs.length||agentAttachedAssets.length||attachedWorkflows.length||attachedSkillIds.length?"":"开始你的创作，或者 @ 引用工作流/节点/资源"}
                 className="min-w-[72px] flex-1 basis-20 resize-none bg-transparent px-1 text-[12.5px] leading-6 text-zinc-100 placeholder-zinc-500 outline-none select-text"
               />
 
@@ -2966,32 +3013,33 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                       setMentionQuery('');
                       setMentionOpen((v) => !v);
                     }}
+                    aria-expanded={mentionOpen}
                     title="引用画布节点 / 本地自定义工作流 / 资产 / Skill (也可直接输入 @)"
                     className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
                       mentionOpen
-                        ? 'bg-sky-500/[0.22] text-sky-200'
+                        ? 'bg-ui-500/[0.22] text-ui-200'
                         : 'text-zinc-400 hover:bg-white/[0.08] hover:text-white'
                     }`}
                   >
-                    <span className="relative"><Box className="h-4 w-4"/><Sparkles className="absolute -bottom-0.5 -right-1 h-2 w-2 fill-sky-300 text-sky-300"/></span>
+                    <span className="relative"><Box className="h-4 w-4"/><Sparkles className="absolute -bottom-0.5 -right-1 h-2 w-2 fill-ui-300 text-ui-300"/></span>
                   </button>
                   <button
                     type="button"
-                    onClick={()=>{setMentionOpen(false);showLibrary(true);void refreshPromptSkills()}}
-                    title="技能" aria-label="技能"
+                    onClick={()=>{setMentionOpen(false);showLibrary(true);void refreshPromptSkills(60_000)}}
+                    title="技能" aria-label="技能" aria-expanded={library}
                     className="flex h-7 w-7 items-center justify-center rounded-lg text-zinc-300 hover:bg-white/10 hover:text-white">
                     <BookMarked className="h-4 w-4"/>
                   </button>
                   <div className="relative" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))showHand(false)}}>
-                    <button type="button" aria-expanded={handMenu} onClick={()=>showHand(!handMenu)} title={adviceOnly?'仅文字建议':'手动生成'}
-                      className={'flex h-7 w-7 items-center justify-center rounded-lg hover:bg-white/10 '+(agentPickMode?'text-sky-300':'text-zinc-300')}>
+                    <button type="button" aria-expanded={handMenu} aria-pressed={agentPickMode || adviceOnly} data-live-mode={agentPickMode} onClick={()=>showHand(!handMenu)} title={adviceOnly?'仅文字建议':'手动生成'}
+                      className={'flex h-7 w-7 items-center justify-center rounded-lg hover:bg-white/10 '+(agentPickMode?'text-ui-300':'text-zinc-300')}>
                       {adviceOnly?<MessageSquarePlus className="h-4 w-4"/>:<Hand className="h-4 w-4"/>}
                     </button>
                     {handMenu&&<div className="absolute bottom-full left-0 z-50 mb-2 w-44 rounded-xl border border-white/10 bg-[#252525] p-1.5 text-xs text-white shadow-xl">
                       {['手动生成','仅文字建议'].map((name,i)=><button key={name} type="button" aria-pressed={adviceOnly===!!i}
                         className="flex w-full items-center justify-between rounded-lg p-2 hover:bg-white/10" onClick={()=>{
                           setAdviceOnly(!!i);localStorage.setItem('hig.adviceOnly',String(!!i));showHand(false)
-                        }}>{name}{adviceOnly===!!i&&<Check size={14} className="text-teal-300"/>}</button>)}
+                        }}>{name}{adviceOnly===!!i&&<Check size={14} className="text-ui-300"/>}</button>)}
                       <div className="my-1 border-t border-white/10"/>
                       <button className="w-full rounded-lg p-2 text-left hover:bg-white/10" onClick={()=>{showHand(false);handleCaptureSelectedNodes()}}>引用{selectedNodeIds.length?'选中节点':'画布素材'}</button>
                       <button className="w-full rounded-lg p-2 text-left hover:bg-white/10" onClick={()=>{showHand(false);setAgentPickMode(!agentPickMode)}}>{agentPickMode?'结束点选':'从画布点选'}</button>

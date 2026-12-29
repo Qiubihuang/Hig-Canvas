@@ -42,6 +42,30 @@ get().undo()
 get().duplicateNodes(['b'],{source:{nodes:chain,edges:wires}})
 assert.deepEqual(pairs(),[])
 get().undo()
+get().pushHistory()
+get().moveNodes(['b'],10,20)
+get().pushHistory()
+get().updateNode('b',{fixedInputs:{a:{url:'changed'}}})
+get().undo()
+assert.equal(get().nodes[1].fixedInputs.a.url,'pinned')
+assert.equal(get().nodes[1].x,10)
+get().undo()
+assert.deepEqual(get().nodes,chain)
+get().redo()
+get().redo()
+assert.equal(get().nodes[1].fixedInputs.a.url,'changed')
+assert.equal(get().nodes[1].y,20)
+if (process.argv.includes('--bench')) {
+  const nodes=Array.from({length:3000},(_,i)=>({id:'node_'+i,kind:'image',x:i*300,y:0,width:250,height:200,prompt:'画面测试'.repeat(100),advanced:{steps:12}}))
+const ids=nodes.slice(0,1500).map(n=>n.id)
+const edges=nodes.slice(1).map((n,i)=>({id:'e'+i,sourceId:nodes[i].id,targetId:n.id}))
+store.setState({nodes,edges,groups:[]})
+for(const [name,fn] of Object.entries({history:()=>get().pushHistory(),move:()=>get().moveNodes(ids,1,2)})){
+ const times=[]
+ for(let i=0;i<15;i++){const start=performance.now();fn();times.push(performance.now()-start)}
+ console.log(name, "median ms",times.sort((a,b)=>a-b)[7])
+}
+}
 store.setState(before)
 console.log('PASS')
 

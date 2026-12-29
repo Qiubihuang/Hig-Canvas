@@ -391,6 +391,9 @@ app.post('/api/system/shutdown', async (req, res) => {
     if (!isLoopback || (origin && !ALLOWED_LOCAL_ORIGIN_RE.test(origin)) || confirmHdr !== 'shutdown') {
       return res.status(403).json({ error: '拒绝未授权的关闭请求（需本机工作台确认头）' });
     }
+    if (agentTaskManager.tasks.some(task=>task.status==='running')) {
+      return res.status(409).json({error:'还有助手正在回复，请等回复完成后再关闭。'});
+    }
     if (queueManager.jobs.some(job => ['running','queued'].includes(job.status))) {
       return res.status(409).json({error:'仍有渲染任务，请先完成或取消后再退出。'});
     }

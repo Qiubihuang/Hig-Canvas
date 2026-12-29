@@ -22,28 +22,28 @@ export const EmptyCanvasGuide: React.FC<Props> = ({ onQuickCreate }) => {
       title: '撰写原创剧本',
       sub: '多镜头拆解 · 一键铺画布',
       icon: FileText,
-      accent: 'group-hover:text-sky-400',
+      accent: 'group-hover:text-ui-400',
     },
     {
       kind: 'image' as const,
       title: '生成图片',
       sub: 'Nano Banana Pro · GPT Image 2.5',
       icon: ImageIcon,
-      accent: 'group-hover:text-emerald-400',
+      accent: 'group-hover:text-ui-400',
     },
     {
       kind: 'video' as const,
       title: '生成视频',
       sub: 'Seedance 2.5 · Kling 3.0',
       icon: Film,
-      accent: 'group-hover:text-cyan-400',
+      accent: 'group-hover:text-ui-400',
     },
     {
       kind: 'audio' as const,
       title: '生成音频',
       sub: 'AI 神经配音 · 32kHz 提取裁剪',
       icon: AudioLines,
-      accent: 'group-hover:text-violet-400',
+      accent: 'group-hover:text-ui-400',
     },
   ];
 
@@ -114,7 +114,7 @@ export const EmptyCanvasGuide: React.FC<Props> = ({ onQuickCreate }) => {
         {/* Centered Rounded Pill Creation Input */}
         <form
           onSubmit={handleSubmit}
-          className="flex w-full max-w-[640px] items-center gap-3 rounded-full border border-white/[0.1] bg-[#1C1C1E]/95 py-2.5 pl-4 pr-2.5 shadow-[0_18px_48px_rgba(0,0,0,0.58)] backdrop-blur-xl transition-all focus-within:border-sky-400/45 focus-within:shadow-[0_18px_48px_rgba(0,0,0,0.62),0_0_0_1px_rgba(56,189,248,0.2)]"
+          className="flex w-full max-w-[640px] items-center gap-3 rounded-full border border-white/[0.1] bg-[#1C1C1E]/95 py-2.5 pl-4 pr-2.5 shadow-[0_18px_48px_rgba(0,0,0,0.58)] backdrop-blur-xl transition-all focus-within:border-ui-400/45 focus-within:shadow-[0_18px_48px_rgba(0,0,0,0.62),0_0_0_1px_rgba(210,210,210,0.2)]"
         >
           <div className="agent-orb h-7 w-7 shrink-0" />
           <input

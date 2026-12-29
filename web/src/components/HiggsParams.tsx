@@ -62,7 +62,7 @@ export function HiggsParams({node,model,info,update}:{node:CanvasNode,model:stri
    </section>
  }
  function toggle(label:string,on:boolean,fn:(v:boolean)=>void){
-   return row(label,<button type="button" role="switch" aria-checked={on} onClick={()=>fn(!on)} className={'rounded-full p-0.5 w-9 '+(on?'bg-sky-500':'bg-zinc-600')}><span className={'block w-4 h-4 rounded-full bg-white transition-transform '+(on?'translate-x-4':'')}/></button>)
+   return row(label,<button type="button" role="switch" aria-checked={on} onClick={()=>fn(!on)} className={'rounded-full p-0.5 w-9 '+(on?'bg-ui-500':'bg-zinc-600')}><span className={'block w-4 h-4 rounded-full bg-white transition-transform '+(on?'translate-x-4':'')}/></button>)
  }
  const duration=field('duration')
  const audio=field('generate_audio')||field('sound')
@@ -76,7 +76,7 @@ export function HiggsParams({node,model,info,update}:{node:CanvasNode,model:stri
  return <>
    {model==='minimax_hailuo'&&options.variant&&options.variant!=='minimax-2.3'&&<p className="text-xs text-zinc-400">此版本需要参考图，请连接图片节点。</p>}
    {!!tasks.length&&select('视频任务',['auto',...tasks],options.mode||'auto',v=>change('mode',v==='auto'?'':v))}
-   {options.mode&&<p className="text-xs text-sky-300">请连入一个源视频节点</p>}
+   {options.mode&&<p className="text-xs text-ui-300">请连入一个源视频节点</p>}
    {options.mode==='video_extension'&&select('延长方向',field('extension_mode')?.enum||[],options.extension_mode||'forward',v=>change('extension_mode',v))}
    {select('比例',ratios,node.aspect||'16:9',aspect=>update({aspect}))}
    {group('quality')}

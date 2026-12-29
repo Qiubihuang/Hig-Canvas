@@ -50,3 +50,21 @@ export function selectedVersion(model:Model,options?:Record<string,string|boolea
   const versions=modelVersions(model)
   return versions.find(m=>m.value===options?.[m.field])||versions[0]
 }
+
+// Only explicit picker choices change the preference. Never persist node inputs.
+export function rememberModel(kind:string,id:string,value:string){
+  if(kind!=='video'&&kind!=='image')return
+  try{localStorage.setItem('hig.lastModel.'+kind,JSON.stringify({id,value}))}catch{}
+}
+
+export function lastModel(kind:'image'|'video'):Partial<import('../types/canvas').CanvasNode>|undefined{
+  try{
+    const {id,value}=JSON.parse(localStorage.getItem('hig.lastModel.'+kind)||'null')
+    if(typeof id!=='string'||!/^[a-z0-9][a-z0-9_.-]{0,127}$/i.test(id)||id in Object.prototype)return
+    const m=modelVersions({id,label:id}).find(v=>v.value===value)
+    if(!m)return
+    return {modelPreset:id,
+      ...(m.field?{hfOptions:{[id]:{[m.field]:m.value}}}:{}),
+      ...(id==='minimax_hailuo'?{resolutionTier:'768P',clipDuration:6}:id==='veo3_1'?{clipDuration:6}:id==='kling_4_5_preview'?{resolutionTier:'1080P'}:{})}
+  }catch{return}
+}

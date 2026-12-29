@@ -37,3 +37,26 @@ for(const [modelPreset,hfOptions,resolution,refVideoUrl,expected] of [
 await assert.rejects(hf.estimate({kind:'video',modelPreset:'seedance_2_5',prompt:'test',hfOptions:{mode:'video_extension'}}),/视频节点/)
 await assert.rejects(hf.estimate({kind:'video',modelPreset:'seedance_2_5',prompt:'test',hfOptions:{bitrate_mode:'bad'}}),/bitrate_mode/)
 
+
+for(const [modelPreset,hfOptions] of [
+ ['bytedance_image_upscale',{resolution:'4k'}],
+ ['image_background_remover',{}],
+ ['3d_jutsu_angles',{resolution:'2k',aspect_ratio:'1:1'}],
+ ['nano_banana_3_layer_separation',{layer_count:3}],
+ ['flux_2_pro_outpaint',{expand_left:256,expand_right:0,expand_top:0,expand_bottom:0}],
+ ['nano_banana_2_relight',{brightness:50,color:'#ffffff',light_source:'fml',light_quality:'soft'}]
+]){
+ const spec={kind:'image',modelPreset,prompt:'test',refImageUrls:['/media/test.png'],hfOptions}
+ const params=Object.entries(hfOptions).map(([name,value])=>({name,type:typeof value==='number'?'integer':'string'}))
+ params.push({name:'image_references',type:'array'})
+ if(modelPreset==='3d_jutsu_angles')params.push({name:'prompt',type:'string'})
+ hf.schemas.set(modelPreset,Promise.resolve({params}))
+ await hf.estimate(spec)
+ await assert.rejects(hf.queueAndWait(hf.compile(spec).prompt,{}),/mocked/)
+ assert.deepEqual(cost,['generate','cost',...create.slice(2)])
+ assert.ok(create.includes('--image-references'))
+ assert.equal(create.includes('--prompt'),modelPreset==='3d_jutsu_angles')
+ for(const [key,value] of Object.entries(hfOptions))assert.equal(create[create.indexOf('--'+key)+1],String(value))
+ await assert.rejects(hf.estimate({...spec,refImageUrls:[]}),/原图/)
+ console.log('PASS',modelPreset)
+}

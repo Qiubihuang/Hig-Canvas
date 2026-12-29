@@ -14,8 +14,8 @@ export function materialInfo(value?:Material){
 export function materialCard(value:Material):Partial<CanvasNode>{
  return {material:value,title:materialInfo(value)!.title,width:411,height:231,text:''}
 }
-export function linkedMaterials(node:CanvasNode,sources:CanvasNode[],minimal:boolean){
- const presets:PresetSelection=minimal?{}:{...node.presets}
+export function linkedMaterials(node:CanvasNode,sources:CanvasNode[]){
+ const presets:PresetSelection={...node.presets}
  const active=new Map<string,CanvasNode>()
  for(const src of sources){
    const m=src.material

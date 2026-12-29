@@ -6,15 +6,15 @@
   font-size: 11.5px;
   font-weight: 500;
   line-height: 1;
-  color: #bae6fd;
-  background: rgba(14, 165, 233, 0.09);
-  border: 1px solid rgba(56, 189, 248, 0.22);
+  color: #dedede;
+  background: rgba(210, 210, 210, 0.09);
+  border: 1px solid rgba(215, 215, 215, 0.22);
   border-radius: 8px;
   transition: background-color 150ms, border-color 150ms, color 150ms;
 }
 .qy-gallery-open:hover {
-  background: rgba(14, 165, 233, 0.18);
-  border-color: rgba(56, 189, 248, 0.45);
+  background: rgba(210, 210, 210, 0.18);
+  border-color: rgba(215, 215, 215, 0.45);
   color: #ffffff;
 }
 .qy-gallery {
@@ -61,7 +61,7 @@
   font-size: 16px;
 }
 .qy-gallery header > svg {
-  color: #60dcff;
+  color: #dedede;
 }
 .qy-gallery small,
 .g-filters label {
@@ -82,7 +82,7 @@
   width: 100%;
 }
 .g-search:focus-within {
-  border-color: #52c9f9;
+  border-color: #dedede;
 }
 .qy-gallery button,
 .g-upload,
@@ -102,13 +102,13 @@
   color: white;
 }
 .qy-gallery button[aria-pressed='true'] {
-  background: #1c3c4b;
-  color: #7adaff;
+  background: #323232;
+  color: #dedede;
 }
 .qy-gallery .g-main,
 .qy-gallery .g-main:enabled:hover {
-  background: #61d8ff;
-  color: #092332;
+  background: #dedede;
+  color: #323232;
   font-weight: 600;
 }
 .g-grow {
@@ -171,8 +171,8 @@
   border-radius: 12px;
 }
 .qy-gallery .g-grid button[aria-pressed='true'] {
-  border-color: #65d9ff;
-  box-shadow: 0 0 0 1px #65d9ff;
+  border-color: #dedede;
+  box-shadow: 0 0 0 1px #dedede;
 }
 .g-grid img,
 .g-text {
@@ -242,7 +242,7 @@
   margin-top: auto;
 }
 .g-body [role='status'] {
-  color: #91deff;
+  color: #dedede;
   overflow-wrap: anywhere;
 }
 .g-body-empty {
@@ -274,7 +274,7 @@
   padding: 28px 26px;
   border-radius: 18px;
   border: 1px solid #ffffff16;
-  background: linear-gradient(160deg, rgba(56, 189, 248, 0.08), rgba(24, 24, 28, 0.92));
+  background: linear-gradient(160deg, rgba(215, 215, 215, 0.08), rgba(24, 24, 28, 0.92));
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.35);
 }
 .g-empty-icon {
@@ -283,9 +283,9 @@
   border-radius: 14px;
   display: grid;
   place-items: center;
-  background: rgba(56, 189, 248, 0.14);
-  border: 1px solid rgba(56, 189, 248, 0.28);
-  color: #7dd3fc;
+  background: rgba(215, 215, 215, 0.14);
+  border: 1px solid rgba(215, 215, 215, 0.28);
+  color: #dedede;
 }
 .g-empty-card h3 {
   margin: 0;
@@ -303,7 +303,7 @@
   padding: 1px 6px;
   border-radius: 5px;
   background: #ffffff12;
-  color: #bae6fd;
+  color: #dedede;
   font-size: 11.5px;
 }
 .g-empty-cta {
@@ -317,7 +317,7 @@
 }
 .g-empty-status {
   font-size: 12px;
-  color: #91deff;
+  color: #dedede;
 }
 .qy-gallery footer {
   padding: 12px;

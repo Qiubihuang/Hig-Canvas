@@ -47,8 +47,8 @@
 .desk button:hover,
 .desk a:hover,
 .desk [aria-pressed='true'] {
-  background: #193441;
-  color: #76dcff;
+  background: #323232;
+  color: #dedede;
 }
 .desk button:disabled {
   opacity: 0.35;
@@ -74,7 +74,7 @@
   border-radius: 10px;
   padding: 10px 12px;
   margin: 8px 0;
-  outline-color: #37c9f2;
+  outline-color: #dedede;
 }
 .desk textarea {
   min-height: 130px;
@@ -111,7 +111,7 @@
 }
 .desk summary {
   cursor: pointer;
-  color: #8ddafa;
+  color: #dedede;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -167,7 +167,7 @@
 
 :root {
   --qy-panel: #1b1b1e;
-  --qy-highlight: #69dcff;
+  --qy-highlight: #dedede;
   --qy-stroke: #ffffff16;
   --qy-radius: 10px;
   --qy-muted: #a1a1aa;

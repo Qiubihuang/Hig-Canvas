@@ -45,12 +45,12 @@ export function ShotLibrary({ target, apply }: {
           {Object.entries(groups).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>
       </div>}
-    <div className="max-h-[44vh] space-y-2 overflow-y-auto overscroll-contain">
+    <div className="max-h-[44vh] space-y-2 overflow-y-auto overscroll-contain [scrollbar-width:thin] [color-scheme:dark]">
       {!!shots.length && !visible.length && <p>没有匹配的镜头，请更换关键词或分类。</p>}
       {visible.map(s => <button key={s.id} type="button" title={s.id}
-        className="block w-full rounded-xl bg-white/5 p-3 text-left leading-relaxed hover:bg-white/10"
+        className="block w-full rounded-xl bg-white/5 p-3 text-left leading-relaxed text-zinc-100 transition-colors hover:bg-white/10 focus-visible:outline-white/60"
         onClick={() => apply(groups[s.category] + ' · ' + s.id, s.prompt)}>
-        <span className="mr-2 text-emerald-300">{groups[s.category]}</span>{s.prompt}
+        <span className="mr-2 inline-block rounded-md bg-white/[.07] px-1.5 py-0.5 align-middle text-[10.5px] font-medium leading-4 text-zinc-300">{groups[s.category]}</span>{s.prompt}
         <span className="mt-1 block text-[11px] text-zinc-400">适用场景 · {s.use}</span>
       </button>)}
     </div>

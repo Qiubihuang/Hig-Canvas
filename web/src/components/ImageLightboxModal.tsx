@@ -131,7 +131,7 @@ export const ImageLightboxModal: React.FC = () => {
           <a
             href={modal.url}
             download
-            className="flex h-8 items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 text-[11.5px] text-sky-200 hover:bg-sky-500/25"
+            className="flex h-8 items-center gap-1 rounded-lg border border-ui-400/35 bg-ui-500/15 px-2.5 text-[11.5px] text-ui-200 hover:bg-ui-500/25"
           >
             <Download className="h-3.5 w-3.5" />
             <span>下载原图</span>

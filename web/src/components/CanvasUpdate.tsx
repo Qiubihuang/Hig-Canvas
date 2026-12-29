@@ -42,6 +42,6 @@ export function CanvasUpdate({save}:{save:()=>Promise<boolean>}){
       </button>
     </div>
     <p className="text-zinc-400 leading-5">发现新版后会保存当前画布、安装更新并重启本地服务。请先保存其他标签页中的工作，更新期间暂停编辑。</p>
-    <p role="status" className="text-sky-200">{message}</p>
+    <p role="status" className="text-ui-200">{message}</p>
   </section>
 }

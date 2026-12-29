@@ -10,7 +10,7 @@ type Field={id:string;semantic:string;type:string;key:string;value:number|string
 type Plan={files:{file:string;size:number;matched?:boolean;shared:string[]}[];token:string;unresolved:string[]};
 const labels:Record<string,string>={steps:'采样步数',cfg:'CFG 引导强度',sampler_name:'采样器',scheduler:'调度器',denoise:'降噪强度',seed:'种子',noise_seed:'噪声种子',strength_model:'模型强度',strength_clip:'CLIP 强度',fps:'帧率',frame_rate:'帧率',width:'宽度',height:'高度',length:'帧数',batch_size:'批量大小',shift_video:'视频偏移',shift_audio:'音频偏移',guidance:'引导强度',start_at_step:'起始步',end_at_step:'结束步',add_noise:'添加噪声',return_with_leftover_noise:'保留剩余噪声'};
 const fieldId=(f:Field)=>JSON.stringify([f.id,f.type,f.key]);
-const control='w-full min-w-0 rounded-lg border border-white/10 bg-[#141416] px-2 py-2 outline-none focus:border-sky-400';
+const control='w-full min-w-0 rounded-lg border border-white/10 bg-[#141416] px-2 py-2 outline-none focus:border-ui-400';
 const red='rounded-lg bg-red-500/15 px-3 py-2 text-red-400 hover:bg-red-500/25 disabled:opacity-40';
 async function request<T>(url:string,payload:unknown):Promise<T>{
  const res=await fetch('/api/workflow-'+url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
@@ -71,8 +71,8 @@ export function WorkflowSettings({node,item,active,spec,apply,hide,close}:{
  return createPortal(<div data-console-pop="model" className="fixed inset-0 z-[350] grid place-items-center bg-black/65 text-xs text-zinc-200"
    onMouseDown={e=>{e.stopPropagation();if(e.target===e.currentTarget&&!busy)close()}} onPointerDown={e=>e.stopPropagation()} onWheel={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()}>
  <section role="dialog" aria-label="工作流参数" className="flex max-h-[85vh] w-[560px] max-w-[94vw] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#1e1e21] shadow-2xl">
-  <header className="flex items-center gap-2 border-b border-white/10 p-4 text-sm font-medium"><SlidersHorizontal size={17} className="text-sky-300"/><span className="flex-1 truncate">{item.label}</span><button aria-label="关闭参数" disabled={busy} onClick={close}><X size={17}/></button></header>
-  {error&&<div className="p-3 text-rose-300">{error}{!busy&&!loaded&&<button className="ml-2 text-sky-300" type="button" onClick={()=>retry(n=>n+1)}>重新读取</button>}</div>}
+  <header className="flex items-center gap-2 border-b border-white/10 p-4 text-sm font-medium"><SlidersHorizontal size={17} className="text-ui-300"/><span className="flex-1 truncate">{item.label}</span><button aria-label="关闭参数" disabled={busy} onClick={close}><X size={17}/></button></header>
+  {error&&<div className="p-3 text-rose-300">{error}{!busy&&!loaded&&<button className="ml-2 text-ui-300" type="button" onClick={()=>retry(n=>n+1)}>重新读取</button>}</div>}
   {busy&&<div className="p-4">正在读取或处理工作流…</div>}
   {!plan?<form className="flex min-h-0 flex-col" onSubmit={e=>{e.preventDefault();apply(values)}}>
     <div className="overflow-y-auto p-4">
@@ -81,13 +81,13 @@ export function WorkflowSettings({node,item,active,spec,apply,hide,close}:{
       {manual&&<p className="mt-2 text-amber-300">此工作流使用固定噪声序列，步数由序列决定。</p>}
       {loaded&&!fields.length&&<p className="py-3">没有识别到可直接编辑的采样参数。</p>}
       {[...new Set(fields.map(f=>f.id))].map(n=><div key={n}>
-        <h4 className="mb-2 mt-4 text-sky-300">#{n} · {fields.find(f=>f.id===n)?.type}</h4>
+        <h4 className="mb-2 mt-4 text-ui-300">#{n} · {fields.find(f=>f.id===n)?.type}</h4>
         <div className="grid grid-cols-2 gap-3">{fields.filter(f=>f.id===n).map(f=>{
           const k=fieldId(f),changed=values[k]!==undefined;
           const random=['seed','noise_seed'].includes(f.key)&&!item.isCustom&&!node.advanced?.seedLocked&&!changed;
           const change=(v:string|number)=>setValues({...values,[k]:v});
           return <div key={k}><div className="mb-1 flex justify-between">
-            <label htmlFor={k} className={changed?'text-sky-300':''}>{labels[f.semantic]||f.key}</label>
+            <label htmlFor={k} className={changed?'text-ui-300':''}>{labels[f.semantic]||f.key}</label>
             {changed&&<button type="button" onClick={()=>{const next={...values};delete next[k];setValues(next)}}>恢复</button>}</div>
             {f.options?<select id={k} className={control} value={values[k]??f.value} onChange={e=>change(e.target.value)}>{[...new Set([...f.options,String(values[k]??f.value)])].map(o=><option key={o}>{o}</option>)}</select>:
             <input id={k} className={control} type="number" placeholder={random?'随机':''} required={!random} min={f.range?.[0]} max={f.range?.[1]} step={f.range?.[2]===1?1:'any'} value={random?'':values[k]??f.value} onChange={e=>change(e.target.value===''?'':Number(e.target.value))}/>}
@@ -99,7 +99,7 @@ export function WorkflowSettings({node,item,active,spec,apply,hide,close}:{
       <button type="button" onClick={hide} className="rounded-lg px-2 py-2 hover:bg-white/10">从列表删除</button>
       <button type="button" className={red} disabled={busy} onClick={inspect}>彻底删除</button>
       <button type="button" className="ml-auto text-zinc-400" onClick={()=>setValues({})}>恢复全部</button>
-      <button disabled={busy||!loaded} className="rounded-lg bg-sky-500 px-3 py-2 font-medium text-white disabled:opacity-40">{active?'应用参数':'应用并切换'}</button>
+      <button disabled={busy||!loaded} className="rounded-lg bg-ui-600 px-3 py-2 font-medium text-white disabled:opacity-40">{active?'应用参数':'应用并切换'}</button>
     </footer>
   </form>:<>
     <div className="space-y-3 overflow-y-auto p-4">

@@ -341,6 +341,7 @@ export interface AdvancedGenParams {
 }
 
 export interface CanvasNode {
+  imageRecipe?:{name:string;instruction:string;templateId?:string;templateName?:string;maskFaces?:boolean}
   hfOptions?: Record<string,Record<string,string|boolean>>;
   shotLink?:{script:string;shot:string}
   trial?:{id:string;axis:string;value:string;origin:string}

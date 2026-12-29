@@ -71,6 +71,10 @@ export function Storyboard({close}:{close:()=>void}){
   const current=history.entries[history.index]
   const detail=current?.canvas===active?nodes.find(n=>n.id===current.id):undefined
   React.useEffect(()=>{if(current&&(!detail||current.canvas!==active))visit({entries:[null],index:0})},[current,active,detail])
+  React.useEffect(()=>{
+    useStudioStore.setState({boardPreviewId:detail?.id})
+    return ()=>useStudioStore.setState({boardPreviewId:undefined})
+  },[detail?.id])
   function show(entry:Entry|null,index?:number){
     const state=useStudioStore.getState()
     if(entry&&entry.canvas!==active)state.switchCanvas(entry.canvas)

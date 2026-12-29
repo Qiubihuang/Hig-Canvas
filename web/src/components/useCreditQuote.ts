@@ -12,9 +12,29 @@ function valid(p:Price){
  const age=Date.now()-p?.time
  return age>=0&&age<lifetime&&Number.isFinite(p?.credits)&&p.credits>=0
 }
+// The key doubles as the estimate request. Only the model (including its
+// version), resolution and quality affect our cached single-image estimate.
+export function imagePriceKey({modelPreset,resolution,hfOptions}:{
+ modelPreset:string,resolution?:string,hfOptions?:Record<string,unknown>
+},defaultQuality?:string){
+ const {variant,modelMode,quality}=hfOptions||{}
+ return JSON.stringify({modelPreset,kind:'image',resolution,hfOptions:{
+   variant,modelMode,quality:quality??defaultQuality??undefined
+ },prompt:'mountains'})
+}
 try{
- for(const [key,p] of JSON.parse(localStorage.getItem(storageKey)||'[]')){
-   if(typeof key==='string'&&valid(p))cache.set(key,p)
+ const raw=localStorage.getItem(storageKey)
+ if(raw){
+   for(const [key,p] of JSON.parse(raw)){
+     if(typeof key!=='string'||!valid(p))continue
+     try{
+       const payload=JSON.parse(key)
+       const unit=payload.kind==='image'?imagePriceKey(payload):key
+       if((cache.get(unit)?.time??0)<p.time)cache.set(unit,p)
+     }catch{/* Ignore individual corrupt entries. */}
+   }
+   const compact=JSON.stringify([...cache])
+   if(compact!==raw)localStorage.setItem(storageKey,compact)
  }
 }catch{/* In-memory cache remains available when storage is disabled. */}
 export function clearPrices(){
@@ -51,13 +71,13 @@ function quote(key:string){
  pending.set(key,task)
  return task
 }
-export function useCreditQuote(payload:any,count:number,enabled:boolean){
+export function useCreditQuote(payload:any,count:number,enabled:boolean,defaultQuality?:string){
  // Send only pricing controls. Never upload drafts, reference paths or user prompts automatically.
  const {modelPreset,kind,aspect,resolution,duration,nativeAudio,hfOptions}=payload
  const reference=!!(payload.firstFrameUrl||payload.lastFrameUrl||payload.refVideoUrl||payload.refImageUrls.length)
  const session=useSyncExternalStore(subscribe,()=>revision)
- const options=Object.fromEntries(Object.entries(hfOptions||{}).filter(([k])=>!reference||!['mode','extension_mode'].includes(k)).sort(([a],[b])=>a.localeCompare(b)))
- const key=JSON.stringify({modelPreset,kind,aspect,resolution,duration,nativeAudio,hfOptions:options,prompt:'mountains'})
+ const options=kind!=='image'&&Object.fromEntries(Object.entries(hfOptions||{}).filter(([k])=>!reference||!['mode','extension_mode'].includes(k)).sort(([a],[b])=>a.localeCompare(b)))
+ const key=kind==='image'?imagePriceKey(payload,defaultQuality):JSON.stringify({modelPreset,kind,aspect,resolution,duration,nativeAudio,hfOptions:options,prompt:'mountains'})
  const [state,set]=useState<{key:string,session:number,error?:string}>()
  const price=enabled?savedPrice(key):undefined
  useEffect(()=>{

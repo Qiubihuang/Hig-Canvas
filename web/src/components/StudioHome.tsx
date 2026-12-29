@@ -154,14 +154,14 @@ export function StudioHome({enter}:{enter:()=>void}){
  <main className="min-w-0 flex-1 overflow-auto"><div className="mx-auto max-w-[1464px] px-6 pb-12 pt-14 lg:px-8">
  {mode==='create'?<div className="space-y-4">
  <div className="grid min-h-40 gap-4 sm:grid-cols-[2.7fr_1fr]">
- <button className={tile+' group py-5'} onClick={newProject}><Plus size={40} className="rounded-xl border border-white/[.08] bg-white/[.04] p-2 text-zinc-200 group-hover:text-sky-300"/>新建项目</button>
- <button className={tile+' group py-5'} onClick={()=>file.current?.click()}><FolderOpen size={30} strokeWidth={1.6} className="text-zinc-300 group-hover:text-emerald-400"/>导入到当前项目<span className="text-xs text-zinc-400">在新画布中打开</span></button>
+ <button className={tile+' group py-5'} onClick={newProject}><Plus size={40} className="rounded-xl border border-white/[.08] bg-white/[.04] p-2 text-zinc-200 group-hover:text-ui-300"/>新建项目</button>
+ <button className={tile+' group py-5'} onClick={()=>file.current?.click()}><FolderOpen size={30} strokeWidth={1.6} className="text-zinc-300 group-hover:text-ui-400"/>导入到当前项目<span className="text-xs text-zinc-400">在新画布中打开</span></button>
  <input hidden type="file" multiple ref={file} accept="image/*,video/*,.txt,.md,.pdf,.docx,.xlsx,.xls,.csv" onChange={e=>importFiles(Array.from(e.target.files||[]))}/>
  </div>
- <div className="flex items-center gap-2 text-xs text-zinc-400"><Folder size={14}/>当前项目 <button className="max-w-[50%] truncate text-zinc-100 hover:text-sky-300" onClick={open}>{projectName}</button><button className={quick+' ml-auto'} onClick={start}><Plus size={14}/>新建画布</button></div>
+ <div className="flex items-center gap-2 text-xs text-zinc-400"><Folder size={14}/>当前项目 <button className="max-w-[50%] truncate text-zinc-100 hover:text-ui-300" onClick={open}>{projectName}</button><button className={quick+' ml-auto'} onClick={start}><Plus size={14}/>新建画布</button></div>
  <section className="rounded-2xl border border-white/[.07] bg-[#1b1b1d] p-4">
- <form className="flex items-center gap-3 rounded-xl border border-white/10 bg-[#141416] px-4 py-3 focus-within:border-sky-400/45" onSubmit={e=>{e.preventDefault();if(!idea.trim())return;start();state().addNode(kind,220,170,{prompt:idea.trim()})}}>
- <Sparkles size={18} className="text-sky-300"/><input className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-zinc-500" placeholder="写下创意，在新画布里开始创作" value={idea} onChange={e=>setIdea(e.target.value)}/>
+ <form className="flex items-center gap-3 rounded-xl border border-white/10 bg-[#141416] px-4 py-3 focus-within:border-ui-400/45" onSubmit={e=>{e.preventDefault();if(!idea.trim())return;start();state().addNode(kind,220,170,{prompt:idea.trim()})}}>
+ <Sparkles size={18} className="text-ui-300"/><input className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-zinc-500" placeholder="写下创意，在新画布里开始创作" value={idea} onChange={e=>setIdea(e.target.value)}/>
  <div ref={kindMenuRef} className="relative shrink-0">
   <button
    type="button"
@@ -171,13 +171,13 @@ export function StudioHome({enter}:{enter:()=>void}){
    onClick={()=>setKindOpen(v=>!v)}
    className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium outline-none transition-colors ${
     kindOpen
-     ?'border-sky-400/50 bg-sky-500/15 text-sky-200'
+     ?'border-ui-400/50 bg-ui-500/15 text-ui-200'
      :'border-white/[.09] bg-white/[.04] text-zinc-200 hover:border-white/[.18] hover:bg-white/[.08]'
    }`}
   >
-   {kind==='image'?<ImageIcon size={13} className="text-sky-300"/>:<Film size={13} className="text-violet-300"/>}
+   {kind==='image'?<ImageIcon size={13} className="text-ui-300"/>:<Film size={13} className="text-ui-300"/>}
    <span>{kind==='image'?'图片':'视频'}</span>
-   <ChevronDown size={13} className={`text-zinc-400 transition-transform duration-150 ${kindOpen?'rotate-180 text-sky-300':''}`}/>
+   <ChevronDown size={13} className={`text-zinc-400 transition-transform duration-150 ${kindOpen?'rotate-180 text-ui-300':''}`}/>
   </button>
   {kindOpen&&(
    <div
@@ -186,8 +186,8 @@ export function StudioHome({enter}:{enter:()=>void}){
     className="absolute right-0 top-[calc(100%+8px)] z-30 w-40 rounded-xl border border-white/[.10] bg-[#1c1c20]/95 p-1.5 shadow-[0_16px_40px_rgba(0,0,0,0.65)] backdrop-blur-xl"
    >
     {([
-     {id:'image' as const,label:'图片',desc:'文生图 / 参考出图',Icon:ImageIcon,accent:'text-sky-300'},
-     {id:'video' as const,label:'视频',desc:'文生视频 / 首尾帧',Icon:Film,accent:'text-violet-300'},
+     {id:'image' as const,label:'图片',desc:'文生图 / 参考出图',Icon:ImageIcon,accent:'text-ui-300'},
+     {id:'video' as const,label:'视频',desc:'文生视频 / 首尾帧',Icon:Film,accent:'text-ui-300'},
     ]).map(opt=>{
      const active=kind===opt.id;
      return (
@@ -199,18 +199,18 @@ export function StudioHome({enter}:{enter:()=>void}){
        onClick={()=>{setKind(opt.id);setKindOpen(false)}}
        className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors ${
         active
-         ?'bg-sky-500/[.16] text-white'
+         ?'bg-ui-500/[.16] text-white'
          :'text-zinc-300 hover:bg-white/[.07] hover:text-white'
        }`}
       >
-       <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${active?'bg-sky-400/20':'bg-white/[.05]'}`}>
+       <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${active?'bg-ui-400/20':'bg-white/[.05]'}`}>
         <opt.Icon size={13} className={opt.accent}/>
        </span>
        <span className="min-w-0 flex-1">
         <span className="block text-xs font-medium leading-tight">{opt.label}</span>
         <span className="mt-0.5 block text-[10px] leading-tight text-zinc-400">{opt.desc}</span>
        </span>
-       {active&&<Check size={13} className="shrink-0 text-sky-300"/>}
+       {active&&<Check size={13} className="shrink-0 text-ui-300"/>}
       </button>
      );
     })}

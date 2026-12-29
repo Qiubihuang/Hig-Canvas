@@ -77,7 +77,7 @@ export function Diff({ node, urls }: { node: N; urls: string[] }) {
           <div className="grid grid-cols-3 gap-3 border-b border-white/10 py-2 break-all" key={k}>
             <span>{k}</span>
             <span className="text-amber-200">{a}</span>
-            <span className="text-sky-200">{b}</span>
+            <span className="text-ui-200">{b}</span>
           </div>
         ))}
       </div>

@@ -2,6 +2,35 @@ const {spawn}=require('node:child_process')
 const path=require('node:path')
 const url='http://127.0.0.1:3196'
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+async function stop(){
+ const request=(route,options={})=>fetch(url+route,{redirect:'error',signal:AbortSignal.timeout(15000),...options})
+ async function running(){
+   try{
+     const result=await request('/api/health')
+     const info=await result.json()
+     if(!result.ok || !info.ok || info.service!=='Qiyu Studio Server' ||
+        !info.studioRoot || path.relative(__dirname,info.studioRoot)!=='')
+       throw Error('端口 3196 上运行的不是本目录的画布，未关闭。')
+     return true
+   }catch(e){
+     if(e.cause?.code==='ECONNREFUSED')return false
+     throw e
+   }
+ }
+ if(!await running())return console.log('画布服务已关闭。')
+ const response=await request('/api/agent/tasks')
+ const {tasks}=await response.json()
+ if(!response.ok||!Array.isArray(tasks))throw Error('无法确认对话状态，未关闭服务。')
+ if(tasks.some(t=>t.status==='running'))throw Error('还有助手正在回复，请等回复完成后再关闭。')
+ const result=await request('/api/system/shutdown',{method:'POST',headers:{'X-Qiyu-Confirm':'shutdown'}})
+ const data=await result.json()
+ if(!result.ok||!data.ok)throw Error(data.error||'关闭请求未成功。')
+ for(let i=0;i<25;i++){
+   await sleep(400)
+   if(!await running())return console.log('画布服务已安全关闭。')
+ }
+ throw Error('已请求关闭，但服务还未退出。')
+}
 async function ready(){
  let response
  try{response=await fetch(url+'/api/health',{signal:AbortSignal.timeout(2500)})}
@@ -29,8 +58,18 @@ async function launch(){
    }
  }
  console.log('画布已启动 '+url+(server?'   关闭服务窗口即可退出':'   已连接到现有服务'))
- const browser=spawn('explorer.exe',[url],{windowsHide:true,stdio:'ignore'})
- browser.on('error',()=>{console.error('请在浏览器打开 '+url);process.exitCode=1})
- browser.unref()
+ // Ask Windows to open the registered HTTP handler and wait for the launch result.
+ const ps=path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe')
+ await new Promise((resolve,reject)=>{
+   const browser=spawn(ps,['-NoProfile','-NonInteractive','-Command',
+     "$ErrorActionPreference='Stop'; Start-Process -FilePath '"+url+"/'"],
+     {windowsHide:true,stdio:'ignore',timeout:12000})
+   browser.once('error',reject)
+   browser.once('close',code=>code===0?resolve():reject(Error('无法启动默认浏览器')))
+ }).catch(()=>{
+   console.error('浏览器没有自动打开，请访问 '+url)
+   process.exitCode=1
+ })
 }
-launch().catch(e=>{console.error(e.message);process.exitCode=1})
+const action=process.argv[2]==='--stop'?stop:launch
+action().catch(e=>{console.error(e.message);process.exitCode=1})

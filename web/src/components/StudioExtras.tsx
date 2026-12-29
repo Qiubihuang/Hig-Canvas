@@ -187,14 +187,14 @@ function Library({ insert }: { insert?: (v: string) => void }) {
             const items = g.items.filter((i) => (g.name + i.word).includes(q));
             return items.length ? (
               <section key={g.id}>
-                <h4 className="my-3 text-sky-300">
+                <h4 className="my-3 text-ui-300">
                   {g.category} / {g.name}
                 </h4>
                 <div className="grid grid-cols-5 gap-2">
                   {items.map((i) => (
                     <button
                       key={i.index}
-                      className="rounded-lg bg-white/5 p-1 text-left hover:bg-sky-500/20"
+                      className="rounded-lg bg-white/5 p-1 text-left hover:bg-ui-500/20"
                       onClick={() => insert(i.word)}
                     >
                       {i.image && (
@@ -225,7 +225,7 @@ function Library({ insert }: { insert?: (v: string) => void }) {
         <div className="flex flex-wrap items-center gap-2">
           {select}
           <PackButton action="expressions" onDone={()=>void refresh()}/>
-          <label className={button + ' cursor-pointer bg-sky-600 text-white'}>
+          <label className={button + ' cursor-pointer bg-ui-600 text-white'}>
             导入表情包
             <input
               hidden
@@ -277,7 +277,7 @@ function Library({ insert }: { insert?: (v: string) => void }) {
             打开导出目录
           </button>
         </div>
-        <p className="text-sky-300">{msg}</p>
+        <p className="text-ui-300">{msg}</p>
       </section>
       <section className={panel}>
         <h3 className="text-sm text-white">自定义词库 · {groups.filter((g) => g.custom).length} 组</h3>
@@ -329,11 +329,11 @@ export function ExpressionPicker({ insert }: { insert: (word: string) => void })
       <button
         type="button"
         title="人物表情与神态提示词库"
-        className="inline-flex items-center gap-1.5 rounded-lg border border-violet-400/20 bg-violet-500/[.09] px-2.5 py-1 text-[11.5px] font-medium leading-none text-violet-200 transition-colors hover:border-violet-400/45 hover:bg-violet-500/[.18] hover:text-white"
+        className="inline-flex items-center gap-1.5 rounded-lg border border-ui-400/20 bg-ui-500/[.09] px-2.5 py-1 text-[11.5px] font-medium leading-none text-ui-200 transition-colors hover:border-ui-400/45 hover:bg-ui-500/[.18] hover:text-white"
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => show(true)}
       >
-        <Smile size={13} className="shrink-0 text-violet-300" />
+        <Smile size={13} className="shrink-0 text-ui-300" />
         <span>表情库</span>
       </button>
       {open &&

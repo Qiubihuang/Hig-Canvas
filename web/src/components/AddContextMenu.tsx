@@ -14,7 +14,6 @@ import {
 } from 'lucide-react';
 import type { CanvasNode, NodeKind } from '../types/canvas';
 import { CONTEXT_MENU_ITEMS, getAllowedContextTypes } from '../data/presets';
-import { NewBadge } from './NewBadge';
 
 interface Props {
   x: number;
@@ -162,7 +161,7 @@ export const AddContextMenu: React.FC<Props> = ({
                             className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[12px] text-zinc-200 hover:bg-white/[0.08]"
                           >
                             <span className="truncate">{en.title}</span>
-                            <span className="ml-1 shrink-0 text-[10px] text-sky-400">引用</span>
+                            <span className="ml-1 shrink-0 text-[10px] text-ui-400">引用</span>
                           </button>
                         ))
                       )}
@@ -196,8 +195,6 @@ export const AddContextMenu: React.FC<Props> = ({
               </span>
               {!enabled ? (
                 <span className="rounded bg-white/[0.05] px-1.5 py-0.5 text-[10px] text-zinc-500">不兼容</span>
-              ) : item.badge === 'NEW' ? (
-                <NewBadge />
               ) : null}
             </button>
           );

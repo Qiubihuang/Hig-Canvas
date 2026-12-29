@@ -8,7 +8,11 @@ export default {
         surface: '#1E1E1F',
         card: '#19191B',
         elevated: '#232326',
-        cyanGlow: '#38BDF8',
+        // Shared control states, independent of media and warning colors.
+        ui: {
+          50:'#fafafa',100:'#f5f5f5',200:'#e6e6e6',300:'#d5d5d5',400:'#c2c2c2',
+          500:'#adadad',600:'#595959',700:'#404040',800:'#323232',900:'#242424',950:'#171717',
+        },
       },
       fontFamily: {
         sans: [

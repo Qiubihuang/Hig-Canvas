@@ -138,7 +138,7 @@ export const BottomEditorDock: React.FC = () => {
       <div className="flex items-center justify-between border-b border-white/[0.06] px-4 py-2 text-[12px]">
         <div className="flex items-center gap-2">
           <span className="flex items-center gap-1.5 font-medium text-zinc-100">
-            <Scissors className="h-3.5 w-3.5 text-sky-400" />
+            <Scissors className="h-3.5 w-3.5 text-ui-400" />
             {editorNode?.title || '剪辑预览'}
           </span>
           <span className="h-3.5 w-px bg-white/10" />
@@ -147,14 +147,14 @@ export const BottomEditorDock: React.FC = () => {
             onClick={handleSmartCollect}
             className="flex items-center gap-1 rounded-lg bg-white/[0.06] px-2.5 py-1 text-[11.5px] text-zinc-200 hover:bg-white/[0.12]"
           >
-            <Sparkles className="h-3 w-3 text-sky-400" /> 智能汇入镜头
+            <Sparkles className="h-3 w-3 text-ui-400" /> 智能汇入镜头
           </button>
           {clips.length > 0 && (
             <button
               type="button"
               disabled={exporting}
               onClick={handleQuickExport}
-              className="flex items-center gap-1 rounded-lg bg-sky-500/20 px-2.5 py-1 text-[11.5px] text-sky-200 hover:bg-sky-500/30"
+              className="flex items-center gap-1 rounded-lg bg-ui-500/20 px-2.5 py-1 text-[11.5px] text-ui-200 hover:bg-ui-500/30"
             >
               {exporting ? <Loader2 className="h-3 w-3 animate-spin" /> : <Download className="h-3 w-3" />}
               导出 MP4
@@ -224,12 +224,12 @@ export const BottomEditorDock: React.FC = () => {
             clips.map((c, idx) => (
               <div
                 key={c.id}
-                className="flex h-8 min-w-[110px] flex-1 items-center justify-between rounded-lg border border-sky-400/35 bg-gradient-to-r from-sky-500/25 to-blue-500/15 px-2.5 text-[11px] text-sky-100"
+                className="flex h-8 min-w-[110px] flex-1 items-center justify-between rounded-lg border border-ui-400/35 bg-gradient-to-r from-ui-500/25 to-ui-500/15 px-2.5 text-[11px] text-ui-100"
               >
                 <span className="truncate">
                   #{idx + 1} {c.title}
                 </span>
-                <span className="ml-2 shrink-0 text-[10px] text-sky-300/90 tabular-nums">
+                <span className="ml-2 shrink-0 text-[10px] text-ui-300/90 tabular-nums">
                   {(c.trimEnd - c.trimStart).toFixed(1)}s
                 </span>
               </div>

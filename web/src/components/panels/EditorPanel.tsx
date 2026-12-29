@@ -51,7 +51,7 @@ export const EditorPanel: React.FC<Props> = ({ node, onClose }) => {
     audioTracks: [],
   };
 
-  const [state, setState] = useState<EditorState>(initial);
+  const state = initial;
   const [selectedClipId, setSelectedClipId] = useState<string>(initial.clips[0]?.id || '');
   const [exporting, setExporting] = useState(false);
   const [batchTtsBusy, setBatchTtsBusy] = useState(false);
@@ -63,7 +63,7 @@ export const EditorPanel: React.FC<Props> = ({ node, onClose }) => {
   const audioElRefs = useRef<Record<string, HTMLAudioElement | null>>({});
 
   const commit = (next: EditorState) => {
-    setState(next);
+
     updateNode(node.id, { editorData: next });
   };
 
@@ -404,7 +404,7 @@ export const EditorPanel: React.FC<Props> = ({ node, onClose }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-6 backdrop-blur-sm" onMouseDown={onClose}>
+    <div data-history-node={node.id} className="fixed inset-0 node-panel-mask flex items-center justify-center p-6 backdrop-blur-sm" onMouseDown={onClose}>
       <input ref={audioInputRef} type="file" accept="audio/*" className="hidden" onChange={handleUploadAudioTrack} />
       <div
         className="flex h-[86vh] w-full max-w-[1180px] flex-col rounded-[20px] libtv-glass overflow-hidden"
@@ -413,13 +413,13 @@ export const EditorPanel: React.FC<Props> = ({ node, onClose }) => {
         {/* Top Bar */}
         <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-3">
           <div className="flex items-center gap-3">
-            <Scissors className="h-4 w-4 text-sky-400 shrink-0" />
+            <Scissors className="h-4 w-4 text-ui-400 shrink-0" />
             <input
               value={state.projectTitle}
               onChange={(e) => commit({ ...state, projectTitle: e.target.value })}
               className="w-56 rounded-lg bg-white/[0.06] px-3 py-1 text-[13px] font-medium text-white outline-none select-text"
             />
-            <span className="shrink-0 rounded-full bg-white/[0.06] px-2.5 py-0.5 text-[11.5px] tabular-nums text-sky-300">
+            <span className="shrink-0 rounded-full bg-white/[0.06] px-2.5 py-0.5 text-[11.5px] tabular-nums text-ui-300">
               总时长 {formatTime(totalDuration)} · {state.clips.length} 镜头
             </span>
           </div>
@@ -476,10 +476,10 @@ export const EditorPanel: React.FC<Props> = ({ node, onClose }) => {
 
             {showExportPreview && state.exportedUrl ? (
               <div className="relative flex flex-1 w-full flex-col items-center justify-center">
-                <video src={state.exportedUrl} controls preload="auto" className="max-h-[235px] rounded-xl border border-emerald-400/30 bg-black" />
+                <video src={state.exportedUrl} controls preload="auto" className="max-h-[235px] rounded-xl border border-ui-400/30 bg-black" />
                 <div className="mt-2 flex items-center gap-3 text-[11.5px]">
-                  <span className="text-emerald-400">成片已导出 ({state.exportedDuration?.toFixed(1)}s)</span>
-                  <a href={state.exportedUrl} download className="text-sky-400 underline hover:text-sky-300">
+                  <span className="text-ui-400">成片已导出 ({state.exportedDuration?.toFixed(1)}s)</span>
+                  <a href={state.exportedUrl} download className="text-ui-400 underline hover:text-ui-300">
                     下载 MP4 文件
                   </a>
                   <button
@@ -544,7 +544,7 @@ export const EditorPanel: React.FC<Props> = ({ node, onClose }) => {
                       {activeSubtitleText}
                     </div>
                   )}
-                  <div className="pointer-events-none absolute top-2 left-2 rounded bg-black/70 px-2 py-0.5 text-[10px] text-sky-300 backdrop-blur">
+                  <div className="pointer-events-none absolute top-2 left-2 rounded bg-black/70 px-2 py-0.5 text-[10px] text-ui-300 backdrop-blur">
                     #{currentTimelineEntry.idx + 1}/{clipTimeline.length} · {currentTimelineEntry.clip.title}
                   </div>
                 </div>
@@ -582,7 +582,7 @@ export const EditorPanel: React.FC<Props> = ({ node, onClose }) => {
                   step={0.05}
                   value={Math.min(playheadSec, totalDuration)}
                   onChange={(e) => seekPlayhead(Number(e.target.value), false)}
-                  className="flex-1 accent-sky-400 cursor-pointer"
+                  className="flex-1 accent-ui-400 cursor-pointer"
                 />
                 <span className="shrink-0 font-mono tabular-nums text-zinc-300">
                   {playheadSec.toFixed(1)}s / {totalDuration.toFixed(1)}s
@@ -591,7 +591,7 @@ export const EditorPanel: React.FC<Props> = ({ node, onClose }) => {
                   <button
                     type="button"
                     onClick={() => setShowExportPreview(true)}
-                    className="shrink-0 rounded-md bg-emerald-500/20 px-2 py-0.5 text-[10.5px] text-emerald-300 hover:bg-emerald-500/30"
+                    className="shrink-0 rounded-md bg-ui-500/20 px-2 py-0.5 text-[10.5px] text-ui-300 hover:bg-ui-500/30"
                   >
                     看成片
                   </button>
@@ -684,7 +684,7 @@ export const EditorPanel: React.FC<Props> = ({ node, onClose }) => {
                     step={0.05}
                     value={activeClip.speed}
                     onChange={(e) => updateClip(activeClip.id, { speed: Number(e.target.value) })}
-                    className="w-full accent-sky-400"
+                    className="w-full accent-ui-400"
                   />
                 </label>
 
@@ -695,7 +695,7 @@ export const EditorPanel: React.FC<Props> = ({ node, onClose }) => {
                     onClick={() => updateClip(activeClip.id, { muteNative: !activeClip.muteNative })}
                     className="rounded-lg bg-white/[0.06] px-2 py-1 text-[11px] text-zinc-300"
                   >
-                    {activeClip.muteNative ? <VolumeX className="inline h-3.5 w-3.5 text-rose-400" /> : <Volume2 className="inline h-3.5 w-3.5 text-sky-400" />}
+                    {activeClip.muteNative ? <VolumeX className="inline h-3.5 w-3.5 text-rose-400" /> : <Volume2 className="inline h-3.5 w-3.5 text-ui-400" />}
                   </button>
                 </div>
                 <input
@@ -705,7 +705,7 @@ export const EditorPanel: React.FC<Props> = ({ node, onClose }) => {
                   step={0.05}
                   value={activeClip.nativeVolume}
                   onChange={(e) => updateClip(activeClip.id, { nativeVolume: Number(e.target.value) })}
-                  className="w-full accent-emerald-400"
+                  className="w-full accent-ui-400"
                 />
               </div>
             ) : (
@@ -720,9 +720,9 @@ export const EditorPanel: React.FC<Props> = ({ node, onClose }) => {
           <div className="rounded-xl border border-white/[0.07] bg-[#19191B] p-3">
             <div className="mb-2 flex items-center justify-between text-[11px] text-zinc-400">
               <div className="flex items-center gap-3">
-                <span className="font-medium text-sky-300">V1 视频轨</span>
+                <span className="font-medium text-ui-300">V1 视频轨</span>
                 <span className="text-zinc-600">+</span>
-                <span className="font-medium text-emerald-300">A1 原生 32kHz 立体声轨（音画同步锁定）</span>
+                <span className="font-medium text-ui-300">A1 原生 32kHz 立体声轨（音画同步锁定）</span>
               </div>
               <span>点击片段预览/调参</span>
             </div>
@@ -758,7 +758,7 @@ export const EditorPanel: React.FC<Props> = ({ node, onClose }) => {
                         }}
                         className={`flex w-[186px] shrink-0 cursor-pointer flex-col justify-between rounded-xl border p-2 transition-all ${
                           selectedClipId === c.id
-                            ? 'border-sky-400/80 bg-sky-500/[0.18] text-white'
+                            ? 'border-ui-400/80 bg-ui-500/[0.18] text-white'
                             : 'border-white/[0.08] bg-white/[0.04] text-zinc-300 hover:border-white/[0.2]'
                         }`}
                       >
@@ -800,7 +800,7 @@ export const EditorPanel: React.FC<Props> = ({ node, onClose }) => {
                         className={`flex h-7 w-[186px] shrink-0 items-center justify-between rounded-lg px-2.5 text-[10.5px] ${
                           c.muteNative
                             ? 'bg-zinc-800/50 text-zinc-500 line-through'
-                            : 'bg-emerald-500/15 border border-emerald-400/25 text-emerald-200'
+                            : 'bg-ui-500/15 border border-ui-400/25 text-ui-200'
                         }`}
                       >
                         <span>Stereo 32kHz</span>
@@ -816,7 +816,7 @@ export const EditorPanel: React.FC<Props> = ({ node, onClose }) => {
           {/* External Voiceover / SFX / BGM Track A2 */}
           <div className="rounded-xl border border-white/[0.06] bg-[#18181A] px-3 py-2.5">
             <div className="mb-2 flex items-center justify-between text-[11px]">
-              <span className="flex items-center gap-1.5 text-violet-300">
+              <span className="flex items-center gap-1.5 text-ui-300">
                 <Music className="h-3.5 w-3.5" /> A2 外挂配音 / 音效 / BGM 混音轨
               </span>
               <button
@@ -829,7 +829,7 @@ export const EditorPanel: React.FC<Props> = ({ node, onClose }) => {
             </div>
             <div className="space-y-1.5">
               {state.audioTracks.map((tr) => (
-                <div key={tr.id} className="flex items-center justify-between rounded-lg border border-violet-400/25 bg-violet-500/[0.12] px-3 py-1.5 text-[11.5px] text-violet-100">
+                <div key={tr.id} className="flex items-center justify-between rounded-lg border border-ui-400/25 bg-ui-500/[0.12] px-3 py-1.5 text-[11.5px] text-ui-100">
                   <span className="truncate max-w-[240px]">{tr.title}</span>
                   <div className="flex items-center gap-3">
                     <label className="flex items-center gap-1 text-[11px] text-zinc-300">
@@ -862,7 +862,7 @@ export const EditorPanel: React.FC<Props> = ({ node, onClose }) => {
                             audioTracks: state.audioTracks.map((x) => (x.id === tr.id ? { ...x, volume: Number(e.target.value) } : x)),
                           })
                         }
-                        className="w-20 accent-violet-400"
+                        className="w-20 accent-ui-400"
                       />
                     </label>
                     <button
@@ -904,7 +904,7 @@ export const EditorPanel: React.FC<Props> = ({ node, onClose }) => {
                   disabled={batchTtsBusy}
                   onClick={handleBatchTtsFromScript}
                   title="自动读取剧本分镜台词或现有字幕，一键批量合成 32kHz 神经旁白并毫秒对齐时间轴"
-                  className="flex items-center gap-1 rounded-lg bg-emerald-500/20 px-2.5 py-1 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/30 disabled:opacity-45"
+                  className="flex items-center gap-1 rounded-lg bg-ui-500/20 px-2.5 py-1 text-[11px] font-medium text-ui-200 hover:bg-ui-500/30 disabled:opacity-45"
                 >
                   {batchTtsBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Mic className="h-3 w-3" />}
                   {batchTtsBusy ? '批量配音对齐中…' : '一键批量配音+对齐字幕'}
