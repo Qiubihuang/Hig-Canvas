@@ -55,7 +55,6 @@ import {
 } from '../data/presets';
 import { useStudioStore, setNodesSubmitting } from '../store/studioStore';
 import { api } from '../services/api';
-import { formatElapsedClock } from '../utils/timeFormat';
 import { PromptRichEditor, type PromptRichEditorHandle } from './PromptRichEditor';
 
 interface Props {
@@ -134,8 +133,6 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
   const [tagDraft, setTagDraft] = useState('');
   const [graphPreviewJson, setGraphPreviewJson] = useState<string | null>(null);
   const [viewport, setViewport] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }));
-  const [elapsedSec, setElapsedSec] = useState(0);
-  const localRunStartRef = useRef<number | null>(null);
   const [dragRefGhost, setDragRefGhost] = useState<{
     key: string;
     group: 'edge' | 'pin';
@@ -149,38 +146,6 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
   const suppressRefClickRef = useRef(false);
   const refStripContainerRef = useRef<HTMLDivElement>(null);
 
-
-  const matchingActiveJob = useMemo(
-    () =>
-      queueJobs.find(
-        (j) =>
-          (node.activeJobId && j.id === node.activeJobId) ||
-          (j.nodeId === node.id && (j.status === 'running' || j.status === 'queued'))
-      ) || null,
-    [queueJobs, node.activeJobId, node.id]
-  );
-  const effectiveStartedAt = node.renderStartedAt || matchingActiveJob?.startedAt || null;
-
-  useEffect(() => {
-    if (node.status !== 'running') {
-      localRunStartRef.current = null;
-      setElapsedSec(0);
-      return;
-    }
-    const parsedStart = effectiveStartedAt ? Date.parse(effectiveStartedAt) : NaN;
-    if (Number.isFinite(parsedStart)) {
-      localRunStartRef.current = parsedStart;
-    } else if (!localRunStartRef.current) {
-      localRunStartRef.current = Date.now();
-    }
-    const tick = () => {
-      const base = localRunStartRef.current || Date.now();
-      setElapsedSec(Math.max(0, Math.floor((Date.now() - base) / 1000)));
-    };
-    tick();
-    const timer = window.setInterval(tick, 1000);
-    return () => window.clearInterval(timer);
-  }, [node.id, node.status, effectiveStartedAt]);
 
   useEffect(() => {
     const onResize = () => setViewport({ w: window.innerWidth, h: window.innerHeight });
@@ -552,7 +517,6 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
       if (replaceMention) {
         promptEditorRef.current?.insertTokenAtCursor('', { replaceMention: true });
       }
-      pushToast(`已关联音轨节点「${target.title}」`, 'success');
       closeMentionMenu();
       return;
     }
@@ -561,7 +525,6 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
       addEdge(target.id, node.id, 'context', '提示词');
       const snippet = (target.text || target.title).trim();
       promptEditorRef.current?.insertTokenAtCursor(snippet, { replaceMention });
-      pushToast(`已引用文本节点「${target.title}」`, 'success');
       closeMentionMenu();
     }
   };
@@ -603,7 +566,6 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
       updateNode(node.id, {
         pinnedRefUrls: [...existing, { label: file.name.slice(0, 14), url: res.asset.url, role }],
       });
-      pushToast(`已附加参考素材「${file.name}」`, 'success');
     } catch (err) {
       pushToast((err as Error).message, 'error');
     }
@@ -791,7 +753,6 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
     if(!comfy.connected&&!await ensureComfyConnected())return
     if(isUpscaleMode&&!basePayload.sourceMediaUrl){pushToast('请先连入或上传超分源素材','error');return}
     const baseSeed = Number(basePayload.seed);
-    const unitLabel = isVideo ? '个' : '张';
 
     // Build target slots: slot 0 = current node; slots 1..N-1 = neatly gridded sibling cards on canvas
     const targets: Array<{ nodeId: string; title: string; seed: number }> = [
@@ -892,15 +853,6 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
       setNodesSubmitting(targetIds, false);
       useStudioStore.getState().refreshQueue();
 
-      const liveComfy = useStudioStore.getState().comfy;
-      pushToast(
-        batchCount > 1
-          ? `已提交 ${batchCount}${unitLabel}批量抽卡队列（自动铺开卡片，逐项消耗会员积分）`
-          : isVideo && basePayload.resolution === '768P' && (basePayload.duration || 5) >= 10
-            ? `已提交 768P × ${basePayload.duration}s 渲染；长镜头可先用 384P 小样确认构图与动作`
-            : `已提交至${liveComfy.mode === 'cloud' ? '云端' : '本地'} Higgsfield (${liveComfy.baseUrl}) 队列`,
-        'success'
-      );
     } catch (err) {
       setNodesSubmitting(targetIds, false);
       const errMsg = (err as Error).message;
@@ -1885,25 +1837,16 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
             </button>
 
             </>}
-            {/* Primary Generate / Live Clickable STOP Render Button */}
             {isBusy ? (
               <button
                 type="button"
                 onClick={handleStopRender}
-                title="停止本地等待，已提交任务可能仍然扣分"
-                className="group flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-rose-400/50 bg-rose-500/20 pl-3 pr-2 text-[12px] font-semibold text-rose-100 shadow-md transition-all hover:border-rose-400 hover:bg-rose-500 hover:text-white"
+                title="取消任务，已提交的任务可能仍会扣费"
+                aria-label="取消任务"
+                className="group/cancel grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-white/[.06] text-zinc-400 transition-colors hover:bg-white/10 hover:text-white"
               >
-                <span className="flex items-center gap-1 text-[11px] font-medium text-rose-200 group-hover:text-white whitespace-nowrap tabular-nums">
-                  <Loader2 className="h-3 w-3 animate-spin shrink-0" />
-                  <span>
-                    {node.progress || 0}%
-                    {node.status === 'running' ? ` · ${formatElapsedClock(elapsedSec)}` : ' · 排队中'}
-                  </span>
-                </span>
-                <span className="whitespace-nowrap">停止渲染</span>
-                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-rose-500 text-white group-hover:bg-white group-hover:text-rose-600">
-                  <Square className="h-2.5 w-2.5 fill-current" />
-                </span>
+                <Loader2 className="h-4 w-4 animate-spin group-hover/cancel:hidden motion-reduce:animate-none" />
+                <Square className="hidden h-3 w-3 fill-current group-hover/cancel:block" />
               </button>
             ) : (
               <button

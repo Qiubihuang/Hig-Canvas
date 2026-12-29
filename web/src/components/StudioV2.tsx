@@ -177,7 +177,6 @@ export function Trials({ node }: { node: N }) {
     if (ids.length > 1) s.groupSelected();
     s.selectNodes([node.id]);
     });
-    s.pushToast('已创建 '+values.length+' 个对比节点，可一次撤销','success');
   }
   return (
     <>

@@ -1256,7 +1256,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       historyFuture: [],
       editorDockOpen: false,
     });
-    get().pushToast(`已新建「${newPage.name}」`, 'success');
   },
 
   deleteCanvas: (canvasId) => {
@@ -1630,28 +1629,47 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         progress: n.mediaUrl ? 100 : 0,
       };
     });
+    // Only Alt-drag can reuse endpoints in the live canvas. Clipboard IDs
+    // may belong to a different project or a deleted node.
+    const linked = options.drag && !options.source;
+    const existing = new Set(linked ? nodes.map(n => n.id) : []);
+    const endpoint = (id: string) => idMap.get(id) ?? (existing.has(id) ? id : undefined);
     for(const n of clones){
       n.activeJobId=null
       n.renderStartedAt=null
       n.trial=undefined
-      if(n.shotLink)n.shotLink=idMap.has(n.shotLink.script)?{...n.shotLink,script:idMap.get(n.shotLink.script)!}:undefined
-      if(n.fixedInputs)n.fixedInputs=Object.fromEntries(Object.entries(n.fixedInputs).filter(([key])=>idMap.has(key)).map(([key,value])=>[idMap.get(key)!,value]))
+      if (n.shotLink) {
+        const script = endpoint(n.shotLink.script);
+        n.shotLink = script ? {...n.shotLink, script} : undefined;
+      }
+      if (n.fixedInputs) {
+        n.fixedInputs = Object.fromEntries(Object.entries(n.fixedInputs).flatMap(([key,value]) => {
+          const source = endpoint(key);
+          return source ? [[source, value]] : [];
+        }));
+      }
     }
-    const clonedEdges: CanvasEdge[] = edges
-      .filter((e) => idMap.has(e.sourceId) && idMap.has(e.targetId))
-      .map((e) => ({
-        ...e,
-        id: uid('edge'),
-        sourceId: idMap.get(e.sourceId)!,
-        targetId: idMap.get(e.targetId)!,
-      }));
+    const clonedEdges: CanvasEdge[] = [];
+    const downstream = new Set<string>();
+    for (const edge of edges) {
+      if (!idMap.has(edge.sourceId) && !idMap.has(edge.targetId)) continue;
+      const sourceId = endpoint(edge.sourceId);
+      const targetId = endpoint(edge.targetId);
+      if (!sourceId || !targetId) continue;
+      clonedEdges.push({...edge, id: uid('edge'), sourceId, targetId});
+      if (!idMap.has(edge.targetId)) downstream.add(targetId);
+    }
+    const nextNodes = [...get().nodes, ...clones];
+    let nextEdges = [...get().edges, ...clonedEdges];
+    for (const target of downstream) {
+      nextEdges = relabelIncomingVisualEdges(nextEdges, nextNodes, target);
+    }
     set((s) => ({
-      nodes: [...s.nodes, ...clones],
-      edges: [...s.edges, ...clonedEdges],
+      nodes: nextNodes,
+      edges: nextEdges,
       selectedEdgeId:null,
       selectedNodeIds: clones.map((c) => c.id),
     }));
-    if(!options.drag)get().pushToast(`已创建 ${clones.length} 个节点副本`, 'success');
     return clones.map(n=>n.id);
   },
 
@@ -1860,7 +1878,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       agentAttachedNodeIds: Array.from(new Set([...s.agentAttachedNodeIds, ...ids])),
       agentOpen: true,
     }));
-    get().pushToast(`已将 ${ids.length} 个选中节点添加到创作Agent 上下文`, 'success');
   },
 
   toggleAttachedNodeForAgent: (id) => {
@@ -1888,7 +1905,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         : [...s.agentAttachedAssets, asset],
       agentOpen: true,
     }));
-    get().pushToast(`已将资产「${asset.name.slice(0, 18)}」添加到创作Agent Chat`, 'success');
   },
 
   removeAttachedAsset: (id) =>
@@ -2024,7 +2040,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       edges: [...s.edges, ...spawnedEdges],
       selectedNodeIds: spawned.map((n) => n.id),
     }));
-    get().pushToast(`已从 Skill「${skill.name}」一键生成 ${spawned.length} 个连线节点`, 'success');
   },
 
   autoLayout: () => {
@@ -2084,7 +2099,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         return pos ? { ...n, x: pos.x, y: pos.y } : n;
       }),
     }));
-    get().pushToast('已按数据流拓扑自动排版', 'success');
   },
 
   spawnStoryboardPipeline: (story, shots, originNodeId, bible) => get().batchEdit(() => {

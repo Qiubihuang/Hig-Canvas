@@ -17,7 +17,6 @@ import {
   Volume2,
   VolumeX,
   Maximize2,
-  Sparkles,
   CheckCircle2,
   AlertCircle,
   ScrollText,
@@ -33,7 +32,6 @@ import type { CanvasNode } from '../types/canvas';
 import { useStudioStore } from '../store/studioStore';
 import { NewBadge } from './NewBadge';
 import { api } from '../services/api';
-import { formatElapsedClock, formatElapsedZh } from '../utils/timeFormat';
 
 interface Props {
   node: CanvasNode;
@@ -124,8 +122,6 @@ export const NodeCard: React.FC<Props> = ({
   const [videoFullscreen, setVideoFullscreen] = useState(false);
   const [videoTime, setVideoTime] = useState(0);
   const [videoDuration, setVideoDuration] = useState(node.duration || 0);
-  const [runElapsedSec, setRunElapsedSec] = useState(0);
-  const runStartFallbackRef = useRef<number | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const skillFileRef = useRef<HTMLInputElement>(null);
   const loraFileRef = useRef<HTMLInputElement>(null);
@@ -158,26 +154,6 @@ export const NodeCard: React.FC<Props> = ({
     setVideoTime(0)
   },[node.mediaUrl])
 
-  useEffect(() => {
-    if (node.status !== 'running') {
-      runStartFallbackRef.current = null;
-      setRunElapsedSec(0);
-      return;
-    }
-    const parsed = node.renderStartedAt ? Date.parse(node.renderStartedAt) : NaN;
-    if (Number.isFinite(parsed)) {
-      runStartFallbackRef.current = parsed;
-    } else if (!runStartFallbackRef.current) {
-      runStartFallbackRef.current = Date.now();
-    }
-    const tick = () => {
-      const base = runStartFallbackRef.current || Date.now();
-      setRunElapsedSec(Math.max(0, Math.floor((Date.now() - base) / 1000)));
-    };
-    tick();
-    const timer = window.setInterval(tick, 1000);
-    return () => window.clearInterval(timer);
-  }, [node.status, node.renderStartedAt]);
 
   useEffect(() => {
     const syncFullscreen = () => {
@@ -287,13 +263,6 @@ export const NodeCard: React.FC<Props> = ({
           )}
         </div>
 
-        {/* Status tiny pill outside top-right */}
-        {node.status === 'running' && (
-          <span className="flex items-center gap-1 text-[10.5px] tabular-nums text-sky-300">
-            <Loader2 className="h-3 w-3 animate-spin" />
-            {node.progress || 0}% · {formatElapsedClock(runElapsedSec)}
-          </span>
-        )}
         {node.mediaUrl&&['image','video'].includes(node.kind)&&
           <span className="media-meta">
             {!!node.lastElapsedSec&&<span>{Math.round(node.lastElapsedSec)}s</span>}
@@ -631,7 +600,6 @@ export const NodeCard: React.FC<Props> = ({
                       onClick={() => {
                         const dst = addNode('video', node.x + node.width + 110, node.y, { prompt: node.text || '' });
                         addEdge(node.id, dst.id, 'context', '提示词');
-                        pushToast('已从文本节点连线创建视频节点', 'success');
                       }}
                       className="rounded-md bg-white/[0.07] px-2 py-0.5 text-zinc-200 hover:bg-white/[0.15]"
                     >
@@ -643,7 +611,6 @@ export const NodeCard: React.FC<Props> = ({
                       onClick={() => {
                         const dst = addNode('image', node.x + node.width + 110, node.y, { prompt: node.text || '' });
                         addEdge(node.id, dst.id, 'context', '提示词');
-                        pushToast('已从文本节点连线创建图片节点', 'success');
                       }}
                       className="rounded-md bg-white/[0.07] px-2 py-0.5 text-zinc-200 hover:bg-white/[0.15]"
                     >
@@ -679,7 +646,6 @@ export const NodeCard: React.FC<Props> = ({
                       addEdge(node.id, dst.id, 'context', '提示词');
                       selectNodes([node.id]);
                       setTextEditActive(true);
-                      pushToast('已连线创建下游「视频节点」，请输入画面描述', 'success');
                     }}
                     className="flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left text-[12px] text-zinc-200 transition-colors hover:bg-white/[0.07] hover:text-white"
                   >
@@ -693,7 +659,6 @@ export const NodeCard: React.FC<Props> = ({
                     onClick={() => {
                       const dst = addNode('audio', node.x + node.width + 110, node.y);
                       addEdge(node.id, dst.id, 'context', '音频提示');
-                      pushToast('已连线创建下游「音频节点」', 'success');
                     }}
                     className="flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left text-[12px] text-zinc-200 transition-colors hover:bg-white/[0.07] hover:text-white"
                   >
@@ -1339,23 +1304,14 @@ export const NodeCard: React.FC<Props> = ({
           );
         })()}
 
-        {/* Live Running Overlay with Stage Status & Interrupt Button */}
         {(node.status === 'running' || node.status === 'queued') && (
-          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/[0.68] px-4 text-center backdrop-blur-[3px]">
-            {node.status==="running"&&node.progress!==90&&<PreviewFrame id={node.id}/>}
-            <Sparkles className="mb-2 h-5 w-5 animate-pulse text-sky-400" />
-            <div className="text-[12px] font-medium text-white">{node.statusMessage || '本地渲染中…'}</div>
-            {node.status === 'running' && (
-              <div className="mt-1 text-[11px] font-mono tabular-nums text-sky-300/95">
-                {node.progress || 0}% · 已耗时 {formatElapsedClock(runElapsedSec)}
-              </div>
-            )}
-            <div className="mt-2 h-1.5 w-44 overflow-hidden rounded-full bg-white/15">
-              <div
-                style={{ width: `${Math.max(8, node.progress || 10)}%` }}
-                className="h-full rounded-full bg-gradient-to-r from-sky-400 to-white transition-all duration-300"
-              />
-            </div>
+          <div className="generation-surface">
+            {node.status === 'running' && node.progress !== 90 && <PreviewFrame id={node.id}/>}
+            <span className="generation-label" role="status">
+              {node.status === 'queued' ? '排队中' :
+                node.statusMessage === '已出图 · 正在保存原图' ? '保存中' :
+                `生成中 ${Math.max(0, Math.min(100, Math.round(node.progress || 0)))}%`}…
+            </span>
             <button
               type="button"
               onMouseDown={(e) => e.stopPropagation()}
@@ -1363,9 +1319,10 @@ export const NodeCard: React.FC<Props> = ({
                 e.stopPropagation();
                 await forceStopJobs({ nodeId: node.id });
               }}
-              className="mt-3 rounded-full border border-rose-400/40 bg-rose-500/20 px-3.5 py-1 text-[11px] font-medium text-rose-100 hover:border-rose-400 hover:bg-rose-500 hover:text-white"
+              className="generation-cancel"
+              title="停止本地等待，已提交的任务可能仍会扣费"
             >
-              ■ 停止生成
+              取消任务
             </button>
             {node.status==='running'&&node.statusMessage==='已出图 · 正在保存原图'&&node.activeJobId&&
               <div className="absolute inset-0 bg-black" style={{visibility:'hidden'}}>

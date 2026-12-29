@@ -504,3 +504,48 @@ body:not(.canvas-panning) [data-hand] [data-canvas-world] *{cursor:grab!importan
 }
 @media(max-height:600px){#creation-assistant:not([data-board]) .agent-input textarea{height:44px;min-height:44px}}
 @media(prefers-reduced-motion:reduce){#creation-assistant:not([data-board]){animation:none}}
+
+.generation-surface {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: #292929;
+  container-type: size;
+}
+.generation-surface::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle, #ffffff35 0.8px, transparent 1px) right top / 8px 8px;
+  mask-image: radial-gradient(ellipse 65% 44% at 100% 0, black, transparent);
+}
+.generation-label {
+  position: relative;
+  background: #171717e6;
+  color: #f5f5f5;
+  padding: 6px 12px;
+  border: 1px solid #ffffff52;
+  border-radius: 7px;
+  font-size: 12px;
+  line-height: 1.5;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.generation-cancel {
+  position: absolute;
+  bottom: clamp(4px, 3%, 16px);
+  padding: 6px 12px;
+  border-radius: 7px;
+  color: #999;
+  font-size: 12px;
+  transition: background .15s, color .15s;
+}
+.generation-cancel:is(:hover,:focus-visible) { background: #ffffff0f; color: white }
+@container (height < 105px) {
+  .generation-label { transform: translateY(-12px); padding: 2px 8px }
+  .generation-cancel { bottom: 0; padding: 3px 8px }
+}

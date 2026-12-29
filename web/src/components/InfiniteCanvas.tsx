@@ -242,7 +242,6 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
         e.clipboardData.setData('application/x-higg-canvas',token)
         e.clipboardData.setData('text/plain',nodes.map(n=>n.prompt || n.text || n.title || n.kind).join('\n'))
         e.preventDefault()
-        st.pushToast('已复制 '+nodes.length+' 个节点','success')
       }else{
         if(!copied||e.clipboardData.getData('application/x-higg-canvas')!==copied.token)return
         e.preventDefault()
@@ -883,7 +882,6 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
           });
           if (targetNode) {
             addEdge(skNode.id, targetNode.id, 'skill', 'Skill 注入');
-            pushToast(`已拖入 Skill「${skill.name}」并自动注入到「${targetNode.title}」`, 'success');
           }
           placedCount += 1;
         } else {
@@ -972,7 +970,6 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
         useStudioStore.getState().unlinkMaterial(target.id,material.key)
         useStudioStore.getState().updateNode(target.id,{presets:{...target.presets,[material.key]:material.label}})
         selectNodes([target.id])
-        pushToast('已应用「'+material.label+'」','success')
       }else{
         addNode('text',x-205.5,y-139.5,materialCard({key:material.key,label:material.label}))
       }
@@ -1300,11 +1297,7 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
           x={addMenu.screenX}
           y={addMenu.screenY}
           onSelectNode={(kind: NodeKind) => {
-            const created = addNode(kind, addMenu.worldX - 160, addMenu.worldY - 90);
-            if (kind === 'director' || kind === 'editor') {
-              // Keep card visible on canvas; user can click card button or double-click to expand
-              pushToast(`已创建「${created.title}」，双击卡片或点击右上角打开工作区`, 'info');
-            }
+            addNode(kind, addMenu.worldX - 160, addMenu.worldY - 90);
           }}
           onUploadFile={() => {
             pendingUploadPos.current = { x: addMenu.worldX - 150, y: addMenu.worldY - 90 };

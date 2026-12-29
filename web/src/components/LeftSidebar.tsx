@@ -463,7 +463,6 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
       presets: nextPresets,
       ...(cleanedPrompt !== (target.prompt || '') ? { prompt: cleanedPrompt } : {}),
     });
-    pushToast((remove?'已移除':'已应用')+'「'+label+'」 · '+target.title, 'success');
   };
 
   const handleQuickAssetUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -529,7 +528,6 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
     } else {
       spawnAtCenter('image', { title: asset.name.slice(0, 20), mediaUrl: asset.url, resolution: asset.resolution, status: 'completed' });
     }
-    pushToast(`已将「${asset.name.slice(0, 18)}」加入画布`, 'success');
   };
 
   const railItems: Array<{ id: SidebarTab | 'editor_dock' | 'director3d'; label: string; Icon: React.ComponentType<{ className?: string }> }> = [
@@ -951,7 +949,6 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
                     useStudioStore.getState().pushHistory();
                     updateNode(presetTarget.id, {prompt: [presetTarget.prompt, text].filter(Boolean).join('\n')});
                   }
-                  pushToast(presetTarget ? '镜头已追加到提示词' : '已创建镜头文本节点', 'success');
                 }} />}
                 {plazaTab==='prompt'&&PROMPT_TEMPLATES.map(tpl=>
                   <button key={tpl.title} className="mb-2 w-full rounded-xl bg-white/5 p-3 text-left text-xs" onClick={()=>{
@@ -997,7 +994,6 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
                         onContextMenu={e=>{e.preventDefault();e.stopPropagation();openCharacterMenu({id:c.id,name:c.name,x:Math.min(innerWidth-166,e.clientX),y:Math.min(innerHeight-64,e.clientY)})}}
                         onClick={() => {
                           spawnAtCenter('image', { title: `角色 · ${c.name}`, prompt: c.prompt, mediaUrl: c.imageUrl || undefined });
-                          pushToast(`已将角色「${c.name}」加入画布`, 'success');
                         }}
                         className="relative flex flex-col overflow-hidden rounded-xl border border-white/10 bg-zinc-900 text-left hover:border-sky-400/50"
                       >
@@ -1076,9 +1072,6 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
                                 });
                                 if (selectedNode && (selectedNode.kind === 'image' || selectedNode.kind === 'video')) {
                                   addEdge(skNode.id, selectedNode.id, 'skill', 'Skill 注入');
-                                  pushToast(`已创建并连线「${ps.name}」至「${selectedNode.title}」`, 'success');
-                                } else {
-                                  pushToast(`已将「${ps.name}」放到画布，连线至图片/视频节点即刻生效`, 'success');
                                 }
                               }}
                               className="mt-2 w-full rounded-xl bg-emerald-500/20 py-1.5 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/30"
