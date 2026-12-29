@@ -87,7 +87,7 @@ export function PackButton({action,onDone}:{action:'gallery'|'expressions';onDon
   if(!data?.windows || data[action]&&!pending&&!error)return null;
   return <div className="flex flex-wrap items-center gap-2 text-xs text-sky-300">
     <button className={button} disabled={busy} onClick={()=>start(action)}>
-      {action==='gallery'?'下载并安装图库 · 1.1 GB':'下载并安装表情包 · 56 MB'}
+      {action==='gallery'?'从 GitHub 下载安装 · 1.1 GB':'下载并安装表情包 · 56 MB'}
     </button>
     {(error||pending||data.progress.action===action)&&<span role="status">{message}</span>}
   </div>

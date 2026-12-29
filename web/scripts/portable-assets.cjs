@@ -39,7 +39,7 @@ const names = {
   "model-tag-video.svg": "Film",
   "toolbar-q4-layers.svg": "Layers"
 }
-const plaza = ["anime.webp","art_explosion.webp","blooming.webp","bullet_time.webp","char-chen.webp","char-lin.webp","cinema.webp","closeup.webp","crane.jpg","cyber.webp","dark_magic.webp","docu.webp","fast.webp","fire_breath.webp","four_seasons.webp","golden.webp","guofeng.webp","ice.webp","kiss_camera.webp","linxia-courier.png","locked.jpg","low.webp","noir.webp","orbit.jpg","pastel.webp","push.jpg","rule3.webp","scifi.webp","slomo.webp","slow.webp","spiral_ascent.webp","steady.webp","storm_magic.webp","study-anime.jpg","study-cinema.jpg","study-closeup.jpg","study-cyber.jpg","study-docu.jpg","study-golden.jpg","study-guofeng.jpg","study-ice.jpg","study-low.jpg","study-noir.jpg","study-pastel.jpg","study-rule3.jpg","study-scifi.jpg","study-sym.jpg","study-teal-amber.jpg","study-wide.jpg","sym.webp","teal-amber.webp","track.jpg","truman_show.webp","wide.webp"]
+const plaza = ['char-chen.webp','char-lin.webp','linxia-courier.png']
 const mark = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="512" height="512"><rect width="64" height="64" rx="15" fill="#171821"/><path fill="#85e7fe" d="M17 12h9v16h14V12h9v40h-9V36H26v16h-9z"/></svg>'
 async function build(){
   process.chdir(__dirname+'/../dist')

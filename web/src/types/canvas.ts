@@ -381,6 +381,7 @@ export interface CanvasNode {
   clipDuration?: number;
   batchCount?: number;
   nativeAudio?: boolean;
+  material?: import('../data/material').Material;
   presets?: PresetSelection;
   advanced?: AdvancedGenParams;
   annotations?: string[];
@@ -425,6 +426,8 @@ export interface CanvasEdge {
 }
 
 export interface NodeGroup {
+  padding?:number[];
+  layout?:'grid'|'row'|'column';
   collapsed?:boolean;
   id: string;
   title: string;

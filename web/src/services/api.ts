@@ -588,6 +588,9 @@ export const api = {
   },
 
   startAgentTask: (payload: {
+    chatClient?: string;
+    chatModel?: string;
+    chatEffort?: string;
     sessionId: string;
     userMessageId?: string;
     displayMessage?: string;
@@ -598,6 +601,7 @@ export const api = {
     extraSkillIds?: string[];
   }) =>
     jsonReq<{ ok: boolean; task: AgentTaskSnapshot }>('/api/agent/tasks/start', {
+      headers: {'X-Hig-Chat':'1'},
       method: 'POST',
       body: JSON.stringify(payload),
     }),

@@ -32,10 +32,25 @@ cd Hig-Canvas
 
 - 首次安装需要访问 npm 和 GitHub Releases。CLI 下载超时后仍可在本机编辑，云端生成需要安装成功。
 - 可从 [Higgsfield CLI v1.2.5](https://github.com/higgsfield-ai/cli/releases/tag/v1.2.5) 下载 Windows amd64 压缩包，核对 tools 锁定的官方包内 checksums.json，解压 hf.exe 到项目根目录后重启。根目录版本优先，需自行更新。
-- 原项目的本机预览包、品牌图标和示例视频未随仓库分发。干净安装使用 Lucide 图标和静态占位图。已有本地资源可保留。
+- 素材广场和编辑器共用预览。优先使用 web/public/direction 中已有的文件，缺少时由服务按需匿名请求 LibTV 静态资源，缓存在 server/data/direction-cache。成功缓存后离线可用。首次访问需联网，链接失效或网络不可用时显示占位图。缓存和账号信息不随 Git 分发。资源清单在 server/src/direction.json，不自动同步在线目录。
 
 ## 维护
 
 修改代码后执行 `npm run build` 和 `node --test server/media-reuse.test.mjs server/test-cloud.mjs server/higgsfield-params.test.mjs`。用 `git status` 检查文件，按文件添加并提交，再执行 `git push origin main`。其他用户运行更新脚本即可获取。
 
 基于 Qiyu Studio 修改，保留原 MIT 许可及版权声明，见 [LICENSE](LICENSE)。第三方服务、依赖和素材各自适用其授权条款。
+
+## 可选参考图库
+
+Windows x64 用户打开素材广场的参考图库，点击「从 GitHub 下载安装」。约 1.1 GB，预留 3 GB 磁盘空间。直接从 [弃淤原版发布页](https://github.com/qiyu2040-glitch/qiyu-studio/releases/tag/v2.1.0) 下载，校验后安装到 assets/gallery。中断后点击重试可续传。图库不随 Git 分发。
+
+## 创作助手（可选）
+
+在故事板的「助手设置」中选择一种对话工具，或双击项目根目录的 `assistant.cmd`。首次安装时按提示输入 y。完成登录后回到画布点击「测试对话」，再从发送按钮旁选择助手。测试不会切换助手。助手设置可指定命令行模型 ID，留空使用默认模型。测试只发送一条固定消息，使用对应服务的对话额度。
+
+- Codex 可使用 ChatGPT 账号。已安装桌面版时会尝试直接检测。
+- WorkBuddy 可安装腾讯独立 CodeBuddy Code CLI，按终端提示登录。桌面版登录不保证能复用。
+- TRAE CLI 尝试复用 TRAE 桌面登录。账号必须有 CLI 权限。官方安装程序如有变化，请按 [TRAE 指南](https://docs.trae.cn/cli_get-started-with-trae-cli) 安装。
+- 没有 CLI 时可选「手动对话」，发送后把剪贴板文字粘到外部助手，图片另附，再粘回回复。
+
+实际对话会把请求、部分对话历史、已启用的技能和所选上下文交给选中的服务。开启画布感知会包含画布摘要。Codex 和 TRAE 可附加最多四张已引用的本地图片。每位用户自行登录，勿分享用户配置或 runtime 目录。

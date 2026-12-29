@@ -1,0 +1,36 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><title>导入技能 · Hig 画布</title>
+<style>body{color-scheme:dark;background:#151515;color:#eee;font:15px system-ui;margin:5vh auto;width:min(92%,760px)}input,textarea,button{font:inherit;background:#242424;color:inherit;border:1px solid #444;border-radius:12px;padding:14px;box-sizing:border-box;width:100%;margin:6px 0 18px}textarea{height:42vh;font:14px/1.6 monospace}p{color:#aaa}button{background:#eee;color:#111;cursor:pointer;font-weight:600}output{color:#72e1cd}</style>
+<h2>批量导入 LibTV 技能</h2><p>在技能详情切换到「源码」，复制有权使用的正文。仅保存为本地文字规则，支持粘贴单项正文或批量 JSON，来源标识相同则增量更新。刷新画布后在「LibTV」中查看。</p>
+<details open><summary>网页打包助手 · Edge / Chrome</summary>
+<p><a style="color:#86ddd1" href="/libtv-export.zip" download>下载扩展 ZIP</a>，解压后在浏览器扩展管理页开启开发人员模式，选择「加载解压缩的扩展」并选中含 manifest.json 的目录。</p>
+<p>在 www.libtv.com 打开技能详情，切到源码并收起文件菜单。点击扩展并确认名称，每个技能下载一个 JSON。下方可多选导入。仅支持可见的 Markdown / TXT 源码，不含脚本。同名不同作者请在名称中加上作者区分。</p></details><details><summary>批量格式与文件导入</summary><p>每项包含稳定来源标识 key、名称 name、简介 description、文件数 count 和文件内容 files。仅导入有权使用的文字规则。</p><pre>[{"key":"example-1","name":"示例","count":1,"files":{"SKILL.md":"正文"}}]</pre></details>
+<input type="file" multiple accept=".json,.md,.txt" aria-label="选择多个技能文件"><form><label>技能名称<input id="title" maxlength="100" placeholder="批量导入时留空"></label><label>技能正文<textarea id="body" required placeholder="粘贴 SKILL.md 内容"></textarea></label><button>保存到本机</button></form><output></output>
+<script>
+const form=document.querySelector('form'),result=document.querySelector('output'),area=document.querySelector('#body'),titleField=document.querySelector('#title')
+document.querySelector('[type=file]').onchange=async e=>{
+ try{
+ const rows=[]
+ for(const f of e.target.files){
+ const text=await f.text()
+ if(/\.json$/i.test(f.name))rows.push(...[JSON.parse(text)].flat())
+ else rows.push({key:'file:'+f.name,name:f.name,files:{'SKILL.md':text}})
+ }
+ titleField.value=''
+ area.value=JSON.stringify(rows)
+ }catch{result.textContent='读取失败，请检查文件格式'}
+}
+form.onsubmit=async e=>{
+ e.preventDefault()
+ const name=titleField.value.trim(),body=area.value.trim()
+ const btn=form.querySelector('button')
+ btn.disabled=true
+ try{
+ const rows=name?[{name,key:'paste:'+name,files:{'SKILL.md':body}}]:JSON.parse(body)
+ const res=await fetch('/api/prompt-skills/sync',{method:'POST',headers:{'Content-Type':'application/json','X-Hig-Sync':'1'},body:JSON.stringify(rows)})
+ const data=await res.json()
+ if(!res.ok)throw Error(data.error)
+ result.style.whiteSpace='pre-wrap'
+ result.textContent=data.map(x=>[x.name,x.status,x.reason].filter(Boolean).join(' · ')).join('\n')
+ }catch(err){result.textContent='导入失败，请检查名称和文件格式。'+err.message}finally{btn.disabled=false}
+}
+</script></html>

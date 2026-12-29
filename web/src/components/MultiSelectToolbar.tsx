@@ -1,6 +1,6 @@
+import {exactGroup,groupBox,groupPadding} from '../groupLayout'
 import React, { useEffect, useState } from 'react';
 import {
-  LayoutGrid,
   ChevronDown,
   FolderPlus,
   Copy,
@@ -10,11 +10,6 @@ import {
   ScrollText,
   Clapperboard,
   Plus,
-  AlignStartVertical,
-  AlignStartHorizontal,
-  AlignCenterVertical,
-  Columns,
-  Grid2x2,
   Ungroup,
   Check,
   X,
@@ -23,6 +18,18 @@ import {
 import type { CanvasNode } from '../types/canvas';
 import { useStudioStore } from '../store/studioStore';
 import { api } from '../services/api';
+
+const colors=['#7A7A7A','#E74C3C','#F28A2E','#F4B740','#2ECC71','#08B6DD','#3B82F6','#8B5CF6','#F63B97','#E6E6E6']
+const colorNames=['灰色','红色','橙色','黄色','绿色','青色','蓝色','紫色','粉色','白色']
+const layouts={grid:'宫格排列',row:'水平排列',column:'垂直排列'} as const
+function ArrangementIcon({mode}:{mode:keyof typeof layouts}){
+ return <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+   {mode==='grid'?Array.from({length:9},(_,i)=><rect key={i} x={1+i%3*5} y={1+Math.floor(i/3)*5} width="4" height="4" rx="1.15" opacity={i===4?1:(i===3||i===5) ? 0.7 : 0.32}/>)
+   :<g transform={mode==='column'?'rotate(90 8 8)':undefined}>
+    <path d="M1 8h14" stroke="currentColor" opacity=".5"/><rect x="3" y="3" width="2.5" height="10" rx="1.25"/><rect x="10" y="4" width="2.5" height="8" rx="1.25"/>
+   </g>}
+ </svg>
+}
 
 interface Props {
   selectedNodes: CanvasNode[];
@@ -56,7 +63,7 @@ export const MultiSelectToolbar: React.FC<Props> = ({
   const edges = useStudioStore((s) => s.edges);
   const activeSidebarTab = useStudioStore((s) => s.activeSidebarTab);
 
-  const [openDrop, setOpenDrop] = useState<null | 'align' | 'group' | 'skill'>(null);
+  const [openDrop, setOpenDrop] = useState<null | 'align' | 'color' | 'group' | 'skill'>(null);
   const [skillName, setSkillName] = useState('');
 
   useEffect(() => {
@@ -78,24 +85,29 @@ export const MultiSelectToolbar: React.FC<Props> = ({
     };
   }, [openDrop]);
 
+  const groups=useStudioStore(s=>s.groups)
+  const drag=React.useRef<{x:number,y:number,p:number[],corner:number}|null>(null)
+  const selectionKey=selectedNodes.map(n=>n.id).join('|')
+  useEffect(()=>setOpenDrop(null),[selectionKey])
   if (selectedNodes.length < 2) return null;
 
   const ids = selectedNodes.map((n) => n.id);
-  const minX = Math.min(...selectedNodes.map((n) => n.x)) - 22;
-  const minY = Math.min(...selectedNodes.map((n) => n.y)) - 24;
-  const maxX = Math.max(...selectedNodes.map((n) => n.x + n.width)) + 22;
-  const maxY = Math.max(...selectedNodes.map((n) => n.y + n.height + 28)) + 16;
-
+  const group=exactGroup(groups,ids)
+  const {x:minX,y:minY,width,height}=groupBox(selectedNodes,group)
+  const maxX=minX+width,maxY=minY+height
+  function patchGroup(patch:Partial<import('../types/canvas').NodeGroup>){
+    useStudioStore.setState(s=>({groups:s.groups.map(g=>g.id===group?.id?{...g,...patch}:g)}))
+  }
   const boxLeft = panX + minX * zoom;
   const boxTop = panY + minY * zoom;
   const boxW = (maxX - minX) * zoom;
   const boxH = (maxY - minY) * zoom;
 
   const minSafeLeft = activeSidebarTab ? 392 : 74;
-  const estimatedBarW = Math.min(720, window.innerWidth - minSafeLeft - 16);
+  const estimatedBarW = Math.min(group?536:740, window.innerWidth - minSafeLeft - 16);
   const idealBarLeft = boxLeft + boxW / 2 - estimatedBarW / 2;
   const barLeft = Math.max(minSafeLeft, Math.min(idealBarLeft, window.innerWidth - estimatedBarW - 16));
-  const barTop = Math.max(58, Math.min(boxTop - 56, window.innerHeight - 104));
+  const barTop = Math.max(58, Math.min(boxTop - (group?70:50), window.innerHeight - 104));
 
   const hasGrouped = selectedNodes.some((n) => Boolean(n.groupId));
   const chainableCount = selectedNodes.filter((n) => n.kind === 'video' || n.kind === 'image').length;
@@ -173,8 +185,23 @@ export const MultiSelectToolbar: React.FC<Props> = ({
       {/* Dashed Selection Bounding Frame (Screen Space overlay synced to World) */}
       <div
         style={{ left: boxLeft, top: boxTop, width: boxW, height: boxH }}
-        className="pointer-events-none fixed z-20 rounded-[18px] border border-dashed border-white/30 bg-white/[0.02]"
+        className={'pointer-events-none fixed z-20 '+(group?'':'rounded-[12px] border border-dashed border-white/50 bg-white/[0.05]')}
       >
+        {group&&!group.collapsed&&[0,1,2,3].map(corner=><button key={corner} type="button" aria-label="调整分组边界"
+          className="group-corner" style={{left:corner%2?'100%':0,top:corner>1?'100%':0,cursor:corner===0||corner===3?'nwse-resize':'nesw-resize'}}
+          onPointerDown={e=>{
+            if(e.button!==0)return
+            e.preventDefault();e.stopPropagation();e.currentTarget.setPointerCapture(e.pointerId)
+            useStudioStore.getState().pushHistory()
+            drag.current={x:e.clientX,y:e.clientY,p:group.padding??groupPadding,corner}
+          }} onPointerMove={e=>{
+            const d=drag.current
+            if(!d||d.corner!==corner)return
+            const p=[...d.p],i=corner%2?2:0,j=corner>1?3:1
+            p[i]=Math.max(12,p[i]+(i===0?-1:1)*(e.clientX-d.x)/zoom)
+            p[j]=Math.max(12,p[j]+(j===1?-1:1)*(e.clientY-d.y)/zoom)
+            patchGroup({padding:p})
+          }} onLostPointerCapture={()=>{drag.current=null}}/>)}
         {/* External Right `+` Port on selection frame */}
         <button
           type="button"
@@ -192,47 +219,39 @@ export const MultiSelectToolbar: React.FC<Props> = ({
 
       {/* LibTV Multi-Selection Floating Action Pill Bar */}
       <div
-        style={{ left: barLeft, top: barTop, maxWidth: `calc(100vw - ${minSafeLeft + 16}px)` }}
+        style={{ left: barLeft, top: barTop, width:estimatedBarW, maxWidth: `calc(100vw - ${minSafeLeft + 16}px)` }}
         onMouseDown={(e) => e.stopPropagation()}
         onDoubleClick={(e) => e.stopPropagation()}
-        className="fixed z-[38] flex items-center gap-1 rounded-full border border-white/[0.11] bg-[#1C1C1E]/95 px-2 py-1.5 text-[12px] text-zinc-200 shadow-[0_18px_48px_rgba(0,0,0,0.68)] backdrop-blur-2xl"
+        className="selection-bar fixed z-[38] flex items-center text-[12px] text-zinc-200"
+        data-grouped={!!group}
       >
-        {/* 1. Align / Arrange Dropdown (:::) */}
-        <div className="relative" data-ms-drop="align">
-          <button
-            type="button"
-            onClick={() => setOpenDrop(openDrop === 'align' ? null : 'align')}
-            title="对齐与自动排列选中节点"
-            className="flex h-8 items-center gap-1 rounded-full px-2.5 text-zinc-300 transition-colors hover:bg-white/[0.09] hover:text-white"
-          >
-            <LayoutGrid className="h-3.5 w-3.5" />
-            <ChevronDown className="h-3 w-3 text-zinc-500" />
+        {group&&<div data-ms-drop="color" className="relative">
+          <button title="分组颜色" aria-label="分组颜色" aria-expanded={openDrop==='color'} onClick={()=>setOpenDrop(openDrop==='color'?null:'color')}>
+            <span className="group-tint" style={{background:group.color?.startsWith('#')?group.color:colors[0]}}/>
           </button>
-          {openDrop === 'align' && (
-            <div className="absolute left-0 top-[calc(100%+8px)] z-50 w-[164px] rounded-[14px] libtv-glass p-1.5 text-[12px]">
-              {[
-                { k: 'left' as const, label: '左对齐', Icon: AlignStartVertical },
-                { k: 'top' as const, label: '顶部对齐', Icon: AlignStartHorizontal },
-                { k: 'centerX' as const, label: '水平居中', Icon: AlignCenterVertical },
-                { k: 'row' as const, label: '横向整齐排列', Icon: Columns },
-                { k: 'grid' as const, label: '网格整齐排列', Icon: Grid2x2 },
-              ].map(({ k, label, Icon }) => (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => { alignSelected(k); setOpenDrop(null); }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-zinc-200 hover:bg-white/[0.08]"
-                >
-                  <Icon className="h-3.5 w-3.5 text-zinc-400" />
-                  <span>{label}</span>
-                </button>
-              ))}
-            </div>
-          )}
+          {openDrop==='color'&&<div className="group-popup group-colors">
+            {colors.map((color,i)=><button type="button" key={color} aria-label={colorNames[i]} aria-pressed={group.color===color}
+              style={{backgroundColor:color}} onClick={()=>{
+                if(group.color!==color){useStudioStore.getState().pushHistory();patchGroup({color})}
+                setOpenDrop(null)
+              }}/>)}
+          </div>}
+        </div>}
+        <div className="relative" data-ms-drop="align">
+          <button aria-label="排列方式" aria-expanded={openDrop==='align'} onClick={()=>setOpenDrop(openDrop==='align'?null:'align')}>
+            <ArrangementIcon mode={group?.layout||'grid'}/><ChevronDown size={12} className={openDrop==='align'?'rotate-180':''}/>
+          </button>
+          {openDrop==='align'&&<div className="group-popup group-arrange">
+            {(Object.keys(layouts) as Array<keyof typeof layouts>).map(mode=>
+              <button key={mode} onClick={()=>{alignSelected(mode);setOpenDrop(null)}}>
+                <ArrangementIcon mode={mode}/>{layouts[mode]}
+              </button>)}
+          </div>}
         </div>
-
         <div className="h-4 w-px bg-white/[0.09]" />
 
+        {group?<><button disabled={!chainableCount} onClick={()=>runSelectedChain(ids)} title="按连线顺序生成，可能消耗积分"><Play size={15}/>整组执行</button>
+          <button onClick={ungroupSelected}><Ungroup size={15}/>解组</button></>:<>
         {/* 2. 保存到资产 */}
         <button
           type="button"
@@ -254,15 +273,15 @@ export const MultiSelectToolbar: React.FC<Props> = ({
         </button>
 
         {/* 4. 打组 v (with sky-blue dot) */}
-        <div className="relative" data-ms-drop="group">
+        <div className="relative" data-ms-drop="group" style={{display:"flex"}}>
           <button
             type="button"
-            onClick={() => setOpenDrop(openDrop === 'group' ? null : 'group')}
+            onClick={groupSelected}
             className="relative flex h-8 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-zinc-200 transition-colors hover:bg-white/[0.09] hover:text-white"
           >
             <Group className="h-3.5 w-3.5 text-zinc-400" />
             <span>打组</span>
-            <ChevronDown className="h-3 w-3 text-zinc-500" />
+            </button><button title="分组选项" onClick={()=>setOpenDrop(openDrop==='group'?null:'group')}><ChevronDown size={12}/>
             <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-sky-400" />
           </button>
           {openDrop === 'group' && (
@@ -284,10 +303,13 @@ export const MultiSelectToolbar: React.FC<Props> = ({
                 <Ungroup className="h-3.5 w-3.5 text-zinc-400" />
                 <span>取消打组</span>
               </button>
+              {chainableCount>=2&&<button type="button" className="flex w-full items-center gap-2 rounded-lg p-2 hover:bg-white/10"
+                onClick={()=>{setOpenDrop(null);runSelectedChain(ids)}}><Play size={14}/>串行渲染</button>}
             </div>
           )}
         </div>
 
+        </>}
         {/* 5. 下载 / 导出 */}
         <button
           type="button"
@@ -300,6 +322,7 @@ export const MultiSelectToolbar: React.FC<Props> = ({
 
         <div className="h-4 w-px bg-white/[0.09]" />
 
+        {!group&&<>
         {/* 6. 添加到Chat */}
         <button
           type="button"
@@ -311,6 +334,7 @@ export const MultiSelectToolbar: React.FC<Props> = ({
           <span>添加到Chat</span>
         </button>
 
+        </>}
         {/* 7. 创建为Skill */}
         <div className="relative" data-ms-drop="skill">
           <button
@@ -319,7 +343,7 @@ export const MultiSelectToolbar: React.FC<Props> = ({
             className="flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-zinc-200 transition-colors hover:bg-white/[0.09] hover:text-white"
           >
             <ScrollText className="h-3.5 w-3.5 text-zinc-400" />
-            <span>创建为Skill</span>
+            <span>{group?'保存为 Skill':'创建为Skill'}</span>
           </button>
           {openDrop === 'skill' && (
             <div className="absolute right-0 top-[calc(100%+10px)] z-50 w-[264px] rounded-[16px] libtv-glass p-3 text-[12px]">
@@ -354,19 +378,6 @@ export const MultiSelectToolbar: React.FC<Props> = ({
             </div>
           )}
         </div>
-
-        {/* 8. Cyan Primary Pill: 一键拓扑串行渲染 */}
-        {chainableCount >= 2 && (
-          <button
-            type="button"
-            onClick={() => runSelectedChain(ids)}
-            title="按连线拓扑顺序逐段渲染，上段视频尾帧自动接续下段首帧"
-            className="ml-1 flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full bg-gradient-to-r from-sky-400 to-cyan-300 px-3.5 text-[12px] font-semibold text-zinc-950 shadow transition-opacity hover:opacity-95"
-          >
-            <Play className="h-3.5 w-3.5 fill-current" />
-            <span>串行渲染 ({chainableCount})</span>
-          </button>
-        )}
 
         {/* 9. White Primary Pill: 去剪辑 */}
         <button

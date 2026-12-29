@@ -1,3 +1,4 @@
+import { installGallery } from './galleryDownload.js'
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -14,7 +15,9 @@ export function maintenance(app,{queueManager:q,agentTaskManager:agent,comfyBrid
     return q.running || q.jobs.some(j=>['queued','running'].includes(j.status))
       || agent.tasks.some(t=>t.status==='running');
   }
+  let galleryProgress
   function progress(){
+    if(galleryProgress)return galleryProgress
     let state;
     try { state=JSON.parse(fs.readFileSync(statusFile,'utf8')); }catch {}
     if (live && state?.pid!==live.pid) return {phase:'busy',message:'正在启动维护程序…',action:live.action};
@@ -60,6 +63,16 @@ export function maintenance(app,{queueManager:q,agentTaskManager:agent,comfyBrid
     if(process.platform!=='win32'||process.arch!=='x64')return res.status(400).json({error:'自动维护支持 Windows x64。'});
     if(live||stopping||progress().phase==='busy')return res.status(409).json({error:'正在进行另一项维护操作。'});
     if(['repair','update','rollback'].includes(action) && busy())return res.status(409).json({error:'请先等待渲染队列及创作任务完成。'});
+    if(action==='gallery'){
+      if(exists('assets/gallery/index.json')||exists('server/data/gallery/index.json'))
+        return res.status(409).json({error:'图库已安装，请重新打开参考图库。'})
+      const report=(message,phase='busy')=>{galleryProgress={action,message,phase}}
+      report('正在准备下载…')
+      void installGallery(root,report).then(()=>report('图库已安装','done'),
+        err=>report('安装失败，可点击重试。'+err.message.slice(0,120),'error'))
+      return res.json({ok:true})
+    }
+    galleryProgress=undefined
     const key=randomUUID();
     try{
       fs.mkdirSync(work,{recursive:true});

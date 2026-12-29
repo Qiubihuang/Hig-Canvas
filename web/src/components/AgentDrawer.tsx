@@ -1,7 +1,8 @@
+import {ChatSkills} from './ChatSkills'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   X,
-  ArrowUp,
+  ArrowUp, CodeXml, Hexagon, Cloud, Triangle,
   ArrowRight,
   Sparkles,
   Loader2,
@@ -24,7 +25,7 @@ import {
   Minus,
   Plus,
   Box,
-  ImagePlus,
+  BookMarked,
   Hand,
   Clapperboard,
   FileText,
@@ -55,9 +56,24 @@ interface AgentActionItem {
   payload: Record<string, unknown>;
 }
 
+function ReplyText({text}:{text:string}) {
+  const inline = (line:string) => line.split(/(\*\*[^*]+\*\*)/g).map((part,i) =>
+    part.startsWith('**') && part.endsWith('**') ? <strong key={i} className="font-semibold text-white">{part.slice(2,-2)}</strong> : part)
+  return <div className="space-y-3">{text.trim().split(/\n\s*\n/).map((block,i)=>
+    <div key={i} className="space-y-1">{block.split('\n').map((line,j)=>{
+      const item = line.match(/^\s*[-*•]\s+(.+)/)
+      if(item) return <div key={j} className="flex gap-2"><span aria-hidden>•</span><span className="min-w-0">{inline(item[1])}</span></div>
+      if(/^#{1,6}\s/.test(line)) return <div key={j} className="font-semibold text-white">{inline(line.replace(/^#+\s+/,''))}</div>
+      return <div key={j}>{inline(line)}</div>
+    })}</div>
+  )}</div>
+}
+
 interface ChatMsg {
+  skillNames?: string[];
   id: string;
   taskId?: string;
+  adviceOnly?: boolean;
   role: 'user' | 'assistant';
   text: string;
   thinking?: string;
@@ -114,7 +130,7 @@ const VIRAL_ORIGINAL_PRESETS = [
     skillId: 'storyboard_cinema_h3',
     label: '电影写实短片',
     desc: '35mm 电影质感 · 三幕弧光与声画同步',
-    prompt: '请按电影写实叙事风格，帮我原创一部 30 秒（6 镜）高质感悬疑短片：先设定统一主角与场景光影，再生成可直接一键搭建画布的 MiniMax H3 分镜流水线。主题：',
+    prompt: '请按电影写实叙事风格，帮我原创一部 30 秒（6 镜）高质感悬疑短片：先设定统一主角与场景光影，再生成可用于画布的分镜脚本。主题：',
   },
   {
     skillId: 'storyboard_manju_fast',
@@ -167,8 +183,9 @@ function formatSessionTime(ts: number): string {
   return `${d.getMonth() + 1}/${d.getDate()} ${hh}:${mm}`;
 }
 
-export const AgentDrawer: React.FC = () => {
-  const agentOpen = useStudioStore((s) => s.agentOpen);
+export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false}) => {
+  const mcpEditing=useStudioStore(s=>s.mcpEditing)
+  const agentOpen = useStudioStore((s) => s.agentOpen) || storyboard;
   const setAgentOpen = useStudioStore((s) => s.setAgentOpen);
   const setAgentRunning = useStudioStore((s) => s.setAgentRunning);
   const agentPickMode = useStudioStore((s) => s.agentPickMode);
@@ -178,7 +195,6 @@ export const AgentDrawer: React.FC = () => {
   const selectedNodeIds = useStudioStore((s) => s.selectedNodeIds);
   const assets = useStudioStore((s) => s.assets);
   const customWorkflows = useStudioStore((s) => s.customWorkflows);
-  const comfy = useStudioStore((s) => s.comfy);
   const agentAttachedNodeIds = useStudioStore((s) => s.agentAttachedNodeIds);
   const agentAttachedAssets = useStudioStore((s) => s.agentAttachedAssets);
   const attachNodesToAgent = useStudioStore((s) => s.attachNodesToAgent);
@@ -241,6 +257,90 @@ export const AgentDrawer: React.FC = () => {
   const [mentionCursor, setMentionCursor] = useState(0);
 
   // Streaming & persistent background task state (survives F5 page reload!)
+  const [clients,setClients]=useState<{id:string,label:string,installed:boolean}[]>([])
+  const [choice,choose]=useState(()=>localStorage.getItem('hig.chatClient')||'')
+  const [refreshKey,refreshClients]=useState(0)
+  const [clientStatus,statusFor]=useState<Record<string,string>>({})
+  const [clientTesting,setClientTesting]=useState('')
+  const [apiOpen,setApiOpen]=useState(false)
+  const [models,setModels]=useState<Record<string,string>>(()=>Object.fromEntries(
+    ['codex','workbuddy','trae'].map(id=>[id,localStorage.getItem('hig.model.'+id)||''])
+  ))
+  const [efforts,setEfforts]=useState<Record<string,string>>(()=>Object.fromEntries(Object.keys(models).map(id=>[id,localStorage.getItem('hig.effort.'+id)||''])))
+  const [platform,openPlatform]=useState('')
+  type Catalog={time:number,items:{id:string,efforts:string[]}[]}
+  const [lists,setLists]=useState<Record<string,Catalog>>(()=>{
+    const data:Record<string,Catalog>={}
+    for(const id of Object.keys(models)){
+      try{
+        const saved=JSON.parse(localStorage.getItem('hig.catalog.v1.'+id)||'null')
+        if(saved?.items?.length&&saved.items.every((m:any)=>typeof m.id==='string'&&Array.isArray(m.efforts)))data[id]=saved
+      }catch{}
+    }
+    return data
+  })
+  const pending=useRef(new Set<string>())
+  const [loading,setLoading]=useState<Record<string,boolean>>({})
+  const [failed,setFailed]=useState<Record<string,boolean>>({})
+  const catalog=lists[platform]?.items
+  const [draftModel,draft]=useState('')
+  const [leftward,setLeftward]=useState(true)
+  const [compact,setCompact]=useState(false)
+  const [edge,setEdge]=useState(0)
+  const [levelTop,setLevelTop]=useState(0)
+  const delay=useRef<number>()
+  function cancelHover(){window.clearTimeout(delay.current)}
+  useEffect(()=>cancelHover,[])
+  async function readModels(id:string,refresh=false){
+    if(!id||pending.current.has(id)||(!refresh&&Date.now()-lists[id]?.time<1800000))return
+    pending.current.add(id)
+    setLoading(v=>({...v,[id]:true}))
+    try{
+      const res=await fetch('/api/agent/clients/'+id+'/models'+(refresh?'?refresh=1':''),{signal:AbortSignal.timeout(20000)})
+      const items=await res.json()
+      if(!res.ok||!Array.isArray(items)||!items.length)throw Error()
+      const value={items,time:Date.now()}
+      setLists(v=>({...v,[id]:value}))
+      setFailed(v=>({...v,[id]:false}))
+      try{localStorage.setItem('hig.catalog.v1.'+id,JSON.stringify(value))}catch{}
+    }catch{setFailed(v=>({...v,[id]:true}))}
+    finally{pending.current.delete(id);setLoading(v=>({...v,[id]:false}))}
+  }
+  const levels:Record<string,string>={minimal:'极低',low:'低',medium:'中',high:'高',xhigh:'极高',max:'最大',ultra:'超高'}
+  function saveEffort(id:string,value:string){
+    setEfforts(prev=>({...prev,[id]:value}))
+    localStorage.setItem('hig.effort.'+id,value)
+  }
+  async function manageClient(id:string,action:'setup'|'test'){
+    if(clientTesting)return
+    setClientTesting(id)
+    statusFor(prev=>({...prev,[id]:action==='test'?'等待回复…':'正在打开…'}))
+    try{
+      const response=await fetch('/api/agent/clients/'+id+'/'+action,{method:'POST',headers:{'Content-Type':'application/json','X-Hig-Chat':'1'},body:JSON.stringify({model:models[id],effort:efforts[id]})})
+      const result=await response.json()
+      statusFor(prev=>({...prev,[id]:result.message||result.error||'请重启画布服务'}))
+    }catch{statusFor(prev=>({...prev,[id]:'连接失败，请重启画布后台或双击 assistant.cmd'}))}
+    finally{setClientTesting('');refreshClients(n=>n+1)}
+  }
+  useEffect(()=>{
+    if(!agentOpen||subView!=='api')return
+    const refresh=()=>refreshClients(n=>n+1)
+    window.addEventListener('focus',refresh)
+    const timer=setInterval(refresh,8000)
+    return ()=>{window.removeEventListener('focus',refresh);clearInterval(timer)}
+  },[agentOpen,subView])
+  const [bridgeError,bridgeFail]=useState(false)
+  const [paste,setPaste]=useState(false)
+  useEffect(()=>{
+    if(!agentOpen)return
+    const c=new AbortController()
+    fetch('/api/agent/clients',{signal:c.signal}).then(r=>r.json()).then(data=>{
+      if(!Array.isArray(data.clients))throw Error()
+      setClients(data.clients)
+      bridgeFail(false)
+    }).catch(()=>{if(!c.signal.aborted)bridgeFail(true)})
+    return ()=>c.abort()
+  },[agentOpen,refreshKey])
   const [busy, setBusy] = useState(false);
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const [activeTaskSessionId, setActiveTaskSessionId] = useState<string | null>(null);
@@ -284,6 +384,9 @@ export const AgentDrawer: React.FC = () => {
   const drawerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const msgEndRef = useRef<HTMLDivElement>(null);
+  const [library,showLibrary]=useState(false)
+  const [adviceOnly,setAdviceOnly]=useState(()=>localStorage.getItem('hig.adviceOnly')==='true')
+  const [handMenu,showHand]=useState(false)
   const skillUploadRef = useRef<HTMLInputElement>(null);
   const universalUploadRef = useRef<HTMLInputElement>(null);
   const storyUploadRef = useRef<HTMLInputElement>(null);
@@ -357,7 +460,7 @@ export const AgentDrawer: React.FC = () => {
       if (target?.closest('[data-agent-toggle]') || target?.closest('[data-keep-agent]')) return;
       if (sessionMenuOpen) setSessionMenuOpen(false);
       if (mentionOpen) setMentionOpen(false);
-      if (docked || agentPickMode) return;
+      if (storyboard || docked || agentPickMode) return;
       setAgentOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
@@ -370,7 +473,7 @@ export const AgentDrawer: React.FC = () => {
         setAgentPickMode(false);
       } else if (subView !== 'chat') {
         setSubView('chat');
-      } else if (!docked) {
+      } else if (!storyboard && !docked) {
         setAgentOpen(false);
       }
     };
@@ -380,7 +483,7 @@ export const AgentDrawer: React.FC = () => {
       window.removeEventListener('mousedown', onOutside, true);
       window.removeEventListener('keydown', onKey);
     };
-  }, [agentOpen, docked, agentPickMode, subView, mentionOpen, sessionMenuOpen, setAgentOpen, setAgentPickMode]);
+  }, [storyboard, agentOpen, docked, agentPickMode, subView, mentionOpen, sessionMenuOpen, setAgentOpen, setAgentPickMode]);
 
   useEffect(() => {
     msgEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -411,7 +514,7 @@ export const AgentDrawer: React.FC = () => {
             provider: res.provider,
             usedFallback: res.usedFallback,
             fallbackReason: res.fallbackReason,
-            actions: res.actions || [],
+            actions: s.messages[s.messages.length-1]?.adviceOnly ? [] : res.actions || [],
             appliedKeys: {},
           };
           return {
@@ -469,6 +572,7 @@ export const AgentDrawer: React.FC = () => {
             try {
               localStorage.removeItem(ACTIVE_TASK_STORAGE_KEY);
             } catch {}
+            appendAssistantResultToSession(targetSessionId,taskId,{reply:errMsg,provider:'system',actions:[]})
             pushToast(errMsg, 'error');
           },
           onDone: (res) => {
@@ -584,9 +688,11 @@ export const AgentDrawer: React.FC = () => {
     setMcpLoading(true);
     try {
       const res = await api.getMcpServers();
-      setMcpServers(res.servers || []);
+      setMcpServers(res.servers || [])
+      setEndpoint(res.studioMcpEndpoint)
+      setMcpError(false)
     } catch {
-      // keep existing list
+      setMcpError(true)
     } finally {
       setMcpLoading(false);
     }
@@ -603,12 +709,8 @@ export const AgentDrawer: React.FC = () => {
     [mcpServers]
   );
 
-  const qiyuMcpEndpointUrl = useMemo(() => {
-    if (typeof window !== 'undefined' && window.location?.origin) {
-      return `${window.location.origin}/api/mcp/endpoint`;
-    }
-    return 'http://127.0.0.1:3090/api/mcp/endpoint';
-  }, []);
+  const [endpoint,setEndpoint]=useState('')
+  const [mcpError,setMcpError]=useState(false)
 
   const handleSaveMcpServer = async () => {
     const cleanName = mcpName.trim();
@@ -805,9 +907,189 @@ export const AgentDrawer: React.FC = () => {
     }
   }, [mentionCandidates.length, mentionCursor]);
 
-  if (!agentOpen) return null;
 
-  const isApiConnected = Boolean(llmConfig?.enabled && (llmConfig?.hasApiKey || cfgApiKey.trim()));
+
+  const isApiConnected = Boolean(llmConfig?.enabled && llmConfig?.hasApiKey)
+  const chatClient=choice||(isApiConnected?'api':clients.find(c=>c.installed)?.id||'manual')
+  const currentClient=clients.find(c=>c.id===chatClient)
+  const assistantNames:Record<string,string>={codex:'Codex',workbuddy:'WorkBuddy',trae:'TRAE',manual:'手动对话',offline:'离线规则',api:'自建 API'}
+  const assistantLabel=(id:string)=>assistantNames[id]+(id==='api'?' · '+(isApiConnected?llmConfig?.model:'未配置'):
+    models[id]?' · '+models[id]+(efforts[id]?' · '+levels[efforts[id]]:''):'')
+  function switchClient(id:string){
+    choose(id)
+    localStorage.setItem('hig.chatClient',id)
+    setPaste(false)
+    if(id==='api'&&!isApiConnected){setApiOpen(true);setSubView('api')}
+  }
+  const modelMenu=useRef<HTMLDivElement>(null)
+  const closingMenu=useRef(false)
+  const modelTrigger=useRef<HTMLButtonElement>(null)
+  const [menuOpen,setMenuOpen]=useState(false)
+  useEffect(()=>{
+    if(!menuOpen)return
+    if(!modelMenu.current){setMenuOpen(false);return}
+    const close=()=>modelMenu.current?.hidePopover()
+    const scroll=(e:Event)=>{if(!modelMenu.current?.contains(e.target as Node))close()}
+    window.addEventListener('resize',close)
+    window.addEventListener('scroll',scroll,true)
+    if(busy||!agentOpen||subView!=='chat')close()
+    return ()=>{window.removeEventListener('resize',close);window.removeEventListener('scroll',scroll,true)}
+  },[menuOpen,busy,agentOpen,subView])
+  useEffect(()=>{
+    if(agentOpen)return
+    setMenuOpen(false)
+    setMentionOpen(false)
+    setSessionMenuOpen(false)
+    showLibrary(false)
+  },[agentOpen])
+  if(!agentOpen)return null
+
+  function picker(){
+    const options=catalog?.find(m=>m.id===draftModel)?.efforts||[]
+    const badge=(id:string)=>{
+      const Icon=id==='codex'?Hexagon:id==='workbuddy'?CodeXml:id==='trae'?Triangle:id==='api'?Cloud:Sparkles
+      const tone=id==='workbuddy'?'text-blue-300':id==='trae'?'text-emerald-300':id==='api'?'text-violet-300':'text-white'
+      return <Icon className={'h-4 w-4 shrink-0 '+tone} strokeWidth={2.2}/>
+    }
+    const panel='flex flex-col overflow-auto rounded-2xl border border-white/10 bg-[#242424] p-1.5 shadow-[0_10px_36px_#0008] max-h-[72vh]'
+    const row='flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] leading-5 transition-colors hover:bg-white/10 focus-visible:bg-white/10 disabled:opacity-40'
+    const tick=<Check className="h-4 w-4 shrink-0 text-teal-300"/>
+    const modelLabel=chatClient==='api'?(isApiConnected?llmConfig?.model:'配置 API'):
+      chatClient in models?models[chatClient]||'自动选择':assistantNames[chatClient]
+    function later(fn:()=>void){cancelHover();delay.current=window.setTimeout(fn,115)}
+    function browse(id:string){
+      cancelHover();openPlatform(id);draft('');void readModels(id)
+    }
+    function preview(id:string,y:number){
+      cancelHover();draft(id);setLevelTop(Math.max(8,Math.min(innerHeight-334,y-54)))
+    }
+    function apply(id:string,model:string,effort:string){
+      cancelHover()
+      if(id!=='api'){
+        setModels(prev=>({...prev,[id]:model}))
+        localStorage.setItem('hig.model.'+id,model)
+        saveEffort(id,effort)
+        statusFor(prev=>({...prev,[id]:''}))
+      }
+      modelMenu.current?.hidePopover()
+      modelTrigger.current?.focus()
+      switchClient(id)
+    }
+    function toggle(){
+      const menu=modelMenu.current,anchor=modelTrigger.current
+      if(!menu||!anchor)return
+      if(menu.matches(':popover-open')){menu.hidePopover();return}
+      const rect=anchor.getBoundingClientRect()
+      const left=rect.right>innerWidth/2
+      const small=innerWidth<660||window.matchMedia('(hover: none)').matches
+      const x=small?Math.max(8,Math.min(innerWidth-268,rect.right-260)):left?Math.max(426,rect.right-200):Math.min(innerWidth-626,rect.left)
+      setCompact(small)
+      setLeftward(left)
+      setEdge(x)
+      Object.assign(menu.style,{left:x+'px',bottom:Math.max(8,Math.min(innerHeight-230,innerHeight-rect.top+6))+'px'})
+      cancelHover()
+      openPlatform('')
+      draft('')
+      menu.showPopover()
+      setMenuOpen(true)
+      menu.ontoggle=()=>setMenuOpen(menu.matches(':popover-open'))
+      menu.querySelector<HTMLButtonElement>('button[aria-pressed=true]:enabled')?.focus({preventScroll:true})
+      if(!menu.contains(document.activeElement))menu.querySelector<HTMLButtonElement>('button:enabled')?.focus()
+    }
+    return <>
+      <button type="button" ref={modelTrigger} aria-haspopup="menu" aria-expanded={menuOpen} disabled={busy}
+        title={assistantLabel(chatClient)+' · '+chatHint}
+        onPointerDown={()=>{closingMenu.current=!!modelMenu.current?.matches(':popover-open')}}
+        onClick={e=>{if(!e.detail||!closingMenu.current)toggle();closingMenu.current=false}}
+        onMouseDown={e=>e.preventDefault()}
+        className="flex min-w-0 items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium text-zinc-100 transition-colors hover:bg-white/[.08] aria-expanded:bg-white/10 disabled:opacity-60">
+        {badge(chatClient)}<span className="truncate">{modelLabel}</span>
+      </button>
+      <div ref={modelMenu} {...{popover:'auto'}} aria-label="选择对话模型"
+        className="fixed inset-auto m-0 overflow-visible border-0 bg-transparent p-0 text-white"
+        style={{width:compact?260:200,maxWidth:'95vw'}}
+        onKeyDown={e=>{
+          e.stopPropagation()
+          if(e.key==='Escape'||e.key==='Tab'){modelMenu.current?.hidePopover();modelTrigger.current?.focus();return}
+          if(!['ArrowUp','ArrowDown','Home','End'].includes(e.key))return
+          e.preventDefault()
+          const items=Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'))
+          const index=items.indexOf(document.activeElement as HTMLButtonElement)
+          items[e.key==='Home'?0:e.key==='End'?items.length-1:(index+(e.key==='ArrowDown'?1:-1)+items.length)%items.length]?.focus()
+        }}>
+        {(!compact||!platform)&&<div className={panel}>
+          <div className="px-3 py-2 text-[11px] text-zinc-400">对话助手</div>
+          {['codex','workbuddy','trae','api'].map(id=>{
+            const missing=id!=='api'&&!clients.some(c=>c.id===id&&c.installed)
+            return <div key={id} className="flex items-center"><button type="button" disabled={missing||busy}
+              onKeyDown={e=>{if(id!=='api'&&e.key==='ArrowRight'){e.preventDefault();browse(id)}}} aria-pressed={id===chatClient}
+              onPointerEnter={e=>{if(e.pointerType==='mouse'&&!compact)later(()=>browse(missing||id==='api'?'':id))}}
+              onClick={()=>{
+                cancelHover()
+                modelMenu.current?.hidePopover()
+                modelTrigger.current?.focus()
+                switchClient(id)
+              }}
+              className={row+(platform===id?' bg-white/10':'')+(id==='api'?' border-t border-white/10':'')}>
+              {badge(id)}{assistantNames[id]}<span className="ml-auto"/>
+              {id===chatClient&&tick}{missing&&'未安装'}
+            </button>
+            {compact&&!missing&&id!=='api'&&<button type="button" className="shrink-0 rounded-lg px-2 py-2 text-xs text-zinc-400 hover:bg-white/10" onClick={()=>browse(id)}>选型号</button>}
+            </div>
+          })}
+        </div>}
+        {platform&&<div key={platform} onPointerEnter={cancelHover} className={panel}
+          style={compact?{}:{position:'absolute',bottom:0,width:254,left:leftward?-254:200,maxHeight:'min(480px,65vh)'}}>
+          <div className="flex items-center gap-2 px-2 py-1 text-xs text-zinc-300">
+            {compact&&<button onClick={()=>browse('')}>返回</button>}{badge(platform)}{assistantNames[platform]}
+            <button type="button" disabled={loading[platform]} className="ml-auto rounded-lg p-1.5 hover:bg-white/10" title="刷新模型列表" onClick={()=>readModels(platform,true)}>
+              <RefreshCw className={'h-3.5 w-3.5 '+(loading[platform]?'animate-spin':'')}/>
+            </button>
+          </div>
+          {failed[platform]&&<p className="p-2 text-xs text-amber-300">{catalog?'刷新失败，使用缓存':'读取失败，请刷新或在设置中填写型号'}</p>}
+          {!catalog&&loading[platform]&&<p className="p-2 text-xs text-zinc-400">正在读取型号…</p>}
+          <div className="min-h-0 overflow-y-auto" style={{scrollbarWidth:'thin',colorScheme:'dark'}} onScroll={()=>{cancelHover();draft('')}}>
+            {Array.from(new Set(['',...(catalog||[]).map(m=>m.id),...(models[platform]?[models[platform]]:[])])).map(id=>{
+              const has=catalog?.some(m=>m.id===id&&m.efforts.length)
+              return <button key={id} type="button" className={row+(id&&draftModel===id?' bg-white/10':'')} title={id}
+                onPointerEnter={e=>{if(e.pointerType==='mouse'&&!compact){const y=e.currentTarget.getBoundingClientRect().top;later(()=>preview(id,y))}}}
+                onClick={e=>{if(has&&(compact||!e.detail||draftModel!==id))preview(id,e.currentTarget.getBoundingClientRect().top)
+                  else apply(platform,id,has&&id===models[platform]?efforts[platform]:'')}}>
+                <span className="truncate">{id||'自动选择'}</span><span className="ml-auto"/>
+                {models[platform]===id&&tick}
+              </button>
+            })}
+          </div>
+          {!!options.length&&<div className={panel} onPointerEnter={cancelHover}
+            style={compact?{maxHeight:'26vh',flexShrink:0}:{position:'fixed',left:edge+(leftward?-418:454),top:levelTop,width:164,maxHeight:'90vh'}}>
+            <div className="truncate px-2 py-1 text-[11px] text-zinc-400" title={draftModel}>{draftModel}</div>
+            <div className="px-2 pb-1 text-xs text-zinc-200">思考强度</div>
+            {['',...options].map(level=><button key={level} type="button" title={level} className={row+' shrink-0'} onClick={()=>apply(platform,draftModel,level)}>
+              {levels[level]||'自动'}<span className="ml-auto"/>{(models[platform]===draftModel?efforts[platform]:'')===level&&tick}
+            </button>)}
+          </div>}
+        </div>}
+      </div>
+    </>
+  }
+  function settingsPicker(){
+    return <label className="relative flex min-w-0 items-center gap-1.5 rounded-xl border border-white/10 bg-white/[.04] px-2.5 py-1.5 text-xs text-zinc-100 hover:bg-white/10 focus-within:ring-1 focus-within:ring-sky-400" title={assistantLabel(chatClient)+' · '+chatHint}>
+      <Sparkles className="h-3.5 w-3.5 shrink-0 text-sky-300"/>
+      <span className="truncate">{assistantLabel(chatClient)}</span><ChevronDown className="h-3.5 w-3.5 shrink-0 text-zinc-400"/>
+      <select aria-label="选择对话助手和模型" disabled={busy} value={chatClient} className="absolute inset-0 h-full w-full cursor-pointer bg-[#222] text-white opacity-0" onChange={e=>switchClient(e.target.value)}>
+        <optgroup label="本机账号">{Object.keys(models).map(id=>{
+          const installed=clients.some(c=>c.id===id&&c.installed)
+          return <option key={id} value={id} disabled={!installed}>{assistantLabel(id)}{installed?'':' · 未检测到'}</option>
+        })}</optgroup>
+        {['api','manual','offline'].map(id=><option key={id} value={id}>{assistantLabel(id)}</option>)}
+
+      </select>
+    </label>
+  }
+  const chatHint=chatClient==='manual'?'发送时复制文字任务到剪贴板，图片请在外部助手中另附。':
+    chatClient==='offline'?'离线规则 · 无大模型':chatClient==='api'?(isApiConnected?'自定义 API · '+llmConfig?.model:'请点右侧滑块配置 API'):
+    !currentClient?.installed?'未检测到命令行，请安装、登录后重启服务或选手动对话':
+    ((chatClient==='codex'||chatClient==='trae')?'发送文字及最多 4 张引用的本地图片':'发送文字上下文 · 需单独登录 CLI')+' · 使用所选账号额度'
 
   const updateCurrentSession = (updater: (prev: AgentSession) => AgentSession) => {
     setSessions((prev) =>
@@ -935,10 +1217,7 @@ export const AgentDrawer: React.FC = () => {
         };
         setAttachedDocs((prev) => [...prev.filter((d) => d.filename !== docItem.filename), docItem]);
         if (forceAdaptMode) {
-          updateCurrentSession((s) => ({ ...s, mode: 'adapt' }));
-          if (!input.trim()) {
-            setInput(`请将我上传的《${docItem.filename.replace(/\.[^.]+$/, '')}》改编为连贯的 MiniMax H3 电影级分镜，并给出可直接搭建画布的流水线。`);
-          }
+          prepareDraft('adapt',`请根据《${docItem.filename}》改编短片剧本，保留主要人物关系与关键情节，按镜头列出画面、对白和时长。`);
         }
         pushToast(`已解析并挂载文档「${docItem.filename}」`, 'success');
       } else {
@@ -970,7 +1249,7 @@ export const AgentDrawer: React.FC = () => {
       setAttachedSkillIds((prev) => (prev.includes(cand.id) ? prev : [...prev, cand.id]));
     }
 
-    const token = `@${cand.label} `;
+    const token = cand.category==='skill'?'': `@${cand.label} `;
     if (mentionStartIdx !== null) {
       const el = textareaRef.current;
       const endPos = el ? el.selectionStart : input.length;
@@ -984,7 +1263,7 @@ export const AgentDrawer: React.FC = () => {
         }
       });
     } else {
-      setInput((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}${token}`);
+      if(token)setInput((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}${token}`);
       textareaRef.current?.focus();
     }
     setMentionOpen(false);
@@ -1033,23 +1312,13 @@ export const AgentDrawer: React.FC = () => {
     pushToast('已中止本次创作Agent 推演', 'info');
   };
 
-  const send = async (
-    presetText?: string,
-    overrides?: {
-      mode?: AgentCreativeMode;
-      extraNodeIds?: string[];
-      extraSkillIds?: string[];
-      forceCanvasAware?: boolean;
-    }
-  ) => {
-    const raw = (presetText ?? input).trim();
-    if (!raw || busy) return;
-
-    const effectiveMode = overrides?.mode || activeMode;
-    const effectiveAware = overrides?.forceCanvasAware ?? canvasAware;
-    const mergedNodeIds = Array.from(new Set([...agentAttachedNodeIds, ...(overrides?.extraNodeIds || [])]));
-    const effectiveAttachedNodes = nodes.filter((n) => mergedNodeIds.includes(n.id));
-    const effectiveExtraSkillIds = Array.from(new Set([...attachedSkillIds, ...(overrides?.extraSkillIds || [])]));
+  const send = async () => {
+    const raw = input.trim();
+    if (!raw || busy || uploadingAttach) return;
+    const effectiveMode = activeMode;
+    const effectiveAware = canvasAware;
+    const effectiveAttachedNodes = attachedNodes;
+    const effectiveExtraSkillIds = attachedSkillIds;
 
     const contextLabels: string[] = [];
     if (effectiveAttachedNodes.length) {
@@ -1066,10 +1335,28 @@ export const AgentDrawer: React.FC = () => {
     }
 
     const displayUserText = raw;
+    if(adviceOnly)contextLabels.push('[仅文字建议] 请在回复正文给出完整建议，actions 返回空数组，不生成画布操作。')
     const backendMessage = contextLabels.length ? `${contextLabels.join('\n')}\n${raw}` : raw;
     const historyPayload = messages.slice(-10).map((m) => ({ role: m.role, text: m.text }));
 
-    const userMsg: ChatMsg = { id: `u-${Date.now()}`, role: 'user', text: displayUserText };
+    if(chatClient==='manual'){
+      try{
+        await navigator.clipboard.writeText(JSON.stringify({
+          instruction:'你是影视创作助手。请用中文回复。若要新建画布节点请输出 JSON {"reply":"说明","actions":[{"type":"create_node","label":"创建镜头","payload":{"kind":"image","title":"镜头1","prompt":"提示词"}}]}，kind 可选 image/video/text。',
+          skills:attachedMentionSkills.map(({name,body,promptPrefix,promptSuffix})=>({name,body,promptPrefix,promptSuffix})),
+          mode:effectiveMode,message:backendMessage,history:historyPayload,
+          references:effectiveAttachedNodes.map(n=>({title:n.title,text:n.text,prompt:n.prompt})),
+          documents:attachedDocs.map(d=>d.story),
+          canvas:effectiveAware?nodes.slice(0,30).map(n=>({title:n.title,prompt:n.prompt})):undefined
+        }))
+        setPaste(true)
+        pushToast('已复制创作任务，粘贴到外部助手后将回复导回这里。','success')
+      }catch{pushToast('无法写入剪贴板，请允许访问剪贴板','error');return}
+    }else if(chatClient==='api'&&!isApiConnected){setApiOpen(true);setSubView('api');return}
+    else if(chatClient!=='offline'&&chatClient!=='api'&&!currentClient?.installed){
+      pushToast('未检测到所选命令行，请切换对话方式','error');return
+    }
+    const userMsg: ChatMsg = { id: `u-${Date.now()}`, role: 'user', adviceOnly, skillNames: effectiveExtraSkillIds.map(id=>attachedMentionSkills.find(sk=>sk.id===id)?.name || id), text: displayUserText };
     const nextTitle =
       activeSession.messages.length === 0
         ? raw.replace(/\s+/g, ' ').slice(0, 16)
@@ -1084,9 +1371,11 @@ export const AgentDrawer: React.FC = () => {
     }));
 
     setInput('');
+    setAttachedSkillIds([]);
     setMentionOpen(false);
     setShowPresetPicker(false);
     setSubView('chat');
+    if(chatClient==='manual')return
     setBusy(true);
     setStreamStatus('正在连接创作Agent…');
     setStreamThinking('');
@@ -1095,6 +1384,9 @@ export const AgentDrawer: React.FC = () => {
     const targetSessionId = activeSession.id;
     try {
       const started = await api.startAgentTask({
+        chatClient,
+        chatModel:models[chatClient],
+        chatEffort:efforts[chatClient],
         sessionId: targetSessionId,
         userMessageId: userMsg.id,
         displayMessage: displayUserText,
@@ -1136,6 +1428,7 @@ export const AgentDrawer: React.FC = () => {
             desc: w.desc,
           })),
           attachedNodes: effectiveAttachedNodes.map((n) => ({
+            mediaUrl:chatClient==='codex'&&n.kind==='image'?n.mediaUrl:undefined,
             id: n.id,
             title: n.title,
             kind: n.kind,
@@ -1182,37 +1475,42 @@ export const AgentDrawer: React.FC = () => {
   };
 
   // 4 Real Empty-State Starter Handlers
-  const handleSenseCanvasEntry = () => {
-    setCanvasAware(true);
-    updateCurrentSession((s) => ({ ...s, mode: 'direct' }));
-    send(
-      nodes.length > 0
-        ? '请全面感知我当前画布上的全部节点、连线和本地模型能力：1) 诊断当前提示词和连线有没有 H3 踩坑或断裂；2) 给出最值得立刻执行的下一步优化方案和可执行动作。'
-        : '当前画布还是空白的，请结合我本地已安装的模型能力，给我 3 个最有出片感的短片起步方案（含画面质感与镜头规划），我选一个你直接帮我搭流水线。',
-      { mode: 'direct', forceCanvasAware: true }
-    );
-  };
+  function prepareDraft(mode:AgentCreativeMode,prompt:string){
+    updateCurrentSession(s=>({...s,mode}))
+    setShowPresetPicker(false)
+    setMentionOpen(false)
+    setInput(prev=>prev.includes(prompt)?prev:prev.trim()?prev+'\n\n'+prompt:prompt)
+    requestAnimationFrame(()=>{
+      const el=textareaRef.current
+      if(!el)return
+      el.focus()
+      el.setSelectionRange(el.value.length,el.value.length)
+      el.scrollTop=el.scrollHeight
+    })
+  }
 
-  const handleBatchOptimizeEntry = () => {
-    const mediaTargets = (
+  const handleSenseCanvasEntry = () => {
+    setCanvasAware(true)
+    prepareDraft('direct',nodes.length
+      ? '请分析当前画布的节点与连线，检查提示词、镜头衔接和素材引用，按优先级给出修改建议。'
+      : '请提供三个短片创意，分别说明故事主线、画面风格和镜头安排。')
+  }
+
+  const mediaTargets = (
       selectedNodeIds.length > 0
         ? nodes.filter((n) => selectedNodeIds.includes(n.id))
         : nodes
     ).filter((n) => n.kind === 'video' || n.kind === 'image');
 
-    if (mediaTargets.length === 0) {
-      pushToast('当前画布暂无图片或视频节点可优化，请先创建节点或让我为你搭建流水线', 'info');
-      return;
+  const handleBatchOptimizeEntry = () => {
+    if (!mediaTargets.length) {
+      pushToast('请先选择图片或视频节点，或取消选择以优化整个画布。','info')
+      return
     }
-    setCanvasAware(true);
-    send(
-      `请逐一审阅画布上这 ${mediaTargets.length} 个图片/视频节点的提示词，清除所有 CFG=1 否定词、补齐 MiniMax H3 三段式结构与 32kHz 声景（图片节点强化光影材质），并使用 batch_update_nodes 一次性输出所有修改供我一键批量应用！`,
-      {
-        mode: 'direct',
-        extraNodeIds: mediaTargets.map((n) => n.id),
-        forceCanvasAware: true,
-      }
-    );
+    const ids=mediaTargets.map(n=>n.id).filter(id=>!agentAttachedNodeIds.includes(id))
+    if(ids.length)attachNodesToAgent(ids)
+    setCanvasAware(true)
+    prepareDraft('direct','请逐一优化引用的图片和视频节点提示词，保留原意和人物特征。图片重点描述构图、光影和材质，视频补充动作、运镜和节奏。请列出修改建议，并通过 batch_update_nodes 提供可供我确认的修改。')
   };
 
   const handleCaptureSelectedNodes = () => {
@@ -1356,19 +1654,28 @@ export const AgentDrawer: React.FC = () => {
     attachedNodes.length > 0 ||
     attachedWorkflows.length > 0 ||
     agentAttachedAssets.length > 0 ||
-    attachedMentionSkills.length > 0 ||
     attachedDocs.length > 0;
 
   return (
     <div
-      ref={drawerRef}
-      className={`fixed z-[44] flex flex-col overflow-hidden transition-all duration-200 libtv-glass ${
-        docked
-          ? 'top-[48px] bottom-0 right-0 w-[440px] max-w-[92vw] rounded-none border-l border-white/[0.09]'
-          : 'bottom-20 right-5 h-[660px] max-h-[calc(100vh-110px)] w-[452px] max-w-[calc(100vw-2.5rem)] rounded-[22px]'
-      }`}
+      ref={drawerRef} data-board={storyboard||undefined} id="creation-assistant"
+      data-layout={storyboard?'board':docked?'split':'floating'}
+      className="fixed z-[44] flex flex-col overflow-hidden libtv-glass"
+      onDoubleClick={e=>e.stopPropagation()}
       onMouseDown={(e) => e.stopPropagation()}
     >
+      {docked&&!storyboard&&<div className="agent-divider" title="拖动调整对话宽度，双击重置"
+        onDoubleClick={()=>document.documentElement.style.removeProperty('--assistant-size')}
+        onPointerDown={e=>e.currentTarget.setPointerCapture(e.pointerId)}
+        onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))
+          document.documentElement.style.setProperty('--assistant-size',Math.min(innerWidth-300,Math.max(380,innerWidth-e.clientX))+'px')}}/>}
+      {library&&<ChatSkills refresh={refreshPromptSkills} items={promptSkills} selected={attachedSkillIds}
+        close={()=>showLibrary(false)} upload={()=>skillUploadRef.current?.click()}
+        choose={id=>{
+          setAttachedSkillIds(ids=>ids.includes(id)?ids.filter(x=>x!==id):[...ids,id])
+          showLibrary(false)
+          requestAnimationFrame(()=>textareaRef.current?.focus())
+        }}/>}
       {/* Hidden File Inputs */}
       <input
         ref={skillUploadRef}
@@ -1379,7 +1686,17 @@ export const AgentDrawer: React.FC = () => {
           const f = e.target.files?.[0];
           if (!f) return;
           try {
-            const { skill } = await api.uploadPromptSkill(f);
+            const file=library?new File([f],'import_'+Date.now()+'_'+f.name,{type:f.type}):f
+            const { skill } = await api.uploadPromptSkill(file);
+            const mine=JSON.parse(localStorage.getItem('hig.mySkills')||'[]')
+            localStorage.setItem('hig.mySkills',JSON.stringify([...new Set([...mine,skill.id])]))
+            if(library){
+              await refreshPromptSkills()
+              setAttachedSkillIds(ids=>[...new Set([...ids,skill.id])])
+              showLibrary(false)
+              pushToast('已导入并引用「'+skill.name+'」','success')
+              return
+            }
             await refreshPromptSkills();
             const next = [...new Set([...activeSkillIds, skill.id])];
             setActiveSkillIds(next);
@@ -1415,7 +1732,7 @@ export const AgentDrawer: React.FC = () => {
       />
 
       {/* Minimalist Top Bar (Matches Reference Aesthetic — Every Icon 100% Real!) */}
-      <div className="relative flex items-center justify-between border-b border-white/[0.07] px-3.5 py-2.5">
+      <div className="agent-heading relative flex items-center justify-between border-b border-white/[0.07] px-3.5 py-2.5">
         {/* Left: Multi-Session Dropdown (`新对话 v`) */}
         <div className="relative min-w-0">
           <button
@@ -1508,7 +1825,7 @@ export const AgentDrawer: React.FC = () => {
           <button
             type="button"
             onClick={() => setSubView((v) => (v === 'api' ? 'chat' : 'api'))}
-            title={isApiConnected ? `大模型 API 已连 (${llmConfig?.model || cfgModel})` : '配置大模型 API（DeepSeek / Qwen / 豆包 / OpenAI）'}
+            aria-label="助手设置" aria-pressed={subView==='api'} title="助手设置"
             className={`relative flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
               subView === 'api'
                 ? 'bg-sky-500/[0.22] text-sky-200'
@@ -1516,38 +1833,25 @@ export const AgentDrawer: React.FC = () => {
             }`}
           >
             <SlidersHorizontal className="h-4 w-4" />
-            <span
-              className={`absolute right-1 top-1 h-1.5 w-1.5 rounded-full ${
-                isApiConnected ? 'bg-emerald-400' : 'bg-amber-400'
-              }`}
-            />
           </button>
           <button
             type="button"
             onClick={() => setSubView((v) => (v === 'skills' ? 'chat' : 'skills'))}
-            title={`MCP 工具与外部 Skill 接入（已连 ${totalConnectedMcpTools} 个 MCP 工具 · ${activeSkillIds.length} 个 Skill）`}
+            aria-label="创作规则与 MCP" aria-pressed={subView==='skills'}
+            title="创作规则与 MCP"
             className={`relative flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
               subView === 'skills'
                 ? 'bg-violet-500/[0.22] text-violet-200'
-                : totalConnectedMcpTools > 0
+                : chatClient==='api' && totalConnectedMcpTools > 0
                   ? 'bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
                   : 'text-zinc-400 hover:bg-white/[0.08] hover:text-white'
             }`}
           >
             <Plug className="h-4 w-4" />
-            {(activeSkillIds.length + totalConnectedMcpTools) > 0 && (
-              <span
-                className={`absolute right-0.5 top-0.5 flex h-3 min-w-[12px] items-center justify-center rounded-full px-0.5 text-[8px] font-bold text-zinc-950 ${
-                  totalConnectedMcpTools > 0 ? 'bg-emerald-400' : 'bg-violet-400'
-                }`}
-              >
-                {activeSkillIds.length + totalConnectedMcpTools}
-              </span>
-            )}
           </button>
           <button
             type="button"
-            onClick={() => setDocked((v) => !v)}
+            hidden={storyboard} style={storyboard?{display:"none"}:undefined} onClick={() => setDocked((v) => !v)}
             title={docked ? '切换为右下角悬浮窗' : '停靠为右侧全高边栏'}
             className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
               docked
@@ -1559,7 +1863,7 @@ export const AgentDrawer: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => setAgentOpen(false)}
+            style={storyboard?{display:"none"}:undefined} onClick={() => setAgentOpen(false)}
             title="收起创作Agent"
             className="flex h-7 w-7 items-center justify-center rounded-lg text-zinc-400 hover:bg-white/[0.08] hover:text-white transition-colors"
           >
@@ -1572,7 +1876,7 @@ export const AgentDrawer: React.FC = () => {
       {subView === 'api' ? (
         <div className="flex-1 space-y-3.5 overflow-y-auto p-4 text-[12px]">
           <div className="flex items-center justify-between">
-            <span className="font-medium text-white">外部大模型 API 配置（OpenAI 兼容）</span>
+            <span className="font-medium text-white">对话助手设置</span>
             <button
               type="button"
               onClick={() => setSubView('chat')}
@@ -1581,6 +1885,29 @@ export const AgentDrawer: React.FC = () => {
               返回对话
             </button>
           </div>
+          <div className="flex items-center justify-between gap-3"><span className="shrink-0 text-zinc-400">当前助手</span>{settingsPicker()}</div>
+          <section className="space-y-3 rounded-2xl border border-white/10 bg-black/20 p-3">
+            <div className="flex justify-between"><strong>使用本机账号</strong><button onClick={()=>refreshClients(n=>n+1)}>重新检测</button></div>
+            <p className="text-zinc-400">测试只发送固定短消息，使用少量账号额度，不切换助手。</p>
+            {clients.map(c=><div key={c.id} className="border-t border-white/10 pt-2">
+              <div className="flex items-center gap-2">
+                <strong className="mr-auto">{assistantNames[c.id]}</strong>
+                <button disabled={busy||!c.installed||chatClient===c.id} onClick={()=>switchClient(c.id)} className={chatClient===c.id?'text-emerald-300':'text-sky-300 disabled:opacity-40'}>{chatClient===c.id?'✓ 当前':'选用'}</button>
+                <button disabled={!!clientTesting} className="rounded-lg bg-white/10 px-2 py-1" onClick={()=>manageClient(c.id,'setup')}>{c.installed?'登录设置':'安装'}</button>
+                <button disabled={!c.installed||!!clientTesting} className="rounded-lg bg-sky-500/15 px-2 py-1 text-sky-300 disabled:opacity-40" onClick={()=>manageClient(c.id,'test')}>测试对话</button>
+              </div>
+              {c.installed&&<input aria-label={c.label+' 模型 ID'} disabled={busy||!!clientTesting} maxLength={100} placeholder="模型 ID（可选）" className="mt-2 w-full rounded-lg border border-white/10 bg-white/[.035] px-3 py-2 outline-none focus:border-sky-400/60" value={models[c.id]||''} onChange={e=>{
+                const value=e.target.value.trim()
+                saveEffort(c.id,'');setModels(prev=>({...prev,[c.id]:value}))
+                localStorage.setItem('hig.model.'+c.id,value)
+                statusFor(prev=>({...prev,[c.id]:''}))
+              }}/>}
+              <div role="status" className="mt-1 text-zinc-400">{clientStatus[c.id]||(c.installed?'已检测到程序 · 未测试':'未检测到命令行')}</div>
+            </div>)}
+            <p className="text-zinc-400">也可双击项目里的 assistant.cmd。TRAE CLI 可能需要会员，腾讯命令行需单独授权。无权限时可选择手动对话。</p>
+          </section>
+          <details open={apiOpen} onToggle={e=>setApiOpen(e.currentTarget.open)}>
+            <summary className="cursor-pointer rounded-xl bg-white/[.04] p-3 text-zinc-200 hover:bg-white/[.08]">自建 API <span className="ml-2 text-zinc-400">{isApiConnected?llmConfig?.model:'可选'}</span></summary>
           <div className="rounded-2xl border border-white/[0.08] bg-black/30 p-3.5 space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="text-zinc-300">启用自定义云端推理（实时 SSE 流式思考）</span>
@@ -1718,12 +2045,13 @@ export const AgentDrawer: React.FC = () => {
               </button>
             </div>
           </div>
+          </details>
         </div>
       ) : subView === 'skills' ? (
         /* Sub-View: MCP Servers + External Skills & Local Engine Capabilities */
         <div className="flex-1 space-y-3.5 overflow-y-auto p-4 text-[12px]">
           <div className="flex items-center justify-between">
-            <span className="font-medium text-white">MCP 工具接入 & 外部 Skill 规则库</span>
+            <span className="font-medium text-white">创作规则与 MCP</span>
             <button
               type="button"
               onClick={() => setSubView('chat')}
@@ -1732,13 +2060,73 @@ export const AgentDrawer: React.FC = () => {
               返回对话
             </button>
           </div>
+          {/* Hot-Reload External Skills */}
+          <div className="rounded-2xl border border-white/[0.08] bg-black/30 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5 font-medium text-white">
+                <ScrollText className="h-3.5 w-3.5 text-emerald-400" />
+                <span>创作规则 ({promptSkills.length})</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => refreshPromptSkills()}
+                  className="rounded-md bg-white/[0.05] p-1 text-zinc-400 hover:text-white"
+                  title="刷新 skills/ 目录"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => skillUploadRef.current?.click()}
+                  className="flex items-center gap-1 rounded-md bg-emerald-500/20 px-2 py-1 text-[10.5px] text-emerald-200 hover:bg-emerald-500/30"
+                >
+                  <Upload className="h-3 w-3" /> 上传 Skill
+                </button>
+              </div>
+            </div>
+            <div className="text-[10px] text-zinc-500">
+              勾选后用于后续模型对话，临时使用可在输入框键入 @。<span className="ml-1" title={skillsDir || 'skills/'}>已选 {activeSkillIds.length} 项</span>
+            </div>
+            <div className="space-y-1.5 max-h-[260px] overflow-y-auto">
+              {!promptSkills.length && <p className="py-2 text-zinc-400">暂无规则，可上传常用的剧本或分镜写作要求。</p>}
+              {promptSkills.map((sk) => {
+                const checked = activeSkillIds.includes(sk.id);
+                return (
+                  <label
+                    key={sk.id}
+                    className={`flex cursor-pointer items-start gap-2 rounded-xl border p-2 transition-colors ${
+                      checked
+                        ? 'border-emerald-400/40 bg-emerald-500/10'
+                        : 'border-white/[0.06] bg-white/[0.02] hover:border-white/[0.15]'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleAgentSkill(sk.id)}
+                      className="mt-0.5 accent-emerald-400"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[11.5px] font-medium text-zinc-100">{sk.name}</div>
+                      <div className="line-clamp-1 text-[10px] text-zinc-400">{sk.description}</div>
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
 
-          {/* Real MCP Client & Built-in MCP Server Section */}
-          <div className="rounded-2xl border border-emerald-400/25 bg-black/35 p-3.5 space-y-2.5">
+          <details className="group rounded-2xl border border-white/10 bg-black/20">
+            <summary className="flex cursor-pointer list-none items-center gap-2 p-3.5 font-medium text-zinc-100">
+              <Server className="h-4 w-4 text-zinc-400"/>外部 MCP 工具
+              <span className="ml-auto text-[11px] font-normal text-zinc-400">{mcpError?'状态获取失败':mcpLoading?'刷新中…':chatClient!=='api'||!isApiConnected?'仅自建 API 可调用':totalConnectedMcpTools+' 个工具可用'}</span>
+              <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180"/>
+            </summary>
+            <div className="space-y-2.5 px-3.5 pb-3.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 font-medium text-white">
-                <Server className="h-3.5 w-3.5 text-emerald-400" />
-                <span>MCP 服务器 (Model Context Protocol)</span>
+                <span>已配置 {mcpServers.length} 个服务</span>
                 {totalConnectedMcpTools > 0 && (
                   <span className="rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
                     {totalConnectedMcpTools} 工具在线
@@ -1766,58 +2154,19 @@ export const AgentDrawer: React.FC = () => {
             </div>
 
             <div className="text-[10.5px] leading-relaxed text-zinc-400">
-              接入标准 HTTP/SSE 或本地 Stdio MCP 服务后，创作Agent 对话时将自动调用其工具（如检索文档、读写文件、查询系统、执行外部 API）。
+              {chatClient==='api'&&isApiConnected?'当前自建 API 可按需调用已启用的工具。':'当前对话不调用外部工具。请在助手设置中配置并选用自建 API。'}只接入可信服务，工具可能读取文件或向外部发送数据。
             </div>
 
             {/* Collapsible Add MCP Server Form */}
             {mcpFormOpen && (
               <div className="rounded-xl border border-white/10 bg-[#14161b] p-3 space-y-2.5">
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMcpName('本机 Hig画布 MCP');
-                      setMcpTransport('http');
-                      setMcpUrl(qiyuMcpEndpointUrl);
-                      setMcpAuthToken('');
-                    }}
-                    className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2 py-0.5 text-[10px] text-sky-200 hover:bg-sky-500/25"
-                  >
-                    ⚡ 一键填：本机 Qiyu 自检 MCP
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMcpName('本地文件系统 MCP');
-                      setMcpTransport('stdio');
-                      setMcpCommand('npx');
-                      setMcpArgs('-y @modelcontextprotocol/server-filesystem .');
-                    }}
-                    className="rounded-lg border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] text-zinc-300 hover:bg-white/[0.1]"
-                  >
-                    📁 模板：Filesystem (Stdio)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMcpName('自定义 HTTP MCP');
-                      setMcpTransport('http');
-                      setMcpUrl('http://127.0.0.1:8000/mcp');
-                      setMcpAuthToken('');
-                    }}
-                    className="rounded-lg border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] text-zinc-300 hover:bg-white/[0.1]"
-                  >
-                    🌐 模板：远程 HTTP/SSE
-                  </button>
-                </div>
-
                 <div className="grid grid-cols-3 gap-2">
                   <div className="col-span-2">
                     <div className="mb-1 text-[10px] text-zinc-400">服务名称</div>
                     <input
                       value={mcpName}
                       onChange={(e) => setMcpName(e.target.value)}
-                      placeholder="例如：本机 Qiyu MCP / Notion / Fetch"
+                      placeholder="例如：项目文档检索"
                       className="w-full rounded-lg border border-white/10 bg-black/50 px-2.5 py-1.5 text-[11px] text-white outline-none focus:border-emerald-400/50 select-text"
                     />
                   </div>
@@ -1841,7 +2190,7 @@ export const AgentDrawer: React.FC = () => {
                       <input
                         value={mcpUrl}
                         onChange={(e) => setMcpUrl(e.target.value)}
-                        placeholder="http://127.0.0.1:3090/api/mcp/endpoint"
+                        placeholder="https://example.com/mcp"
                         className="w-full rounded-lg border border-white/10 bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white outline-none focus:border-emerald-400/50 select-text"
                       />
                     </div>
@@ -1872,7 +2221,7 @@ export const AgentDrawer: React.FC = () => {
                       <input
                         value={mcpArgs}
                         onChange={(e) => setMcpArgs(e.target.value)}
-                        placeholder="-y @modelcontextprotocol/server-filesystem ."
+                        placeholder="例如：server.js"
                         className="w-full rounded-lg border border-white/10 bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white outline-none focus:border-emerald-400/50 select-text"
                       />
                     </div>
@@ -1903,7 +2252,7 @@ export const AgentDrawer: React.FC = () => {
             {/* Configured MCP Servers List */}
             {mcpServers.length === 0 ? (
               <div className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] px-3 py-3 text-center text-[11px] text-zinc-500">
-                暂未接入外部 MCP 服务，点击右上角「添加 MCP」接入 HTTP 或 Stdio MCP 工具
+                暂无外部服务
               </div>
             ) : (
               <div className="space-y-1.5">
@@ -2039,103 +2388,29 @@ export const AgentDrawer: React.FC = () => {
               </div>
             )}
 
-            {/* Built-in Hig画布 MCP Server Endpoint for External Clients */}
-            <div className="rounded-xl border border-sky-400/20 bg-sky-500/[0.06] p-2.5 space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-1 text-[10.5px] font-medium text-sky-200">
-                  <Terminal className="h-3 w-3 text-sky-400" />
-                  本机内置 Qiyu MCP Server（供 Cursor / Claude / Antigravity 接入）
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard?.writeText(qiyuMcpEndpointUrl).catch(() => {});
-                    pushToast('已复制 Qiyu MCP Endpoint 地址', 'success');
-                  }}
-                  className="flex shrink-0 items-center gap-1 rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] text-sky-200 hover:bg-sky-500/35"
-                >
-                  <Copy className="h-2.5 w-2.5" /> 复制
-                </button>
-              </div>
-              <div className="truncate rounded-md bg-black/45 px-2 py-1 font-mono text-[10px] text-zinc-300 select-text">
-                {qiyuMcpEndpointUrl}
-              </div>
-              <div className="text-[10px] text-zinc-400">
-                暴露 5 个本机工具：系统硬件状态、画布节点列表、分镜出片体检、显存一键释放、Skill 列表。
-              </div>
             </div>
-          </div>
-
-          {/* Local ComfyUI Superpower Status */}
-          <div className="rounded-2xl border border-white/[0.08] bg-black/30 p-3 space-y-1.5 text-[11px]">
-            <div className="flex items-center justify-between">
-              <span className="font-medium text-zinc-200">本地 ComfyUI 与工作流引擎</span>
-              <span className={`rounded-full px-2 py-0.5 text-[10px] ${comfy.connected ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'}`}>
-                {comfy.connected ? `已连接 · ${comfy.mode === 'cloud' ? '云端算力' : '本地 GPU'}` : '未连接'}
-              </span>
+          </details>
+          <details className="group rounded-2xl border border-white/10 bg-black/20">
+            <summary className="flex cursor-pointer list-none items-center gap-2 p-3.5 font-medium text-zinc-100">
+              <Terminal className="h-4 w-4 text-zinc-400"/>让其他应用连接 Hig 画布
+              <ChevronDown className="ml-auto h-4 w-4 transition-transform group-open:rotate-180"/>
+            </summary>
+            <div className="space-y-2 px-3.5 pb-3.5 text-[11px] text-zinc-400">
+              <p>将下方地址添加到可信的本机 MCP 客户端。默认可读取已保存节点和技能正文。</p>
+              <label className="flex cursor-pointer items-center justify-between rounded-xl bg-white/5 p-3 text-sm text-zinc-100">
+                允许本机 MCP 编辑当前画布
+                <input type="checkbox" className="accent-cyan-400" checked={mcpEditing} onChange={e=>useStudioStore.setState({mcpEditing:e.target.checked})}/>
+              </label>
+              <p>开启后本机客户端可直接新建、移动、改写节点和连线。每批可用 Ctrl+Z 撤销。切换画布、刷新或断开后自动关闭。</p>
+              {endpoint&&!mcpError?<div className="flex items-center gap-2 rounded-lg bg-black/30 p-2">
+                <code className="min-w-0 flex-1 select-text break-all text-zinc-200">{endpoint}</code>
+                <button type="button" className="flex shrink-0 items-center gap-1 rounded-lg bg-white/10 px-2 py-1 text-white hover:bg-white/15" onClick={async()=>{
+                  try {await navigator.clipboard.writeText(endpoint);pushToast('已复制画布 MCP 地址','success')}
+                  catch {pushToast('复制失败，请手动选择地址复制','error')}
+                }}><Copy className="h-3 w-3"/>复制</button>
+              </div>:<button disabled={mcpLoading} onClick={refreshMcpServers}>{mcpLoading?'正在获取地址…':'重新获取地址'}</button>}
             </div>
-            <div className="text-zinc-400 leading-relaxed">
-              Agent 已自动感知：本地 {comfy.availableModels?.unets?.length || 0} 个主模型 · {customWorkflows.length} 个已导入自定义工作流 ·{' '}
-              {comfy.availableModels?.supportsImageH3 ? '支持 H3 多图一致生图' : '标准生图'} ·{' '}
-              {comfy.availableModels?.supportsSeedVR2 ? '支持 SeedVR2 超分' : '标准分辨率'}
-            </div>
-          </div>
-
-          {/* Hot-Reload External Skills */}
-          <div className="rounded-2xl border border-white/[0.08] bg-black/30 p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5 font-medium text-white">
-                <ScrollText className="h-3.5 w-3.5 text-emerald-400" />
-                <span>外部 Skill 规则库 ({promptSkills.length})</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => refreshPromptSkills()}
-                  className="rounded-md bg-white/[0.05] p-1 text-zinc-400 hover:text-white"
-                  title="刷新 skills/ 目录"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => skillUploadRef.current?.click()}
-                  className="flex items-center gap-1 rounded-md bg-emerald-500/20 px-2 py-1 text-[10.5px] text-emerald-200 hover:bg-emerald-500/30"
-                >
-                  <Upload className="h-3 w-3" /> 上传 Skill
-                </button>
-              </div>
-            </div>
-            <div className="text-[10px] text-zinc-500">
-              目录：<span className="font-mono text-zinc-400">{skillsDir || 'skills/'}</span>（勾选即全局生效，也可在对话框里用 <span className="text-sky-300">@</span> 单次引用）
-            </div>
-            <div className="space-y-1.5 max-h-[260px] overflow-y-auto">
-              {promptSkills.map((sk) => {
-                const checked = activeSkillIds.includes(sk.id);
-                return (
-                  <label
-                    key={sk.id}
-                    className={`flex cursor-pointer items-start gap-2 rounded-xl border p-2 transition-colors ${
-                      checked
-                        ? 'border-emerald-400/40 bg-emerald-500/10'
-                        : 'border-white/[0.06] bg-white/[0.02] hover:border-white/[0.15]'
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => toggleAgentSkill(sk.id)}
-                      className="mt-0.5 accent-emerald-400"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-[11.5px] font-medium text-zinc-100">{sk.name}</div>
-                      <div className="line-clamp-1 text-[10px] text-zinc-400">{sk.description}</div>
-                    </div>
-                  </label>
-                );
-              })}
-            </div>
-          </div>
+          </details>
         </div>
       ) : (
         /* Main Chat View */
@@ -2155,23 +2430,59 @@ export const AgentDrawer: React.FC = () => {
               </button>
             </div>
           )}
-          <div className="flex-1 overflow-y-auto px-4 py-3 text-[12.5px]">
+          {(bridgeError || chatClient==='manual') && <div className="flex items-center justify-between gap-2 px-4 py-1 text-[11px] text-zinc-400">
+            <button className="shrink-0 text-sky-300"  onClick={()=>setSubView('api')}>助手设置</button><span>{bridgeError?'重启画布后端以启用命令行助手':chatHint}</span>
+            {chatClient==='manual'&&<button className="shrink-0 text-sky-300" onClick={()=>setPaste(!paste)}>{paste?'收起':'粘回回复'}</button>}
+          </div>}
+          {chatClient==='manual'&&paste&&<form className="px-4" onSubmit={e=>{
+            e.preventDefault()
+            const raw=String(new FormData(e.currentTarget).get('answer')||'').trim()
+            if(!raw)return
+            let reply=raw
+            const actions:AgentTaskResult['actions']=[]
+            try{
+              const parsed=JSON.parse(raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1))
+              if(typeof parsed.reply==='string')reply=parsed.reply
+              for(const a of (Array.isArray(parsed.actions)?parsed.actions:[]).slice(0,30)){
+                const p=a?.payload
+                if(a?.type==='create_node'&&['image','video','text'].includes(p?.kind)&&typeof p.prompt==='string')
+                  actions.push({type:'spawn_node',label:String(a.label||'创建节点'),payload:{nodeType:p.kind,title:String(p.title||'新节点'),prompt:p.prompt}})
+              }
+            }catch{}
+            appendAssistantResultToSession(activeSession.id,'',{reply,actions,provider:'手动导入',usedFallback:false})
+            setPaste(false)
+          }}>
+            <textarea name="answer" required placeholder="将外部助手的回复粘贴到这里" className="w-full rounded bg-[#282828] p-2 text-sm"/>
+            <button className="text-xs text-sky-300">导入回复</button>
+          </form>}
+          <div className="agent-feed min-h-0 flex-1 overflow-y-auto px-4 py-3 text-[12.5px]">
             {messages.length === 0 ? (
-              /* Clean Centered Empty State matching Reference Design — Every Entry 100% Real! */
-              <div className="flex h-full flex-col justify-center py-4">
+              !storyboard ? <div className="agent-welcome">
+                <div className="agent-orb" aria-hidden="true"/>
+                <h3>让 创作Agent 辅助你的无限创意</h3>
+                {([
+                  [MessageSquarePlus,'帮我做一个10秒的创意视频','direct'],
+                  [Workflow,'帮我做一个韦斯安德森风格创意短片','direct'],
+                  [ImageIcon,'生成一个3D卡通的青蛙形象','auto'],
+                  [ScrollText,'生成一个剧本，风格是校园青春疼痛文学，1分钟以内','original']
+                ] as const).map(([Icon,label,mode])=>
+                  <button key={label} disabled={busy} title={label} onClick={()=>prepareDraft(mode,label)}>
+                    <Icon size={15}/><span className="truncate">{label}</span><ArrowRight size={15}/>
+                  </button>)}
+              </div> :
+              <div className={storyboard?"flex min-h-full flex-col justify-end py-4":"flex h-full flex-col justify-center py-4"}>
                 <div className="mb-7 flex flex-col items-center text-center">
                   <div className="agent-orb mb-4 h-14 w-14 shadow-[0_0_40px_rgba(56,189,248,0.38)]" />
                   <h3 className="text-[16px] font-semibold tracking-tight text-white">
                     让 创作Agent 辅助你的无限创意
                   </h3>
                   <p className="mt-1.5 text-[11px] text-zinc-500">
-                    {isApiConnected
-                      ? `已连 ${llmConfig?.model || cfgModel} · ${canvasAware ? `感知画布 ${nodes.length} 节点` : '自由对话'}${totalConnectedMcpTools > 0 ? ` · ${totalConnectedMcpTools} 个 MCP 工具` : ''}`
-                      : `本地画布引擎就绪（${nodes.length} 节点）${totalConnectedMcpTools > 0 ? ` · ${totalConnectedMcpTools} 个 MCP 工具` : ''} · 点右上角接入满血 API`}
+                    {canvasAware?'已开启画布感知 · '+nodes.length+' 个节点':'自由对话'}
                   </p>
                 </div>
 
                 <div className="space-y-1">
+                  <p className="px-3 pb-1 text-[11px] text-zinc-400">选择后生成可编辑草稿，确认发送后才会开始对话。</p>
                   <button
                     type="button"
                     disabled={busy}
@@ -2180,7 +2491,7 @@ export const AgentDrawer: React.FC = () => {
                   >
                     <span className="flex items-center gap-3">
                       <Network className="h-4 w-4 text-zinc-400 group-hover:text-sky-300" />
-                      <span>感知画布开始创作</span>
+                      <span>分析当前画布</span>
                       {nodes.length > 0 && (
                         <span className="rounded-full bg-white/[0.06] px-1.5 py-0.2 text-[10px] text-zinc-400">
                           {nodes.length} 节点
@@ -2199,7 +2510,7 @@ export const AgentDrawer: React.FC = () => {
                     >
                       <span className="flex items-center gap-3">
                         <ScrollText className="h-4 w-4 text-zinc-400 group-hover:text-violet-300" />
-                        <span>从爆款预设开始剧本原创</span>
+                        <span>创作原创剧本</span>
                       </span>
                       <ArrowRight
                         className={`h-3.5 w-3.5 text-zinc-600 transition-transform group-hover:text-zinc-300 ${
@@ -2214,11 +2525,10 @@ export const AgentDrawer: React.FC = () => {
                             key={p.skillId}
                             type="button"
                             onClick={() => {
-                              updateCurrentSession((s) => ({ ...s, mode: 'original' }));
-                              setAttachedSkillIds((prev) => (prev.includes(p.skillId) ? prev : [...prev, p.skillId]));
-                              setInput(p.prompt);
-                              setShowPresetPicker(false);
-                              window.requestAnimationFrame(() => textareaRef.current?.focus());
+                              if(p.skillId!=='storyboard_cinema_h3' && promptSkills.some(sk=>sk.id===p.skillId)){
+                                setAttachedSkillIds(prev=>prev.includes(p.skillId)?prev:[...prev,p.skillId])
+                              }
+                              prepareDraft('original',p.prompt)
                             }}
                             className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-2 text-left transition-colors hover:border-violet-400/45 hover:bg-violet-500/[0.12]"
                           >
@@ -2238,7 +2548,7 @@ export const AgentDrawer: React.FC = () => {
                   >
                     <span className="flex items-center gap-3">
                       <Edit3 className="h-4 w-4 text-zinc-400 group-hover:text-emerald-300" />
-                      <span>上传故事来改编</span>
+                      <span>上传文档改编</span>
                       <span className="text-[10px] text-zinc-500">.docx / .pdf / .xlsx / .txt</span>
                     </span>
                     <ArrowRight className="h-3.5 w-3.5 text-zinc-600 transition-transform group-hover:translate-x-0.5 group-hover:text-zinc-300" />
@@ -2253,9 +2563,9 @@ export const AgentDrawer: React.FC = () => {
                     <span className="flex items-center gap-3">
                       <Clapperboard className="h-4 w-4 text-zinc-400 group-hover:text-amber-300" />
                       <span>批量优化提示词</span>
-                      {nodes.filter((n) => n.kind === 'video' || n.kind === 'image').length > 0 && (
+                      {mediaTargets.length > 0 && (
                         <span className="rounded-full bg-amber-500/15 px-1.5 py-0.2 text-[10px] text-amber-200">
-                          {nodes.filter((n) => n.kind === 'video' || n.kind === 'image').length} 镜头
+                          {mediaTargets.length} 镜头
                         </span>
                       )}
                     </span>
@@ -2265,7 +2575,7 @@ export const AgentDrawer: React.FC = () => {
               </div>
             ) : (
               /* Conversation Feed */
-              <div className="space-y-3">
+              <div className="space-y-6">
                 {messages.map((m) => {
                   const isThinkingOpen = !collapsedThinking[m.id];
                   return (
@@ -2297,32 +2607,25 @@ export const AgentDrawer: React.FC = () => {
                         </div>
                       )}
 
-                      <div
-                        className={`max-w-[95%] whitespace-pre-wrap rounded-2xl px-3.5 py-2.5 leading-relaxed select-text ${
-                          m.role === 'user'
-                            ? 'border border-sky-400/25 bg-sky-500/[0.18] text-sky-50'
-                            : 'border border-white/[0.07] bg-white/[0.045] text-zinc-200'
-                        }`}
-                      >
-                        {m.text}
+                      <div className={'min-w-0 select-text whitespace-pre-wrap [overflow-wrap:anywhere] text-[14px] leading-[1.85] text-zinc-100 '+(m.role==='user'?'max-w-[92%] rounded-2xl bg-[#232323] px-4 py-3':'w-full')}>
+                        {m.role==='user' ? <>{m.skillNames?.map((name,i)=>
+                          <span key={i} title={name} className="mr-1 inline-flex h-6 max-w-[138px] items-center gap-1 rounded-lg border border-white/20 px-1.5 align-middle text-[13px]">
+                            <BookMarked className="h-3.5 w-3.5 shrink-0"/><span className="truncate">{name}</span>
+                          </span>)}{m.text}</> : <ReplyText text={m.text}/>}
                         {m.role === 'assistant' && m.provider && m.provider !== 'system' && (
-                          <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-white/[0.06] pt-1.5 text-[10px]">
-                            <span
-                              className={`rounded px-1.5 py-0.5 ${
-                                m.usedFallback
-                                  ? 'bg-amber-500/15 text-amber-300'
-                                  : 'bg-emerald-500/[0.12] text-emerald-300'
-                              }`}
-                            >
-                              {m.provider}
-                            </span>
+                          <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-zinc-500">
+                            <button type="button" title="复制回复" className="rounded p-1 hover:bg-white/10 hover:text-white" onClick={async()=>{
+                              try { await navigator.clipboard.writeText(m.text); pushToast('已复制回复','success') }
+                              catch { pushToast('复制失败，请检查剪贴板权限','error') }
+                            }}><Copy className="h-3.5 w-3.5"/></button>
+                            <span>{m.provider.replace(/ · 默认模型$/, '')}</span>
                             {m.usedFallback && (
                               <button
                                 type="button"
                                 onClick={() => setSubView('api')}
                                 className="text-sky-300 underline decoration-sky-400/40 hover:text-sky-200"
                               >
-                                配置大模型 API 解锁实时深度推理 →
+                                选择对话助手 →
                               </button>
                             )}
                           </div>
@@ -2405,35 +2708,10 @@ export const AgentDrawer: React.FC = () => {
 
                 {/* Live SSE Streaming Thinking Box */}
                 {busy && (!activeTaskSessionId || activeTaskSessionId === activeSession.id) && (
-                  <div className="w-[95%] overflow-hidden rounded-2xl border border-violet-400/30 bg-violet-500/[0.08] p-2.5 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2 text-[11.5px] text-violet-200">
-                      <span className="flex items-center gap-1.5 font-medium min-w-0">
-                        <Brain className="h-3.5 w-3.5 shrink-0 animate-pulse text-violet-300" />
-                        <span className="truncate">{streamStatus || '创作Agent 正在深度思考…'}</span>
-                      </span>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {streamChars > 0 && (
-                          <span className="font-mono text-[10px] text-violet-300/80">
-                            {streamChars} 字
-                          </span>
-                        )}
-                        <button
-                          type="button"
-                          onClick={handleStopStream}
-                          className="flex items-center gap-1 rounded-full border border-rose-400/50 bg-rose-500/85 px-2 py-0.5 text-[10px] font-medium text-white hover:bg-rose-500 transition-colors"
-                          title="立刻停止本次生成"
-                        >
-                          <Square className="h-2.5 w-2.5 fill-current" />
-                          <span>停止</span>
-                        </button>
-                      </div>
-                    </div>
-                    {streamThinking && (
-                      <div className="max-h-[165px] overflow-y-auto rounded-lg border border-violet-400/15 bg-black/30 p-2 text-[10.5px] leading-relaxed text-violet-100/85 whitespace-pre-wrap select-text">
-                        {streamThinking}
-                        <span className="ml-0.5 inline-block h-3 w-1.5 animate-pulse bg-violet-300 align-middle" />
-                      </div>
-                    )}
+                  <div role="status" className="flex items-center gap-2 py-1 text-xs text-zinc-400">
+                    <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin"/>
+                    <span>{streamStatus || '正在生成回复…'}</span>
+                    {streamChars>0 && <span>{streamChars} 字</span>}
                   </div>
                 )}
                 <div ref={msgEndRef} />
@@ -2442,7 +2720,7 @@ export const AgentDrawer: React.FC = () => {
           </div>
 
           {/* Bottom Composer Area (3 Mode Pills + Context Chips + @ Mention Popover + Multi-line Box) */}
-          <div className="relative px-3.5 pb-3 pt-1.5 space-y-2">
+          <div className="agent-compose relative px-3.5 pb-3 pt-1.5 space-y-2">
             {/* Floating @ Mention Popover */}
             {mentionOpen && (
               <div className="absolute left-3.5 right-3.5 bottom-[158px] z-50 overflow-hidden rounded-2xl border border-white/[0.12] bg-[#18181d]/[0.92] shadow-[0_20px_60px_rgba(0,0,0,0.85)] backdrop-blur-xl">
@@ -2527,7 +2805,7 @@ export const AgentDrawer: React.FC = () => {
                   <button
                     key={m.id}
                     type="button"
-                    onClick={() => setCreativeMode(m.id)}
+                    aria-pressed={active} onClick={() => setCreativeMode(m.id)}
                     className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
                       active
                         ? 'border-sky-400/50 bg-sky-500/[0.18] text-sky-100'
@@ -2575,22 +2853,6 @@ export const AgentDrawer: React.FC = () => {
                     </button>
                   </span>
                 ))}
-                {attachedMentionSkills.map((sk) => (
-                  <span
-                    key={sk.id}
-                    className="inline-flex items-center gap-1 rounded-lg border border-violet-400/35 bg-violet-500/15 px-1.5 py-0.5 text-[10.5px] text-violet-100"
-                  >
-                    <Sparkles className="h-2.5 w-2.5" />
-                    <span className="max-w-[110px] truncate">{sk.name}</span>
-                    <button
-                      type="button"
-                      onClick={() => setAttachedSkillIds((prev) => prev.filter((id) => id !== sk.id))}
-                      className="text-violet-300/70 hover:text-white"
-                    >
-                      ×
-                    </button>
-                  </span>
-                ))}
                 {agentAttachedAssets.map((a) => (
                   <span
                     key={a.id}
@@ -2633,13 +2895,26 @@ export const AgentDrawer: React.FC = () => {
             )}
 
             {/* Rounded Multi-Line Composer Card (Matches Reference Bottom Composer!) */}
-            <div className="rounded-2xl border border-white/[0.1] bg-[#19191d]/90 p-2.5 transition-colors focus-within:border-white/[0.22]">
+            <div className="agent-input rounded-2xl border border-white/[0.1] bg-[#19191d]/90 p-2.5 transition-colors focus-within:border-white/[0.22]">
+              <div className="flex flex-wrap items-start gap-1">
+                {attachedSkillIds.map(id=>{
+                  const sk=attachedMentionSkills.find(x=>x.id===id)
+                  return <button key={id} type="button" title={(sk?.name||id)+' · 点击移除'} aria-label={'移除技能 '+(sk?.name||id)}
+                    onClick={()=>{setAttachedSkillIds(v=>v.filter(x=>x!==id));textareaRef.current?.focus()}}
+                    className="group inline-flex h-6 max-w-[138px] items-center gap-1 rounded-lg border border-white/20 bg-[#242424] px-1.5 text-xs text-zinc-100 hover:bg-white/10">
+                    <BookMarked className="h-3.5 w-3.5 shrink-0 group-hover:hidden"/><X className="hidden h-3.5 w-3.5 shrink-0 group-hover:block"/>
+                    <span className="truncate">{sk?.name||id}</span>
+                  </button>
+                })}
               <textarea
                 ref={textareaRef}
                 rows={3}
                 value={input}
                 onChange={(e) => handleInputChange(e.target.value, e.target.selectionStart)}
                 onKeyDown={(e) => {
+                  if(e.key==='Backspace'&&!e.nativeEvent.isComposing&&!e.currentTarget.selectionEnd&&attachedSkillIds.length){
+                    e.preventDefault();setAttachedSkillIds(v=>v.slice(0,-1));return
+                  }
                   if (mentionOpen && mentionCandidates.length > 0) {
                     if (e.key === 'ArrowDown') {
                       e.preventDefault();
@@ -2667,10 +2942,11 @@ export const AgentDrawer: React.FC = () => {
                     send();
                   }
                 }}
-                placeholder="开始你的创作，或者 @ 引用工作流/节点/资源"
-                className="w-full resize-none bg-transparent px-1 text-[12.5px] leading-relaxed text-zinc-100 placeholder-zinc-500 outline-none select-text"
+                placeholder={attachedSkillIds.length?"":"开始你的创作，或者 @ 引用工作流/节点/资源"}
+                className="min-w-[72px] flex-1 basis-20 resize-none bg-transparent px-1 text-[12.5px] leading-6 text-zinc-100 placeholder-zinc-500 outline-none select-text"
               />
 
+              </div>
               {/* Bottom Tool Row: + | ⬡ | ImageCapture | ✋ PickMode     [↑ / ■] */}
               <div className="mt-1.5 flex items-center justify-between">
                 <div className="flex items-center gap-1">
@@ -2697,54 +2973,46 @@ export const AgentDrawer: React.FC = () => {
                         : 'text-zinc-400 hover:bg-white/[0.08] hover:text-white'
                     }`}
                   >
-                    <Box className="h-4 w-4" />
+                    <span className="relative"><Box className="h-4 w-4"/><Sparkles className="absolute -bottom-0.5 -right-1 h-2 w-2 fill-sky-300 text-sky-300"/></span>
                   </button>
                   <button
                     type="button"
-                    onClick={handleCaptureSelectedNodes}
-                    title={
-                      selectedNodeIds.length > 0
-                        ? `一键抓取当前选中的 ${selectedNodeIds.length} 个画布节点到上下文`
-                        : '一键抓取画布上的图片/视频/脚本节点到上下文'
-                    }
-                    className="flex h-7 w-7 items-center justify-center rounded-lg text-zinc-400 hover:bg-white/[0.08] hover:text-white"
-                  >
-                    <ImagePlus className="h-4 w-4" />
+                    onClick={()=>{setMentionOpen(false);showLibrary(true);void refreshPromptSkills()}}
+                    title="技能" aria-label="技能"
+                    className="flex h-7 w-7 items-center justify-center rounded-lg text-zinc-300 hover:bg-white/10 hover:text-white">
+                    <BookMarked className="h-4 w-4"/>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const next = !agentPickMode;
-                      setAgentPickMode(next);
-                      if (next) {
-                        pushToast('已开启画布拾取模式：直接点击画布上的任意节点即可加入对话', 'info');
-                      }
-                    }}
-                    title={agentPickMode ? '退出画布点选拾取模式' : '画布点选拾取模式：点一下画布任意节点直接加入上下文'}
-                    className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
-                      agentPickMode
-                        ? 'bg-sky-500/25 text-sky-200 ring-1 ring-sky-400/50'
-                        : 'text-zinc-400 hover:bg-white/[0.08] hover:text-white'
-                    }`}
-                  >
-                    <Hand className="h-4 w-4" />
-                  </button>
+                  <div className="relative" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))showHand(false)}}>
+                    <button type="button" aria-expanded={handMenu} onClick={()=>showHand(!handMenu)} title={adviceOnly?'仅文字建议':'手动生成'}
+                      className={'flex h-7 w-7 items-center justify-center rounded-lg hover:bg-white/10 '+(agentPickMode?'text-sky-300':'text-zinc-300')}>
+                      {adviceOnly?<MessageSquarePlus className="h-4 w-4"/>:<Hand className="h-4 w-4"/>}
+                    </button>
+                    {handMenu&&<div className="absolute bottom-full left-0 z-50 mb-2 w-44 rounded-xl border border-white/10 bg-[#252525] p-1.5 text-xs text-white shadow-xl">
+                      {['手动生成','仅文字建议'].map((name,i)=><button key={name} type="button" aria-pressed={adviceOnly===!!i}
+                        className="flex w-full items-center justify-between rounded-lg p-2 hover:bg-white/10" onClick={()=>{
+                          setAdviceOnly(!!i);localStorage.setItem('hig.adviceOnly',String(!!i));showHand(false)
+                        }}>{name}{adviceOnly===!!i&&<Check size={14} className="text-teal-300"/>}</button>)}
+                      <div className="my-1 border-t border-white/10"/>
+                      <button className="w-full rounded-lg p-2 text-left hover:bg-white/10" onClick={()=>{showHand(false);handleCaptureSelectedNodes()}}>引用{selectedNodeIds.length?'选中节点':'画布素材'}</button>
+                      <button className="w-full rounded-lg p-2 text-left hover:bg-white/10" onClick={()=>{showHand(false);setAgentPickMode(!agentPickMode)}}>{agentPickMode?'结束点选':'从画布点选'}</button>
+                    </div>}
+                  </div>
                 </div>
-
+                <div className="ml-auto mr-2 flex min-w-0 max-w-[55%] pl-1">{picker()}</div>
                 {busy ? (
                   <button
                     type="button"
                     onClick={handleStopStream}
                     title="停止本次 Agent 生成"
-                    className="flex h-8 items-center gap-1.5 rounded-full bg-rose-500 px-3 text-[11.5px] font-medium text-white shadow-[0_0_16px_rgba(244,63,94,0.4)] hover:bg-rose-400 transition-colors"
+                    className="flex h-8 w-8 items-center justify-center rounded-full bg-zinc-100 text-black hover:bg-white transition-colors"
                   >
                     <Square className="h-3 w-3 fill-current" />
-                    <span>停止</span>
+                    <span className="sr-only">停止</span>
                   </button>
                 ) : (
                   <button
                     type="button"
-                    disabled={!input.trim()}
+                    disabled={!input.trim()||uploadingAttach}
                     onClick={() => send()}
                     title="发送 (Enter 发送，Shift+Enter 换行)"
                     className="flex h-8 w-8 items-center justify-center rounded-full bg-zinc-200 text-zinc-950 transition-colors hover:bg-white disabled:bg-white/[0.12] disabled:text-zinc-500"

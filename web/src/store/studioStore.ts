@@ -1,3 +1,6 @@
+import {editLive} from './liveEdit'
+import {regroup,exactGroup,arrangeMembers} from '../groupLayout'
+import {linkedMaterials} from '../data/material'
 import {mediaSize,sourceSize,videoSize} from '../videoSize'
 import {useMinimal,imageMode} from '../minimal'
 import {clearFixed} from '../geometry'
@@ -29,7 +32,7 @@ import { formatElapsedZh } from '../utils/timeFormat';
 let idSeq = 1;
 const uid = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${idSeq++}`;
 
-export type ToolMode = 'select' | 'connect';
+export type ToolMode = 'select' | 'connect' | 'hand';
 export type SidebarTab = null | 'nodes' | 'plaza' | 'assets' | 'add' | 'tools' | 'workflows' | 'cloud';
 
 interface ToastMsg {
@@ -84,6 +87,8 @@ interface StudioState {
   agentAttachedAssets: AssetItem[];
   agentPickMode: boolean;
   expandedPanelNodeId: string | null;
+  storyboardOpen: boolean;
+  mcpEditing:boolean;
   agentOpen: boolean;
   agentRunning: boolean;
   assetModalOpen: boolean;
@@ -145,6 +150,7 @@ interface StudioState {
   toggleSnapGrid: () => void;
 
   addNode: (kind: NodeKind, x: number, y: number, overrides?: Partial<CanvasNode>) => CanvasNode;
+  unlinkMaterial: (id:string,key:string)=>void;
   updateNode: (id: string, patch: Partial<CanvasNode>) => void;
   moveNodes: (ids: string[], dx: number, dy: number) => void;
   duplicateNodes: (ids: string[], options?: {
@@ -152,7 +158,7 @@ interface StudioState {
     source?: Pick<HistorySnapshot,'nodes'|'edges'>;
     drag?: boolean;
   }) => string[];
-  alignSelected: (mode: 'left' | 'top' | 'centerX' | 'row' | 'grid') => void;
+  alignSelected: (mode: 'left' | 'top' | 'centerX' | 'row' | 'column' | 'grid') => void;
   deleteSelected: () => void;
   deleteNodeById: (id: string) => void;
   selectNodes: (ids: string[]) => void;
@@ -670,6 +676,8 @@ function hasAnyPendingNodes(nodes: CanvasNode[], canvases: CanvasTabPage[], acti
 }
 
 let batchingHistory=false;
+const clampCanvasZoom = (scale: number) => Math.max(0.2, Math.min(10, scale));
+
 export const useStudioStore = create<StudioState>((set, get) => ({
   projectId:'legacy',
   projectName: '未命名项目',
@@ -706,8 +714,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   imagePreviewModal: null,
   agentAttachedNodeIds: [],
   agentAttachedAssets: [],
+  storyboardOpen: false,
   agentPickMode: false,
   expandedPanelNodeId: null,
+  mcpEditing:false,
   agentOpen: (() => {
     try {
       return typeof sessionStorage !== 'undefined' && sessionStorage.getItem('qiyu_creation_agent_open_v1') === '1';
@@ -751,6 +761,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       const savedProj = projRes?.project as Record<string, unknown> | null;
       if (savedProj && (replaceProject || get().nodes.length === 0)) {
         patch.projectId=String(savedProj.projectId||'legacy');
+        patch.storyboardOpen=sessionStorage.getItem('hig.storyboard.'+patch.projectId)==='1'
         patch.projectName='未命名项目';
         if (replaceProject) Object.assign(patch, {activeSidebarTab:null,editorDockOpen:false,selectedNodeIds:[],selectedEdgeId:null,historyPast:[],historyFuture:[],canvasHistories:{},expandedPanelNodeId:null});
         if (typeof savedProj.projectName === 'string' && savedProj.projectName.trim()) {
@@ -825,6 +836,35 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const ws = new WebSocket(`${proto}//${window.location.host}/ws`);
       wsRef = ws;
+      const session=crypto.randomUUID()
+      const permission=()=>ws.readyState===1&&ws.send(JSON.stringify({type:'mcp-permission',allow:get().mcpEditing}))
+      ws.addEventListener('open',permission)
+      const unsubscribe=useStudioStore.subscribe((s,prev)=>{
+        if(s.mcpEditing&&(s.projectId!==prev.projectId||s.activeCanvasId!==prev.activeCanvasId)){
+          set({mcpEditing:false})
+        }else if(s.mcpEditing!==prev.mcpEditing)permission()
+      })
+      ws.addEventListener('close',()=>{unsubscribe();set({mcpEditing:false})})
+      async function liveCommand(msg:any){
+        const respond=(payload:object)=>ws.readyState===1&&ws.send(JSON.stringify({type:'mcp-result',request:msg.request,...payload}))
+        try{
+          const s=get()
+          if(!isBootstrapped||!s.mcpEditing||ws!==wsRef)throw Error('此页面未启用编辑')
+          const version=session+'-'+revision
+          if(msg.name==='hig_live_canvas'){
+            respond({data:{projectId:s.projectId,canvasId:s.activeCanvasId,revision:version,
+              nodes:s.nodes.map(({id,title,x,y,kind,status,text,prompt,lockedContent,modelPreset,aspect,resolutionTier,clipDuration,videoMode})=>
+                ({id,title,x,y,kind,status,text,prompt,lockedContent,modelPreset,aspect,resolutionTier,clipDuration,videoMode})),
+              edges:s.edges.map(({sourceId,targetId,role})=>({sourceId,targetId,role}))}})
+          }else if(msg.name==='hig_edit_canvas'){
+            if(writing)throw Error('工程保存中，请稍后重读')
+            const result=editLive(get,msg.args,version)
+            const saved=await get().saveToServer(true)
+            respond({data:{...result,saved,warning:saved?undefined:'已应用，保存待确认，请勿重复提交'}})
+            get().pushToast('外部助手已应用 '+result.applied+' 项修改，可按 Ctrl+Z 撤销','info')
+          }
+        }catch(err){respond({error:(err as Error).message})}
+      }
       ws.onclose = () => {
         wsRef = null;
         window.setTimeout(() => {
@@ -836,6 +876,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       ws.onmessage = (ev) => {
         try {
           const msg = JSON.parse(ev.data);
+          if(msg.type==='mcp-command'){void liveCommand(msg);return}
           if (msg.type === 'hello' && Array.isArray(msg.jobs)) {
             let completedNow = 0;
             set((s) => {
@@ -1392,7 +1433,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         refImageUrls.push(pin.url);
       }
       const minimal=useMinimal.getState().enabled;
-      const prompt=composeStudioPrompt(minimal?{...node,presets:undefined}:node,textParts);
+      const prompt=composeStudioPrompt({...node,presets:linkedMaterials(node,upNodes,minimal).presets},textParts);
       const presets=isVideo?VIDEO_MODEL_PRESETS:IMAGE_MODEL_PRESETS;
       const preset=node.modelPreset||presets[0].id;
       const defaultSteps=presets.find(p=>p.id===preset)?.steps||s.customWorkflows.find(w=>w.presetId===preset)?.defaultSteps||20;
@@ -1462,10 +1503,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
   },
 
-  setViewport: (panX, panY, zoom) => set({ panX, panY, zoom: Math.max(0.2, Math.min(2.2, zoom)) }),
+  setViewport: (panX, panY, zoom) => set({ panX, panY, zoom: clampCanvasZoom(zoom) }),
 
   setZoom: (nextZoom, centerX, centerY) => {
-    const clamped = Math.max(0.2, Math.min(2.2, Number(nextZoom.toFixed(2))));
+    const clamped = clampCanvasZoom(nextZoom);
     const { panX, panY, zoom } = get();
     if (centerX !== undefined && centerY !== undefined) {
       const wx = (centerX - panX) / zoom;
@@ -1531,6 +1572,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     return node;
   },
 
+  unlinkMaterial: (id,key) => {
+    const s=get()
+    const sources=new Set(s.nodes.filter(n=>n.material?.key===key).map(n=>n.id))
+    for(const e of s.edges)if(e.targetId===id&&sources.has(e.sourceId))s.deleteEdge(e.id)
+  },
   updateNode: (id, patch) =>
     set((s) => {
       const src=s.nodes.find(x=>x.id===id);
@@ -1624,42 +1670,28 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     } else if (mode === 'centerX') {
       const avgCx = picked.reduce((acc, n) => acc + n.x + n.width / 2, 0) / picked.length;
       picked.forEach((n) => pos.set(n.id, { x: Math.round(avgCx - n.width / 2), y: n.y }));
-    } else if (mode === 'row') {
-      const sorted = [...picked].sort((a, b) => a.x - b.x);
-      let cx = sorted[0].x;
-      const baseY = Math.min(...sorted.map((n) => n.y));
-      sorted.forEach((n) => {
-        pos.set(n.id, { x: cx, y: baseY });
-        cx += n.width + 64;
-      });
-    } else if (mode === 'grid') {
-      const cols = Math.max(2, Math.ceil(Math.sqrt(picked.length)));
-      const baseX = Math.min(...picked.map((n) => n.x));
-      const baseY = Math.min(...picked.map((n) => n.y));
-      let y=baseY
-      const widths=Array.from({length:cols},(_,col)=>Math.max(...picked.filter((_,i)=>i%cols===col).map(n=>n.width)))
-      for(let i=0;i<picked.length;i+=cols){
-        const row=picked.slice(i,i+cols)
-        let x=baseX
-        row.forEach((n,j)=>{pos.set(n.id,{x,y});x+=widths[j]+64})
-        y+=Math.max(...row.map(n=>n.height))+90
-      }
+    } else {
+      const group=exactGroup(get().groups,selectedNodeIds)
+      const order=new Map(group?.nodeIds.map((id,i)=>[id,i]))
+      picked.sort((a,b)=>group?order.get(a.id)!-order.get(b.id)!:a.y-b.y||a.x-b.x)
+      arrangeMembers(picked,mode,group).forEach((p,id)=>pos.set(id,p))
+      if(!group||picked.some(n=>n.lockedPosition))clearFixed(nodes,pos,mode==='column')
     }
-    if(mode==='grid'||mode==='row')clearFixed(nodes,pos)
-    set((s) => ({
-      nodes: s.nodes.map((n) => (pos.has(n.id) && !n.lockedPosition ? { ...n, ...pos.get(n.id)! } : n)),
-    }));
-    get().pushToast('已完成选中节点对齐排版', 'success');
+    set(s=>{
+      const group=exactGroup(s.groups,selectedNodeIds)
+      return {
+        groups:group&&(mode==='grid'||mode==='row'||mode==='column')
+          ?s.groups.map(g=>g===group?{...g,layout:mode,padding:undefined}:g):s.groups,
+        nodes:s.nodes.map(n=>pos.has(n.id)&&!n.lockedPosition?{...n,...pos.get(n.id)!}:n)
+      }
+    })
   },
 
   deleteNodeById: (id) => {
     get().pushHistory();
     set((s) => ({
-      nodes: s.nodes.filter((n) => n.id !== id),
+      ...regroup(s.nodes.filter(n=>n.id!==id),s.groups,new Set([id])),
       edges: s.edges.filter((e) => e.sourceId !== id && e.targetId !== id),
-      groups: s.groups
-        .map((g) => ({ ...g, nodeIds: g.nodeIds.filter((nid) => nid !== id) }))
-        .filter((g) => g.nodeIds.length > 1),
       selectedNodeIds: s.selectedNodeIds.filter((nid) => nid !== id),
       expandedPanelNodeId: s.expandedPanelNodeId === id ? null : s.expandedPanelNodeId,
     }));
@@ -1676,11 +1708,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       if (!s.selectedNodeIds.length) return s;
       const drop = new Set(s.selectedNodeIds);
       return {
-        nodes: s.nodes.filter((n) => !drop.has(n.id)),
+        ...regroup(s.nodes.filter(n=>!drop.has(n.id)),s.groups,drop),
         edges: s.edges.filter((e) => !drop.has(e.sourceId) && !drop.has(e.targetId)),
-        groups: s.groups
-          .map((g) => ({ ...g, nodeIds: g.nodeIds.filter((nid) => !drop.has(nid)) }))
-          .filter((g) => g.nodeIds.length > 1),
         selectedNodeIds: [],
         expandedPanelNodeId: drop.has(s.expandedPanelNodeId || '') ? null : s.expandedPanelNodeId,
       };
@@ -1692,6 +1721,13 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   addEdge: (sourceId, targetId, role = 'context', label) => {
     if (sourceId === targetId) return;
+    const source=get().nodes.find(n=>n.id===sourceId)
+    const target=get().nodes.find(n=>n.id===targetId)
+    if(target?.material||source?.material&&target?.kind!=='video'&&(target?.kind!=='image'||source.material.key==='rhythm')){
+      get().pushToast(source?.material?.key==='rhythm'?'节奏只能连到视频节点':'请从素材右侧连到图片或视频节点','info')
+      return
+    }
+    if(source?.material)label=source.material.label
     if (get().edges.some((e) => e.sourceId === sourceId && e.targetId === targetId)) return;
     get().pushHistory();
 
@@ -1726,10 +1762,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
               : n
           ),
         }));
-        get().pushToast(
-          `已连入 ${imgEdges.length} 张参考图，已按连线顺序编号并切换为「多图参考 Ref2VA」`,
-          'success'
-        );
+
         return;
       }
     }
@@ -1799,6 +1832,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   groupSelected: () => {
     const { selectedNodeIds, groups } = get();
+    if(exactGroup(groups,selectedNodeIds))return
     if (selectedNodeIds.length < 2) {
       get().pushToast('请先框选或 Shift 多选至少 2 个节点再按 Ctrl+G 打组', 'info');
       return;
@@ -1806,28 +1840,19 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     get().pushHistory();
     const newGroup: NodeGroup = {
       id: uid('grp'),
-      title: `分镜工作流组 ${groups.length + 1}`,
+      title: `分组 ${groups.length + 1}`,
       nodeIds: [...selectedNodeIds],
-      color: 'rgba(56, 189, 248, 0.14)',
+      color: '#7A7A7A',
     };
-    set((s) => ({
-      groups: [...s.groups.map(g=>({...g,nodeIds:g.nodeIds.filter(id=>!selectedNodeIds.includes(id))})).filter(g=>g.nodeIds.length>1), newGroup],
-      nodes: s.nodes.map((n) => (selectedNodeIds.includes(n.id) ? { ...n, groupId: newGroup.id } : n)),
-    }));
-    get().pushToast(`已将 ${selectedNodeIds.length} 个节点打组`, 'success');
+    set(s=>regroup(s.nodes,s.groups,new Set(selectedNodeIds),newGroup))
   },
 
   ungroupSelected: () => {
-    const { selectedNodeIds } = get();
-    get().pushHistory();
-    const drop = new Set(selectedNodeIds);
-    set((s) => ({
-      groups: s.groups
-        .map((g) => ({ ...g, nodeIds: g.nodeIds.filter((nid) => !drop.has(nid)) }))
-        .filter((g) => g.nodeIds.length > 1),
-      nodes: s.nodes.map((n) => (drop.has(n.id) ? { ...n, groupId: null } : n)),
-    }));
-    get().pushToast('已取消选中节点打组', 'info');
+    const {selectedNodeIds,nodes,groups}=get()
+    const drop=new Set(selectedNodeIds)
+    if(!groups.some(g=>g.nodeIds.some(id=>drop.has(id))))return
+    get().pushHistory()
+    set(regroup(nodes,groups,drop))
   },
 
   attachNodesToAgent: (ids) => {
@@ -2493,6 +2518,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
 // Track unsaved edits strictly (auto-save runs ONLY on configured 5/10/30 min schedule when enabled!)
 useStudioStore.subscribe((state, prev) => {
+  if(state.storyboardOpen!==prev.storyboardOpen){
+    const key='hig.storyboard.'+state.projectId
+    if(state.storyboardOpen)sessionStorage.setItem(key,'1')
+    else sessionStorage.removeItem(key)
+  }
   if(state.activeCanvasId!==prev.activeCanvasId||state.projectId!==prev.projectId)sessionStorage.setItem('hig.page.'+state.projectId,state.activeCanvasId)
   if (!isBootstrapped || applyingProject) return;
   const changed =

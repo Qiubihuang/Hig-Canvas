@@ -15,88 +15,11 @@ export interface PresetCategory {
   options: VisualPresetOption[];
 }
 
-export const VIDEO_PRESET_CATEGORIES: PresetCategory[] = [
-  {
-    key: 'style',
-    label: '风格',
-    swatch: 'linear-gradient(135deg, #0ea5e9 0%, #6366f1 50%, #ec4899 100%)',
-    options: [
-      { id: 'cinema', label: '电影实拍', promptToken: '35mm live-action cinema film photography, authentic grain', swatch: 'linear-gradient(135deg,#1e293b,#f59e0b)' },
-      { id: 'cyber', label: '赛博霓虹', promptToken: 'cyberpunk neo-noir rain reflections, volumetric neon haze', swatch: 'linear-gradient(135deg,#06b6d4,#a855f7)' },
-      { id: 'guofeng', label: '东方水墨', promptToken: 'oriental cinematic xianxia aesthetic, mist and ink atmosphere', swatch: 'linear-gradient(135deg,#334155,#94a3b8,#e2e8f0)' },
-      { id: 'anime', label: '高精动画', promptToken: 'high-budget theatrical anime film look, cel-shaded lighting', swatch: 'linear-gradient(135deg,#fb7185,#38bdf8)' },
-      { id: 'docu', label: '纪实手持', promptToken: 'raw documentary natural light, subtle handheld texture', swatch: 'linear-gradient(135deg,#44403c,#a8a29e)' },
-      { id: 'scifi', label: '硬核科幻', promptToken: 'IMAX hard sci-fi production design, ultra-clean metallic scale', swatch: 'linear-gradient(135deg,#0f172a,#38bdf8,#e0f2fe)' },
-    ],
-  },
-  {
-    key: 'palette',
-    label: '配色',
-    swatch: 'linear-gradient(135deg, #14b8a6 0%, #f97316 100%)',
-    options: [
-      { id: 'teal-amber', label: '青橙电影', promptToken: 'teal and amber cinematic color grading', swatch: 'linear-gradient(135deg,#0d9488,#f97316)' },
-      { id: 'noir', label: '暗调高反差', promptToken: 'moody low-key chiaroscuro contrast, deep shadows', swatch: 'linear-gradient(135deg,#09090b,#3f3f46,#e4e4e7)' },
-      { id: 'golden', label: '黄金时刻', promptToken: 'warm golden hour sunset rim lighting', swatch: 'linear-gradient(135deg,#f59e0b,#ef4444)' },
-      { id: 'ice', label: '冷冽冰蓝', promptToken: 'cool desaturated arctic blue-silver palette', swatch: 'linear-gradient(135deg,#1d4ed8,#bae6fd)' },
-      { id: 'pastel', label: '胶片柔彩', promptToken: 'Kodak Portra soft pastel film colors, warm highlights', swatch: 'linear-gradient(135deg,#fda4af,#fde68a,#a7f3d0)' },
-    ],
-  },
-  {
-    key: 'composition',
-    label: '构图',
-    swatch: 'linear-gradient(135deg, #3b82f6 0%, #1e1b4b 100%)',
-    options: [
-      { id: 'rule3', label: '三分黄金', promptToken: 'balanced rule-of-thirds cinematic framing', swatch: 'linear-gradient(90deg,#18181b 32%,#38bdf8 33%,#18181b 35%,#18181b 65%,#38bdf8 66%,#18181b 68%)' },
-      { id: 'sym', label: '对称建筑', promptToken: 'strict central symmetry one-point perspective', swatch: 'linear-gradient(90deg,#27272a,#60a5fa,#27272a)' },
-      { id: 'low', label: '低机位仰拍', promptToken: 'dramatic low-angle hero framing', swatch: 'linear-gradient(180deg,#38bdf8,#18181b 70%)' },
-      { id: 'closeup', label: '浅景深特写', promptToken: 'intimate shallow depth-of-field close-up, bokeh background', swatch: 'radial-gradient(circle,#f4f4f5 20%,#27272a 75%)' },
-      { id: 'wide', label: '史诗大远景', promptToken: 'vast establishing wide panoramic vista', swatch: 'linear-gradient(180deg,#1e3a8a 45%,#0f172a 55%)' },
-    ],
-  },
-  {
-    key: 'rhythm',
-    label: '节奏',
-    swatch: 'linear-gradient(135deg, #f43f5e 0%, #fb923c 100%)',
-    options: [
-      { id: 'slow', label: '舒缓抒情', promptToken: 'slow contemplative pacing, gentle fluid motion', swatch: 'linear-gradient(135deg,#0284c7,#38bdf8)' },
-      { id: 'steady', label: '叙事平稳', promptToken: 'steady natural narrative motion speed', swatch: 'linear-gradient(135deg,#10b981,#6ee7b7)' },
-      { id: 'fast', label: '快切动作', promptToken: 'high-energy kinetic action pacing, crisp beat cuts', swatch: 'linear-gradient(135deg,#ef4444,#f59e0b)' },
-      { id: 'slomo', label: '升格慢镜', promptToken: 'cinematic 120fps slow-motion emphasis on impact', swatch: 'linear-gradient(135deg,#8b5cf6,#ec4899)' },
-    ],
-  },
-  {
-    key: 'camera',
-    label: '相机',
-    swatch: 'linear-gradient(135deg, #22d3ee 0%, #2563eb 100%)',
-    options: [
-      { id: 'push', label: '缓慢推镜', promptToken: 'smooth slow dolly push-in toward subject', swatch: 'radial-gradient(circle,#38bdf8 10%,#172554 80%)' },
-      { id: 'track', label: '横移跟拍', promptToken: 'fluid lateral steadicam tracking shot', swatch: 'linear-gradient(90deg,#172554,#38bdf8,#172554)' },
-      { id: 'orbit', label: '环绕运镜', promptToken: 'cinematic 45-degree orbital arc around subject', swatch: 'conic-gradient(#38bdf8,#1e3a8a,#38bdf8)' },
-      { id: 'crane', label: '摇臂升降', promptToken: 'sweeping crane rise revealing environment', swatch: 'linear-gradient(0deg,#18181b,#22d3ee)' },
-      { id: 'locked', label: '固定机位', promptToken: 'locked-off tripod static frame, pure subject motion', swatch: 'linear-gradient(135deg,#27272a,#52525b)' },
-    ],
-  },
-  {
-    key: 'vfx',
-    label: 'H3特效',
-    swatch: 'linear-gradient(135deg, #f59e0b 0%, #ec4899 55%, #8b5cf6 100%)',
-    options: [
-      { id: 'bullet_time', label: '子弹时间', promptToken: 'embedding:minimaxh3_bullet_time', swatch: 'linear-gradient(135deg,#0ea5e9,#1e1b4b)' },
-      { id: 'spiral_ascent', label: '螺旋升天', promptToken: 'embedding:minimaxh3_spiral_ascent', swatch: 'linear-gradient(135deg,#38bdf8,#a855f7)' },
-      { id: 'truman_show', label: '楚门世界', promptToken: 'embedding:minimaxh3_truman_show', swatch: 'linear-gradient(135deg,#60a5fa,#fef08a)' },
-      { id: 'kiss_camera', label: '环绕特写', promptToken: 'embedding:minimaxh3_kiss_camera', swatch: 'linear-gradient(135deg,#fb7185,#f472b6)' },
-      { id: 'art_explosion', label: '艺术爆炸', promptToken: 'embedding:minimaxh3_art_is_explosion', swatch: 'linear-gradient(135deg,#f97316,#ef4444)' },
-      { id: 'four_seasons', label: '四季流转', promptToken: 'embedding:minimaxh3_four_seasons', swatch: 'linear-gradient(135deg,#34d399,#f59e0b,#60a5fa)' },
-      { id: 'blooming', label: '百花齐放', promptToken: 'embedding:minimaxh3_blooming_flowers', swatch: 'linear-gradient(135deg,#f43f5e,#34d399)' },
-      { id: 'dark_magic', label: '暗黑魔法', promptToken: 'embedding:minimaxh3_dark_magic', swatch: 'linear-gradient(135deg,#312e81,#7e22ce)' },
-      { id: 'fire_breath', label: '烈焰吐息', promptToken: 'embedding:minimaxh3_fire_breath', swatch: 'linear-gradient(135deg,#dc2626,#facc15)' },
-      { id: 'storm_magic', label: '风暴魔法', promptToken: 'embedding:minimaxh3_storm_magic', swatch: 'linear-gradient(135deg,#0284c7,#94a3b8)' },
-    ],
-  },
-];
-
-VIDEO_PRESET_CATEGORIES.slice(0,4).forEach((c,i)=>{
- c.options.unshift(...looks[i].map((label,j)=>({id:c.key+j,label,promptToken:cue(i,j,label),swatch:i===1?'linear-gradient(135deg,#'+colors[j].replace('-',',#')+')':c.swatch})))
+export const VIDEO_PRESET_CATEGORIES: PresetCategory[] = (['style','palette','composition','rhythm','camera'] as const).map((key,i)=>{
+  const swatch='linear-gradient(135deg,#557998,#182331)'
+  return {key,label:['风格','配色','构图','节奏','相机'][i],swatch,
+    options:looks[i].map((label,j)=>({id:key+j,label,promptToken:cue(i,j,label),
+      swatch:i===1?'linear-gradient(135deg,#'+colors[j].replace('-',',#')+')':swatch}))}
 })
 export const IMAGE_PRESET_CATEGORIES = VIDEO_PRESET_CATEGORIES.filter(c=>['style','palette','composition','camera'].includes(c.key));
 

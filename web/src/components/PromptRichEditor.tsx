@@ -37,26 +37,26 @@ function createPillElement(
   pill.setAttribute('data-prompt-token', token);
   pill.title = visual?.title ? `${token} · ${visual.title}` : token;
   pill.className =
-    'inline-flex items-center gap-1.5 rounded-[7px] border border-white/[0.12] bg-[#2a2b30] pl-1 pr-2 py-[1px] mx-[2px] align-middle text-[12px] font-medium leading-[1.35] text-zinc-100 select-none shadow-sm';
+    'inline-flex h-6 items-center gap-1 rounded-lg border border-white/10 bg-transparent px-1 mx-1 align-middle text-[13px] font-medium leading-none text-zinc-100 select-none hover:bg-white/5 transition-colors';
 
   if (visual?.thumbUrl && !visual.isVideoThumb) {
     const img = document.createElement('img');
     img.src = visual.thumbUrl;
-    img.alt = `图片 ${picIdx}`;
+    img.alt = `图片${picIdx}`;
     img.draggable = false;
-    img.className = 'h-[18px] w-[18px] shrink-0 rounded-[4px] object-cover pointer-events-none';
+    img.className = 'h-4 w-4 shrink-0 rounded-[4px] object-cover pointer-events-none';
     pill.appendChild(img);
   } else {
     const badge = document.createElement('span');
     badge.className =
-      'inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[4px] bg-sky-500/25 text-[10px] font-semibold text-sky-200 pointer-events-none';
+      'inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] bg-white/10 text-[10px] font-medium text-zinc-200 pointer-events-none';
     badge.textContent = String(picIdx);
     pill.appendChild(badge);
   }
 
   const label = document.createElement('span');
   label.className = 'pointer-events-none whitespace-nowrap';
-  label.textContent = `图片 ${picIdx}`;
+  label.textContent = `图片${picIdx}`;
   pill.appendChild(label);
 
   return pill;

@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "version": "1.0.0",
+  "name": "Hig · LibTV 技能打包",
+  "permissions": ["activeTab", "scripting"],
+  "action": {"default_title": "打包当前 LibTV 技能"},
+  "background": {"service_worker": "worker.js"}
+}

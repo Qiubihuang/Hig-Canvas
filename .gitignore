@@ -70,3 +70,8 @@ config/*.local.*
 /workflows/
 /server/scripts/
 /config/extra_model_paths.example.yaml
+
+/skills/local_web_*.md
+/libtv-archive/
+/libtv-remote-showbiz.json
+/server/src/libArchive.mjs

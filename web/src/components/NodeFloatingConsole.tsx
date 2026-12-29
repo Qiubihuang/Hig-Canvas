@@ -1,3 +1,5 @@
+import {useEditorSize} from './useEditorSize'
+import {linkedMaterials} from '../data/material'
 import {orderedModels,modelLabel,modelVersions,selectedVersion} from '../data/modelOrder'
 import {useMinimal,imageMode} from '../minimal'
 import {useCreditQuote} from './useCreditQuote'
@@ -6,7 +8,6 @@ import {LookBar} from './LookBar'
 import {Gallery} from './Gallery'
 import { generationSettings, composeStudioPrompt } from '../data/presets';
 import { WorkflowPicker } from './WorkflowPicker';
-import { PlazaPreview } from './PlazaPreview';
 import {ExpressionPicker} from './StudioExtras';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -30,7 +31,7 @@ import {
   Sparkles,
   Languages,
   SlidersHorizontal,
-  ArrowUp,
+  Zap,
   Volume2,
   VolumeX,
   Loader2,
@@ -44,15 +45,13 @@ import {
   Square,
   LocateFixed,
 } from 'lucide-react';
-import type { CanvasNode, ImageGenMode, PresetSelection, VideoGenMode } from '../types/canvas';
+import type { CanvasNode, ImageGenMode, VideoGenMode } from '../types/canvas';
 import {
   VIDEO_PRESET_CATEGORIES,
   IMAGE_PRESET_CATEGORIES,
   VIDEO_MODEL_PRESETS,
   IMAGE_MODEL_PRESETS,
   PROMPT_TEMPLATES,
-  resolvePresetPromptTokens,
-  stripPresetTokenFromPrompt,
 } from '../data/presets';
 import { useStudioStore, setNodesSubmitting } from '../store/studioStore';
 import { api } from '../services/api';
@@ -60,6 +59,7 @@ import { formatElapsedClock } from '../utils/timeFormat';
 import { PromptRichEditor, type PromptRichEditorHandle } from './PromptRichEditor';
 
 interface Props {
+  embedded?:boolean;
   node: CanvasNode;
   screenX: number;
   screenBottomY: number;
@@ -100,7 +100,7 @@ function ModelMark({id,video}:{id:string,video:boolean}){
  id.includes('flux')?'icon-flux':id.includes('kling')?'icon-kling':id.includes('qwen')?'icon-qwen':video?'model-tag-video':'model-tag-image'
  return <img src={'/hig-icons/'+mark+'.svg'} alt="" className="model-mark"/>
 }
-export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBottomY }) => {
+export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBottomY, embedded }) => {
   const nodes = useStudioStore((s) => s.nodes);
   const edges = useStudioStore((s) => s.edges);
   const characters = useStudioStore((s) => s.characters);
@@ -128,7 +128,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [mentionSearch, setMentionSearch] = useState('');
   const [mentionCategory, setMentionCategory] = useState<null | 'image' | 'video' | 'audio' | 'text' | 'asset'>(null);
-  const [expanded, setExpanded] = useState(false);
+
   const [polishing, setPolishing] = useState(false);
   const [translating, setTranslating] = useState(false);
   const [tagDraft, setTagDraft] = useState('');
@@ -246,8 +246,8 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
     }
   };
 
-  const minimal=useMinimal(s=>s.enabled)
-  useEffect(()=>{setOpenMenu(null);setExpanded(false);setOpenPresetCat(null)},[minimal])
+  const minimal=useMinimal(s=>s.enabled)&&!embedded
+  useEffect(()=>{setOpenMenu(null);setOpenPresetCat(null)},[minimal])
   const isVideo = node.kind === 'video';
   const categories = isVideo ? VIDEO_PRESET_CATEGORIES : IMAGE_PRESET_CATEGORIES;
   const [catalog,setCatalog]=useState<{id:string,label:string,kind:string}[]>([]);
@@ -338,6 +338,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
     let picCounter = 0;
 
     for (const up of upstreamNodes) {
+      if(up.material)continue
       if (up.kind === 'image') {
         const picIdx = ++picCounter;
         const incomingEdge = edges.find((e) => e.sourceId === up.id && e.targetId === node.id);
@@ -591,48 +592,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
     updateNode(node.id, { prompt: val });
   };
 
-  const resolvedPresets = useMemo(
-    () => resolvePresetPromptTokens(node.presets),
-    [node.presets]
-  );
-
-  const handlePresetPick = (catKey: keyof PresetSelection, label: string, _token?: string) => {
-    const nextPresets: PresetSelection = { ...(node.presets || {}) };
-    if (nextPresets[catKey] === label) {
-      delete nextPresets[catKey];
-    } else {
-      nextPresets[catKey] = label;
-    }
-    // Keep main prompt clean: gently strip any legacy auto-appended token for this category
-    const cleanedPrompt = stripPresetTokenFromPrompt(node.prompt || '', catKey);
-    updateNode(node.id, {
-      presets: nextPresets,
-      ...(cleanedPrompt !== (node.prompt || '') ? { prompt: cleanedPrompt } : {}),
-    });
-    setOpenPresetCat(null);
-  };
-
-  const clearPresetKey = (catKey: keyof PresetSelection) => {
-    const nextPresets: PresetSelection = { ...(node.presets || {}) };
-    delete nextPresets[catKey];
-    const cleanedPrompt = stripPresetTokenFromPrompt(node.prompt || '', catKey);
-    updateNode(node.id, {
-      presets: nextPresets,
-      ...(cleanedPrompt !== (node.prompt || '') ? { prompt: cleanedPrompt } : {}),
-    });
-  };
-
-  const clearAllPresets = () => {
-    let cleanedPrompt = node.prompt || '';
-    for (const entry of resolvedPresets.entries) {
-      cleanedPrompt = stripPresetTokenFromPrompt(cleanedPrompt, entry.key);
-    }
-    updateNode(node.id, {
-      presets: {},
-      ...(cleanedPrompt !== (node.prompt || '') ? { prompt: cleanedPrompt } : {}),
-    });
-  };
-
+  const linked=linkedMaterials(node,upstreamNodes,minimal)
   const handleUploadRef = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -689,7 +649,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
         prompt:original,kind:isVideo?'video' as const:'image' as const,
         modelPreset:node.modelPreset,mode:isVideo?node.videoMode:node.imageMode,
         nativeAudio:node.nativeAudio!==false,aspect:node.aspect,referenceCount:visualRefs.length,
-        presets:node.presets as Record<string,string|undefined>,duration:node.clipDuration||5
+        presets:linked.presets as Record<string,string|undefined>,duration:node.clipDuration||5
       };
       const res=translate?await api.translatePrompt(original,context,ctrl.signal):await api.enhancePrompt(context,ctrl.signal);
       if (ctrl.signal.aborted) return;
@@ -776,7 +736,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
       refImageUrls.push(pin.url);
     }
 
-    const combinedPrompt = composeStudioPrompt(minimal?{...node,presets:undefined}:node,textParts);
+    const combinedPrompt = composeStudioPrompt({...node,presets:linked.presets},textParts);
 
     // Source media for upscale modes (current node media, upstream media, or pinned uploaded file)
     let sourceMediaUrl: string | undefined = node.mediaUrl || undefined;
@@ -814,6 +774,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
   };
 
   const handleGenerate = async () => {
+    if(!hasInput)return
     if(submitting.current)return
     const current=useStudioStore.getState().nodes.find(n=>n.id===node.id)
     if(!current||current.status==='running'||current.status==='queued')return
@@ -960,14 +921,11 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
     }
   };
 
-  const leftSafe = activeSidebarTab ? 392 : 74;
-  const maxConsoleW = Math.max(520, viewport.w - leftSafe - 24);
-  const consoleWidth = Math.min(minimal?536:expanded ? 840 : 668, maxConsoleW);
-  const clampedLeft = Math.max(leftSafe, Math.min(screenX - consoleWidth / 2, viewport.w - consoleWidth - 20));
-  // Anchor to the card even if the editor extends below the viewport.
-  const editorTop = screenBottomY + 8;
+  const editor=useEditorSize(viewport,screenX,screenBottomY,!!activeSidebarTab,minimal,node.id)
+  const {expanded}=editor
+  const editorTop=embedded&&!expanded?viewport.h:editor.style.top
   const topPopDir = editorTop < 320 ? 'top-[calc(100%+8px)]' : 'bottom-[calc(100%+8px)]';
-  const bottomPopDir = editorTop < 180 ? 'top-[calc(100%+8px)]' : 'bottom-[calc(100%+8px)]';
+  const bottomPopDir = !expanded && editorTop < 180 ? 'top-[calc(100%+8px)]' : 'bottom-[calc(100%+8px)]';
 
   const videoModeLabels: Record<VideoGenMode, string> = {
     t2v: '文生视频',
@@ -997,19 +955,28 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
   const median=historyTimes[Math.floor(historyTimes.length/2)]
   const tight=comfy.mode!=='cloud'&&hardware?.gpu.vramTotalMB&&hardware.gpu.vramFreeMB<Number(vramEstimate)*1024;
 
+  const hasInput=Boolean(node.prompt?.trim()||visualRefs.some(r=>r.thumbUrl)||
+    upstreamNodes.some(up=>up.text?.trim()||up.audioData?.url||up.lastFrameUrl||up.directorData?.snapshotUrl)||
+    (isUpscaleMode&&(node.mediaUrl||node.sourceMediaUrl)))
   const alignedFrames = alignFramesLocal(node.clipDuration || 5);
 
   return (
     <div
-      data-studio-editor="" data-minimal={minimal||undefined}
-      style={{ left: clampedLeft, top: editorTop, width: consoleWidth }}
+      data-studio-editor="" data-embedded={embedded||undefined} data-minimal={minimal||undefined}
+      ref={editor.ref} data-open-editor={expanded||undefined} style={embedded&&!expanded?undefined:editor.style}
       className="fixed z-[39] flex flex-col gap-2"
       onMouseDown={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
     >
       <input ref={fileInputRef} type="file" accept={minimal?"image/*":"image/*,video/*,audio/*"} className="hidden" onChange={handleUploadRef} />
 
-      {!minimal&&<LookBar key={node.id} video={isVideo} value={node.presets||{}} save={presets=>{useStudioStore.getState().pushHistory();updateNode(node.id,{presets})}}/>}
+      {!embedded&&!minimal&&<LookBar key={node.id} video={isVideo} value={linked.presets} save={(value,key)=>{
+        if(value[key]===linked.presets[key]||node.lockedContent)return
+        const state=useStudioStore.getState()
+        state.pushHistory()
+        state.unlinkMaterial(node.id,key)
+        updateNode(node.id,{presets:{...node.presets,[key]:value[key]}})
+      }}/>}
       {/* ===== LAYER 2 + LAYER 3: Dual-Layer Dark Floating Panel ===== */}
       <div className="rounded-[18px] libtv-glass overflow-visible">
         {!minimal&&<div className="flex items-center justify-between px-2.5 py-2 text-[11.5px] text-zinc-400">
@@ -1031,7 +998,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
                 <Layers className="h-3.5 w-3.5" /> 画布参考
               </button>
               {openMenu === 'canvasRef' && (
-                <div className={`absolute ${topPopDir} left-0 z-50 w-[230px] rounded-[14px] libtv-glass p-2`}>
+                <div className={`absolute ${topPopDir} left-0 z-50 w-[230px] rounded-[14px] libtv-glass p-2 max-h-[44vh] overflow-y-auto`}>
                   <div className="mb-1 px-1.5 text-[11px] text-zinc-500">引用画布节点并自动连线</div>
                   {nodes.filter((n) => n.id !== node.id && ['image', 'video', 'audio', 'director', 'text'].includes(n.kind)).length === 0 ? (
                     <div className="px-2 py-3 text-center text-[11.5px] text-zinc-500">画布暂无其他可引用节点</div>
@@ -1069,7 +1036,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
               )}
             </div>
 
-            <div className="relative" data-console-pop="tags">
+            <div hidden={embedded} className="relative" data-console-pop="tags">
               <button
                 type="button"
                 onClick={() => toggleMenu('tags')}
@@ -1111,7 +1078,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
               <Users className="h-3.5 w-3.5" /> 角色库
             </button>
 
-            <div className="relative" data-console-pop="templates">
+            <div hidden={embedded} className="relative" data-console-pop="templates">
               <button
                 type="button"
                 onClick={() => toggleMenu('templates')}
@@ -1181,7 +1148,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
           <div className="flex items-center gap-1">
             <button
               type="button"
-              title="注入 三段式正向分镜语法"
+              style={embedded?{display:"none"}:undefined} title="注入 三段式正向分镜语法"
               onClick={() => {
                 const snippet = `integrated_multimodal_description:\n[Shot 1] 35mm live-action cinema shot, sharp focus on faces and natural lighting. Camera tracks smoothly laterally.\n[Shot 2] At 00:02.500, the camera cuts to a tight eye-level medium close-up capturing crisp expressions and motion.\noverall_soundscape: Natural spatial ambience, footsteps, and crisp tactile Foley.\nnon_diegetic_music: N/A`;
                 updateNode(node.id, { prompt: node.prompt ? `${node.prompt}\n\n${snippet}` : snippet });
@@ -1193,8 +1160,8 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
             </button>
             <button
               type="button"
-              title={expanded ? '收起输入框' : '展开输入框'}
-              onClick={() => setExpanded((v) => !v)}
+              title={expanded ? '收起' : '展开'} aria-label={expanded?'收起':'展开'} aria-expanded={expanded}
+              onClick={editor.toggle}
               className="flex h-7 w-7 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-white/[0.08] hover:text-zinc-100"
             >
               {expanded ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
@@ -1207,7 +1174,8 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
             <div className={minimal?"space-y-2":"space-y-2 px-3.5 pt-2.5"}>
               {/* Visual Reference Thumbnail Cards (click to insert [图片 N] at cursor; drag left/right to reorder!) */}
               {(minimal||visualRefs.length > 0) && (
-                <div ref={refStripContainerRef} className="flex flex-wrap items-center gap-2">
+                <div data-editor-refs="" ref={refStripContainerRef} className="flex flex-wrap items-center gap-2">
+                  {minimal&&<button type="button" className="absolute right-4 top-4 z-10 rounded-lg bg-white/5 p-1 text-zinc-400" title={expanded?'收起':'展开'} aria-expanded={expanded} onClick={editor.toggle}>{expanded?<Minimize2 size={14}/>:<Maximize2 size={14}/>}</button>}
                   {minimal&&<button className="mini-ref" title="上传参考图" onClick={()=>fileInputRef.current?.click()}><ImageIcon size={15}/>参考图</button>}
                   {visualRefs.map((ref) => {
                     const isDragged = dragRefGhost?.key === ref.key;
@@ -1236,14 +1204,14 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
                           thumbOverride: { thumbUrl: ref.thumbUrl, title: ref.title, picIdx: ref.picIdx },
                         });
                       }}
-                      className={`group relative h-[54px] w-[54px] shrink-0 overflow-hidden rounded-[10px] border bg-black/50 shadow-md transition-all select-none ${
+                      className={`group relative h-12 w-12 shrink-0 overflow-hidden rounded-lg border bg-black/40 transition-colors select-none ${
                         canDrag ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
                       } ${
                         isDragged
                           ? 'opacity-35 scale-95 border-sky-400/60'
                           : isDropTarget
                             ? 'scale-105 border-sky-400 ring-2 ring-sky-400/80 shadow-[0_0_16px_rgba(56,189,248,0.55)]'
-                            : 'border-white/15 hover:scale-[1.03] hover:border-sky-400/75 hover:shadow-[0_0_0_1px_rgba(56,189,248,0.45)]'
+                            : 'border-white/15 hover:border-white/60'
                       }`}
                     >
                       {ref.thumbUrl ? (
@@ -1270,7 +1238,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
                       )}
 
                       {/* Top-left numbered index badge (1, 2, 3...) */}
-                      <span className="pointer-events-none absolute left-1 top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-black/80 px-1 text-[9.5px] font-semibold leading-none text-white ring-1 ring-white/25">
+                      <span className="pointer-events-none absolute left-[3px] top-[3px] flex h-[14px] min-w-[14px] items-center justify-center rounded-full bg-black/75 px-[3px] text-[9px] font-medium leading-none text-white">
                         {ref.picIdx}
                       </span>
 
@@ -1320,8 +1288,8 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
               {dragRefGhost &&
                 createPortal(
                   <div
-                    style={{ left: dragRefGhost.x - 27, top: dragRefGhost.y - 27 }}
-                    className="pointer-events-none fixed z-[120] h-[54px] w-[54px] overflow-hidden rounded-[10px] border-2 border-sky-400 bg-black/80 shadow-[0_14px_34px_rgba(0,0,0,0.75)] ring-2 ring-sky-400/40 scale-105"
+                    style={{ left: dragRefGhost.x - 24, top: dragRefGhost.y - 24 }}
+                    className="pointer-events-none fixed z-[120] h-12 w-12 overflow-hidden rounded-lg border-2 border-sky-400 bg-black/80 shadow-[0_14px_34px_rgba(0,0,0,0.75)] ring-2 ring-sky-400/40 scale-105"
                   >
                     {dragRefGhost.thumbUrl && !dragRefGhost.isVideoThumb ? (
                       <img src={dragRefGhost.thumbUrl} alt="" className="h-full w-full object-cover" />
@@ -1393,7 +1361,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
         )}
 
         {/* Layer 2C: Rich Inline-Chip Prompt Editor + Grouped Visual @ Mention Popover */}
-        <div className="relative px-3.5 py-2.5" data-prompt-editor="true">
+        <div className="relative px-3.5 py-2.5" data-prompt-editor="true" data-has-refs={visualRefs.length>0||undefined}>
           {!isVideo&&isUpscaleMode&&<div className="mb-2 flex items-center gap-2 text-xs text-zinc-300">
             <span>放大倍率</span>{([2,4] as const).map(sc=><button key={sc} className={(node.advanced?.upscaleScale||2)===sc?'rounded bg-sky-500/25 px-3 py-1 text-sky-200':'px-3 py-1'} onClick={()=>updateNode(node.id,{advanced:{...node.advanced!,upscaleScale:sc}})}>{sc}×</button>)}
             <span className="truncate">{upstreamNodes.find(n=>n.kind==='image'&&n.mediaUrl)?.title||'当前素材'}</span>
@@ -1438,7 +1406,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
             const imageCanvasNodes = nodes.filter((n) => n.id !== node.id && (n.kind === 'image' || n.kind === 'director'));
             const videoCanvasNodes = nodes.filter((n) => n.id !== node.id && n.kind === 'video');
             const audioCanvasNodes = nodes.filter((n) => n.id !== node.id && n.kind === 'audio');
-            const textCanvasNodes = nodes.filter((n) => n.id !== node.id && n.kind === 'text');
+            const textCanvasNodes = nodes.filter((n) => n.id !== node.id && !n.material && n.kind === 'text');
             const libraryImageAssets = assets.filter((a) => a.type === 'image').slice(0, 12);
 
             const categoriesList: Array<{
@@ -1754,53 +1722,6 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
           })()}
         </div>
 
-        {/* Layer 2D: Dedicated Decoupled Preset Bar (风格 / 配色 / 构图 / 节奏 / 相机 / 特效 — never pollutes main prompt!) */}
-        {!minimal&&resolvedPresets.entries.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 border-t border-white/[0.05] bg-white/[0.015] px-3.5 py-1.5">
-            <span className="text-[10.5px] text-zinc-500 select-none">已选</span>
-            {resolvedPresets.entries.map((entry) => (
-              <span
-                key={entry.key}
-                title={`生成时自动附加（不改动主提示词）：${entry.promptToken}`}
-                className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/30 bg-sky-500/[0.12] pl-1.5 pr-1 py-0.5 text-[11px] text-sky-100"
-              >
-                <span
-                  style={{ background: entry.swatch }}
-                  className="h-3 w-3 shrink-0 rounded-full border border-white/25"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpenMenu(null);
-                    setOpenPresetCat(openPresetCat === entry.key ? null : entry.key);
-                  }}
-                  className="hover:text-white"
-                >
-                  <span className="text-sky-300/75">{entry.categoryLabel}·</span>
-                  <span>{entry.label}</span>
-                </button>
-                <button
-                  type="button"
-                  title={`移除「${entry.label}」`}
-                  onClick={() => clearPresetKey(entry.key)}
-                  className="flex h-3.5 w-3.5 items-center justify-center rounded-full text-sky-200/70 hover:bg-white/15 hover:text-white"
-                >
-                  <X className="h-2.5 w-2.5" />
-                </button>
-              </span>
-            ))}
-            {resolvedPresets.entries.length > 1 && (
-              <button
-                type="button"
-                onClick={clearAllPresets}
-                className="ml-auto text-[10.5px] text-zinc-500 hover:text-zinc-200"
-              >
-                全部清空
-              </button>
-            )}
-          </div>
-        )}
-
         <div hidden={minimal} className="text-right px-3 text-[11px] text-neutral-500">总字数 {(node.prompt||'').length}</div>
         {/* ===== LAYER 3: Single-Row Compact Params & Generate Trigger Bar ===== */}
         <div className="studio-params flex flex-wrap items-center justify-between gap-1 px-2 py-1 rounded-b-[18px]">
@@ -1931,7 +1852,6 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
             </div>
           </div>
 
-          <button hidden={minimal} onClick={()=>window.dispatchEvent(new CustomEvent('desk',{detail:'节点'}))} title="版本、锁定、参数预设和测试" className="shrink-0 rounded-xl bg-white/5 px-2 py-2 text-xs text-zinc-300 hover:text-sky-300">{node.lockedGeneration?'生成锁':node.lockedContent?'内容锁':node.versions?.length?'V · '+node.versions.length:'版本'}</button>
           {/* Right: Magic Polish + Translate + Advanced Settings + Generate Button */}
           <div className="flex shrink-0 items-center gap-1.5">
             {!minimal&&<>
@@ -1988,44 +1908,25 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
             ) : (
               <button
                 type="button"
-                onClick={handleGenerate}
-                title={
+                onClick={handleGenerate} disabled={!hasInput} aria-label="生成"
+                title={!hasInput?"请输入提示词或添加参考素材":
                   comfy.connected
                     ? quote.error||((quote.reference?'参考素材按实际扣费 · ':'')+(quote.total!=null?'预计 '+quote.total+' 积分 · ':'')+'等待 '+queueJobs.filter(j=>j.status==='queued').length+' 项 · '+(median?'同工作流与模式历史中位耗时 '+Math.round(median)+' 秒':'正在收集耗时数据'))
                     : comfy.mode === 'cloud'
                       ? '云端 Higgsfield 未连通，点击重新检测或前往配置'
                       : '本地 Higgsfield 未启动，点击重新检测或启动 Higgsfield'
                 }
-                className={`flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full pl-3 pr-2 text-[12px] font-semibold shadow-md transition-all ${
-                  comfy.connected
-                    ? 'bg-zinc-100 text-zinc-950 hover:bg-white'
-                    : 'border border-amber-400/50 bg-amber-500/20 text-amber-100 hover:bg-amber-500/30'
-                }`}
+                className="editor-generate"
               >
-                {comfy.connected ? (
-                  <>
-                    <span className="flex items-center gap-1 text-[10.5px] font-medium text-zinc-600 whitespace-nowrap">
-                      ⚡
-                    </span>
-                    <span className="whitespace-nowrap">
-                      {isUpscaleMode?'开始超分':quote.total!=null?'生成 '+(quote.reference?'≈':'')+quote.total:'生成'}
-                    </span>
-                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-zinc-950 text-white">
-                      <ArrowUp className="h-3 w-3 stroke-[2.4]" />
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <span className="h-2 w-2 shrink-0 rounded-full bg-amber-400" />
-                    <span className="whitespace-nowrap">未连 Higgsfield</span>
-                  </>
-                )}
+                <Zap size={13} fill="currentColor" strokeWidth={1.7}/>
+                {quote.total!=null?(quote.reference?'≈':'')+quote.total:comfy.connected?'生成':'连接'}
               </button>
             )}
           </div>
         </div>
       </div>
 
+      {expanded&&<button type="button" className="editor-grip" title="拖动调整宽高" aria-label="调整编辑窗大小" {...editor.grip}/>}
       {/* Optional API JSON Inspection Modal */}
       {graphPreviewJson && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-6 backdrop-blur-sm">

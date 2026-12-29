@@ -1,3 +1,4 @@
+import {MaterialCard,MaterialIcon} from './MaterialCard'
 import {emptyMediaSize,mediaSize,sourceSize,videoSize} from '../videoSize'
 import {previewUrl} from './PreviewTile'
 import { PreviewFrame } from './LocalStudio';
@@ -38,6 +39,7 @@ interface Props {
   node: CanvasNode;
   selected: boolean;
   isConnectSource: boolean;
+  onPortsChange:(id:string,open:boolean)=>void;
   isWireDragging?: boolean;
   onMouseDownCard: (e: React.MouseEvent, node: CanvasNode) => void;
   onClickPort: (e: React.MouseEvent, node: CanvasNode, side: 'left' | 'right') => void;
@@ -71,6 +73,7 @@ export const NodeCard: React.FC<Props> = ({
   node,
   selected,
   isConnectSource,
+  onPortsChange,
   isWireDragging = false,
   onMouseDownCard,
   onClickPort,
@@ -231,6 +234,11 @@ export const NodeCard: React.FC<Props> = ({
   };
 
   const showPorts = hovered || selected || isConnectSource || isWireDragging;
+  React.useLayoutEffect(()=>{
+    if(!showPorts)return
+    onPortsChange(node.id,true)
+    return ()=>onPortsChange(node.id,false)
+  },[node.id,showPorts,onPortsChange])
 
   const commitTitle = () => {
     setEditingTitle(false);
@@ -260,7 +268,7 @@ export const NodeCard: React.FC<Props> = ({
             setEditingTitle(true);
           }}
         >
-          <NodeSymbol kind={node.kind}/>
+          {node.material?<MaterialIcon value={node.material}/>:<NodeSymbol kind={node.kind}/>}
           {editingTitle ? (
             <input
               autoFocus
@@ -596,7 +604,8 @@ export const NodeCard: React.FC<Props> = ({
         )}
 
         {/* TEXT NODE CONTENT (Exact LibTV minimal card + inline editor, always selectable & connectable) */}
-        {node.kind === 'text' && (
+        {node.material&&<MaterialCard value={node.material}/>}
+        {node.kind === 'text' && !node.material && (
           <div className="flex h-full w-full flex-col justify-between p-4">
             {textEditActive || Boolean(node.text && node.text.trim()) ? (
               <>
@@ -1372,7 +1381,7 @@ export const NodeCard: React.FC<Props> = ({
       <div
         onMouseEnter={enterHover}
         onMouseLeave={leaveHover}
-        style={{ top: 24, height: node.height }}
+        style={{ top: 24, height: node.height, display:node.material?"none":undefined }}
         className={`absolute -left-8 flex w-8 items-center justify-center ${
           showPorts ? 'pointer-events-auto' : 'pointer-events-none'
         }`}

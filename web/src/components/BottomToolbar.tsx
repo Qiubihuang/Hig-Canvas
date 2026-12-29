@@ -1,210 +1,122 @@
-import React, { useEffect, useRef, useState } from 'react';
-import {
-  MousePointer2,
-  Spline,
-  Grid,
-  LayoutGrid,
-  ChevronDown,
-  Maximize2,
-  Group,
-  Map as MapIcon,
-} from 'lucide-react';
-import { useStudioStore } from '../store/studioStore';
+import React, {useEffect,useRef,useState} from 'react'
+import {Check,ChevronDown,Waypoints,GalleryHorizontal,EyeOff} from 'lucide-react'
+import {useStudioStore} from '../store/studioStore'
 
-interface Props {
-  onFitView: () => void;
-}
+import {Storyboard} from './Storyboard'
 
-export const BottomToolbar: React.FC<Props> = ({ onFitView }) => {
-  const toolMode = useStudioStore((s) => s.toolMode);
-  const setToolMode = useStudioStore((s) => s.setToolMode);
-  const snapToGrid = useStudioStore((s) => s.snapToGrid);
-  const toggleSnapGrid = useStudioStore((s) => s.toggleSnapGrid);
-  const autoLayout = useStudioStore((s) => s.autoLayout);
-  const groupSelected = useStudioStore((s) => s.groupSelected);
-  const zoom = useStudioStore((s) => s.zoom);
-  const setZoom = useStudioStore((s) => s.setZoom);
-  const agentOpen = useStudioStore((s) => s.agentOpen);
-  const agentRunning = useStudioStore((s) => s.agentRunning);
-  const setAgentOpen = useStudioStore((s) => s.setAgentOpen);
-  const activeSidebarTab = useStudioStore((s) => s.activeSidebarTab);
-  const sidebarExpanded = useStudioStore((s) => s.sidebarExpanded);
-  const editorDockOpen = useStudioStore((s) => s.editorDockOpen);
-  const minimapOpen = useStudioStore((s) => s.minimapOpen);
-  const toggleMinimap = useStudioStore((s) => s.toggleMinimap);
+export function BottomToolbar({onFitView}:{onFitView:()=>void}){
+  const toolMode=useStudioStore(s=>s.toolMode)
+  const zoom=useStudioStore(s=>s.zoom)
+  const snap=useStudioStore(s=>s.snapToGrid)
+  const agentOpen=useStudioStore(s=>s.agentOpen)
+  const agentRunning=useStudioStore(s=>s.agentRunning)
+  const setAgentOpen=useStudioStore(s=>s.setAgentOpen)
+  const tab=useStudioStore(s=>s.activeSidebarTab)
+  const expanded=useStudioStore(s=>s.sidebarExpanded)
+  const dock=useStudioStore(s=>s.editorDockOpen)
+  const canvasId=useStudioStore(s=>s.activeCanvasId)
+  const board=useStudioStore(s=>s.storyboardOpen)
+  const setBoard=(storyboardOpen:boolean)=>useStudioStore.setState(storyboardOpen?{storyboardOpen}:{storyboardOpen,agentPickMode:false})
+  const [menu,setMenu]=useState('')
+  const bar=useRef<HTMLDivElement>(null)
+  const state=useStudioStore.getState
+  const hidden=localStorage.getItem('wire-mode')==='隐藏'
+  function toggleEdges(){
+    if(!hidden)localStorage.setItem('wire-before-hide',localStorage.getItem('wire-mode')||'全部')
+    localStorage.setItem('wire-mode',hidden?localStorage.getItem('wire-before-hide')||'全部':'隐藏')
+    window.dispatchEvent(new Event('desk-display'))
+    setMenu('')
+  }
+  const previous=useRef<{panX:number,panY:number,zoom:number}|null>(null)
+  function finish(keep:boolean){
+    if(!keep&&previous.current){
+      state().undo()
+      useStudioStore.setState(previous.current)
+    }
+    previous.current=null
+    setMenu('')
+  }
+  function tidy(){
+    const {nodes,panX,panY,zoom,autoLayout}=state()
+    if(!nodes.length||previous.current||board)return
+    previous.current={panX,panY,zoom}
+    autoLayout()
+    onFitView()
+    setMenu('tidy')
+  }
+  useEffect(()=>{previous.current=null;setMenu('')},[canvasId])
+  useEffect(()=>{
+    function outside(e:MouseEvent){if(!previous.current&&!bar.current?.contains(e.target as Node))setMenu('')}
+    function key(e:KeyboardEvent){
+      if(previous.current&&e.key==='Enter'){e.preventDefault();finish(true);return}
+      if(e.key==='Escape'){if(board&&document.querySelector('.sb-detail'))return;if(menu)finish(false);else if(!state().agentPickMode&&!((e.target as Element)?.closest?.(".libtv-glass[data-board]")))setBoard(false)}
+    }
+    window.addEventListener('mousedown',outside,true)
+    window.addEventListener('keydown',key,true)
+    window.addEventListener('canvas-tidy',tidy)
+    return ()=>{
+      window.removeEventListener('mousedown',outside,true)
+      window.removeEventListener('keydown',key,true)
+      window.removeEventListener('canvas-tidy',tidy)
+    }
+  },[menu,board,onFitView])
+  const toggle=(id:string)=>setMenu(menu===id?'':id)
+  const icon=(id:string)=><img width="16" height="16" alt="" src={'/canvas-tools/'+id+'.svg'}/>
+  const scale=(z:number)=>state().setZoom(z,innerWidth/2,innerHeight/2)
+  const hand=toolMode==='hand'
+  if(board)return <Storyboard close={()=>setBoard(false)}/>
+  return <>
 
-  const [zoomMenuOpen, setZoomMenuOpen] = useState(false);
-  const zoomWrapRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!zoomMenuOpen) return;
-    const onOutside = (e: MouseEvent) => {
-      if (zoomWrapRef.current && !zoomWrapRef.current.contains(e.target as Node)) {
-        setZoomMenuOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setZoomMenuOpen(false);
-    };
-    window.addEventListener('mousedown', onOutside, true);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('mousedown', onOutside, true);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [zoomMenuOpen]);
-
-  const zoomPresets = [0.25, 0.38, 0.5, 0.75, 1.0, 1.25, 1.5];
-  const isWideDrawer = activeSidebarTab === 'assets' && sidebarExpanded;
-
-  return (
-    <>
-      {/* Bottom-left minimal LibTV floating toolbar (smoothly clears left drawer & bottom editor dock) */}
-      <div
-        onMouseDown={(e) => e.stopPropagation()}
-        onDoubleClick={(e) => e.stopPropagation()}
-        className={`fixed z-30 flex items-center gap-1 rounded-[14px] libtv-glass px-1.5 py-1.5 text-[12px] text-zinc-300 transition-all duration-200 ${
-          activeSidebarTab
-            ? editorDockOpen
-              ? isWideDrawer
-                ? 'bottom-[178px] left-[736px]'
-                : 'bottom-[178px] left-[390px]'
-              : isWideDrawer
-                ? 'bottom-5 left-[736px]'
-                : 'bottom-5 left-[390px]'
-            : 'bottom-5 left-[74px]'
-        }`}
-      >
-        <button title="创作台 · 全局搜索 Ctrl + K" className="rounded-lg px-2 py-2 text-xs text-zinc-300 hover:bg-white/10" onClick={()=>window.dispatchEvent(new CustomEvent('desk',{detail:'搜索'}))}>创作台 <span className="text-zinc-500">⌕</span></button>
-        <button
-          type="button"
-          onClick={() => setToolMode('select')}
-          title="选择工具 (V)"
-          className={`flex h-8 w-8 items-center justify-center rounded-[10px] transition-colors ${
-            toolMode === 'select' ? 'bg-white/[0.14] text-white' : 'text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100'
-          }`}
-        >
-          <MousePointer2 className="h-4 w-4 stroke-[1.7]" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setToolMode(toolMode === 'connect' ? 'select' : 'connect')}
-          title="连线模式 (C)"
-          className={`flex h-8 w-8 items-center justify-center rounded-[10px] transition-colors ${
-            toolMode === 'connect' ? 'bg-sky-500/25 text-sky-300' : 'text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100'
-          }`}
-        >
-          <Spline className="h-4 w-4 stroke-[1.7]" />
-        </button>
-
-        <div className="mx-0.5 h-4 w-px bg-white/[0.09]" />
-
-        <button
-          type="button"
-          onClick={toggleSnapGrid}
-          title={snapToGrid ? '网格及对齐吸附：已开启（拖动时按 Ctrl 暂停）' : '网格及对齐吸附：已关闭'}
-          className={`flex h-8 w-8 items-center justify-center rounded-[10px] transition-colors ${
-            snapToGrid ? 'bg-white/[0.1] text-zinc-100' : 'text-zinc-500 hover:bg-white/[0.06] hover:text-zinc-200'
-          }`}
-        >
-          <Grid className="h-4 w-4 stroke-[1.7]" />
-        </button>
-
-        <button
-          type="button"
-          onClick={autoLayout}
-          title="自动排版"
-          className="flex h-8 w-8 items-center justify-center rounded-[10px] text-zinc-400 transition-colors hover:bg-white/[0.07] hover:text-zinc-100"
-        >
-          <LayoutGrid className="h-4 w-4 stroke-[1.7]" />
-        </button>
-
-        <button
-          type="button"
-          onClick={groupSelected}
-          title="节点打组 (Ctrl+G)"
-          className="flex h-8 w-8 items-center justify-center rounded-[10px] text-zinc-400 transition-colors hover:bg-white/[0.07] hover:text-zinc-100"
-        >
-          <Group className="h-4 w-4 stroke-[1.7]" />
-        </button>
-
-        <button
-          type="button"
-          onClick={toggleMinimap}
-          title="画布导航小地图 (M)"
-          className={`flex h-8 w-8 items-center justify-center rounded-[10px] transition-colors ${
-            minimapOpen ? 'bg-sky-500/[0.22] text-sky-300' : 'text-zinc-400 hover:bg-white/[0.07] hover:text-zinc-100'
-          }`}
-        >
-          <MapIcon className="h-4 w-4 stroke-[1.7]" />
-        </button>
-
-        <div className="mx-0.5 h-4 w-px bg-white/[0.09]" />
-
-        {/* Zoom Percentage Dropdown */}
-        <div className="relative" ref={zoomWrapRef}>
-          <button
-            type="button"
-            onClick={() => setZoomMenuOpen((v) => !v)}
-            className="flex h-8 items-center gap-1 rounded-[10px] px-2.5 text-[12px] font-medium tabular-nums text-zinc-200 transition-colors hover:bg-white/[0.08]"
-          >
-            <span>{Math.round(zoom * 100)}%</span>
-            <ChevronDown className="h-3.5 w-3.5 text-zinc-400" />
-          </button>
-
-          {zoomMenuOpen && (
-            <div className="absolute bottom-[calc(100%+10px)] left-0 w-[124px] rounded-[14px] libtv-glass p-1.5">
-              <button
-                type="button"
-                onClick={() => { onFitView(); setZoomMenuOpen(false); }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] text-sky-300 hover:bg-white/[0.08]"
-              >
-                <Maximize2 className="h-3.5 w-3.5" />
-                <span>适应画布</span>
-              </button>
-              <div className="my-1 border-t border-white/[0.07]" />
-              {zoomPresets.map((z) => (
-                <button
-                  key={z}
-                  type="button"
-                  onClick={() => { setZoom(z); setZoomMenuOpen(false); }}
-                  className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-[12px] tabular-nums transition-colors ${
-                    Math.abs(zoom - z) < 0.02 ? 'bg-white/[0.12] text-white' : 'text-zinc-300 hover:bg-white/[0.07]'
-                  }`}
-                >
-                  <span>{Math.round(z * 100)}%</span>
-                  {z === 0.38 && <span className="text-[10px] text-zinc-500">全景</span>}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-
+    {menu==='tidy'&&<div className="fixed inset-0 z-[39]" onMouseDown={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()}/>}
+    <div ref={bar} className="canvas-tools" data-tidying={menu==='tidy'||undefined} onMouseDown={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()}
+      style={{left:board||!tab?68:'min(calc(100vw - 342px), '+(expanded&&tab==='assets'?736:390)+'px)',bottom:dock&&!board?178:14}}>
+      {!board&&<>
+        <button title={hand?'抓手工具 (H)':'移动 (V)'} onClick={()=>toggle('tool')}>{icon(hand?'hand':'cursor')}</button>
+        <i/>
+      </>}
+      <button title="切换视图" onClick={()=>toggle('view')}>{icon('view')}</button>
+      {!board&&<>
+        <button title="整理画布 (Alt+Shift+F)" onClick={tidy}>{icon('tidy')}</button>
+        <button title={hidden?'显示节点连线':'隐藏节点连线'} onClick={toggleEdges}>{hidden?<EyeOff/>:
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor"><circle cx="4" cy="3.5" r="1.6"/><circle cx="12" cy="12.5" r="1.6"/><path d="M5.6 3.5H11.5a2.25 2.25 0 0 1 0 4.5h-7a2.25 2.25 0 0 0 0 4.5h5.9"/></svg>}</button>
+        <i/>
+        <button title="缩放选项" onClick={()=>toggle('zoom')}>{Math.round(zoom*100)}%<ChevronDown size={11}/></button>
+      </>}
+      {menu&&<div className="canvas-tool-menu" style={{left:menu==='zoom'?146:menu==='tool'?0:38}}>
+        {menu==='tool'&&<>
+          <button onClick={()=>{state().setToolMode('select');setMenu('')}}>{icon('cursor')}移动<small>V</small></button>
+          <button onClick={()=>{state().setToolMode('hand');setMenu('')}}>{icon('hand')}抓手工具<small>H</small></button>
+        </>}
+        {menu==='view'&&<>
+          <p>切换视图</p>
+          <button onClick={()=>{setBoard(false);setMenu('')}}><Waypoints/>节点画布{!board&&<Check/>}</button>
+          <button onClick={()=>{setBoard(true);setMenu('')}}><GalleryHorizontal/>故事板{board&&<Check/>}</button>
+        </>}
+        {menu==='tidy'&&<>
+          <p>是否保留此次整理结果？</p>
+          <div className="flex gap-2"><button onClick={()=>finish(false)}>还原</button><button className="bg-white text-black" onClick={()=>finish(true)}>保留</button></div>
+        </>}
+        {menu==='zoom'&&<>
+          <button onClick={()=>scale(zoom*1.18)}>放大<small>Ctrl +</small></button>
+          <button onClick={()=>scale(zoom*.85)}>缩小<small>Ctrl −</small></button>
+          <button onClick={onFitView}>适合屏幕<small>Ctrl 0</small></button><hr/>
+          {[.5,1,2].map(z=><button key={z} onClick={()=>scale(z)}>缩放至{z*100}%</button>)}<hr/>
+          <button onClick={state().toggleSnapGrid}>网格吸附{snap&&<Check/>}</button>
+        </>}
+      </div>}
+    </div>
       {/* Bottom-right LibTV 创作Agent dark capsule button */}
       <button
         type="button"
         data-agent-toggle="true"
         onMouseDown={(e) => e.stopPropagation()}
         onClick={() => setAgentOpen(!agentOpen)}
-        className={`fixed bottom-5 right-5 z-30 flex items-center gap-2.5 rounded-full border px-4 py-2.5 text-[13px] font-medium transition-all duration-200 ${
-          agentOpen
-            ? 'border-sky-400/50 bg-[#1D242E]/95 text-white shadow-[0_14px_40px_rgba(14,165,233,0.28)]'
-            : agentRunning
-              ? 'border-emerald-400/45 bg-[#192329]/95 text-white shadow-[0_14px_40px_rgba(16,185,129,0.25)]'
-              : 'border-white/[0.11] bg-[#1E1E20]/95 text-zinc-100 shadow-[0_14px_38px_rgba(0,0,0,0.58)] hover:border-white/[0.2] hover:bg-[#242427]'
-        }`}
+        aria-expanded={agentOpen} aria-controls="creation-assistant"
+        aria-label={agentOpen?'收起创作 Agent':'打开创作 Agent'}
+        className="agent-launch"
       >
-        <span className={`agent-orb h-5 w-5 ${agentRunning ? 'animate-pulse' : ''}`} />
-        <span>创作Agent</span>
-        {agentRunning && (
-          <span className="flex items-center gap-1 rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-ping" />
-            推演中
-          </span>
-        )}
+        <span>{agentRunning?'创作中':'创作 Agent'}</span>
+        <span className="agent-launch-ring"><span className="agent-orb"/></span>
       </button>
     </>
-  );
 };

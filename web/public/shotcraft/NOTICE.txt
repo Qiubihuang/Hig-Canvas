@@ -1,0 +1,5 @@
+shots.json adapts video-shotcraft references/shots (Apache-2.0).
+Changed for Hig Canvas: extracted summary and use cases, grouped by directory,
+and converted the Markdown card headers to JSON. See LICENSE and ATTRIBUTION.md.
+The MG skill collection uses the style categories from mg-styles-15
+(see MG-LICENSE.txt), with new Chinese image and video directions.
