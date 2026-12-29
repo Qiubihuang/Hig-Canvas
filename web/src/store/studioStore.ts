@@ -1,3 +1,4 @@
+import {observeIdle} from './idle'
 import {rememberSettings,readSettings} from '../data/nodeDefaults'
 import {emptyMediaSize} from '../videoSize'
 import {lastModel} from '../data/modelOrder'
@@ -913,10 +914,13 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const ws = new WebSocket(`${proto}//${window.location.host}/ws`);
       wsRef = ws;
+      const idle=observeIdle(ws,()=>isBootstrapped&&!writing&&!applyingProject&&get().saveStatus==='saved'&&!get().mcpEditing&&
+        !document.querySelector('dialog[open]')&&!Array.from(document.querySelectorAll('audio,video')).some(el=>!(el as HTMLMediaElement).paused&&!(el as HTMLMediaElement).muted))
       const session=crypto.randomUUID()
       const permission=()=>ws.readyState===1&&ws.send(JSON.stringify({type:'mcp-permission',allow:get().mcpEditing}))
       ws.addEventListener('open',permission)
       const unsubscribe=useStudioStore.subscribe((s,prev)=>{
+        if(s.saveStatus!==prev.saveStatus||s.mcpEditing!==prev.mcpEditing)idle.changed()
         if(s.mcpEditing&&(s.projectId!==prev.projectId||s.activeCanvasId!==prev.activeCanvasId)){
           set({mcpEditing:false})
         }else if(s.mcpEditing!==prev.mcpEditing)permission()
@@ -942,8 +946,13 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           }
         }catch(err){respond({error:(err as Error).message})}
       }
-      ws.onclose = () => {
+      ws.onclose = (event) => {
         wsRef = null;
+        if(event.code===4001){
+          window.dispatchEvent(new Event('hig-idle'))
+          window.addEventListener('hig-resume',connectWs,{once:true})
+          return
+        }
         window.setTimeout(() => {
           connectWs();
           get().refreshComfy();
@@ -953,6 +962,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       ws.onmessage = (ev) => {
         try {
           const msg = JSON.parse(ev.data);
+          if(msg.type==='idle-check'){idle.check();return}
           if(msg.type==='mcp-command'){void liveCommand(msg);return}
           if (msg.type === 'hello' && Array.isArray(msg.jobs)) {
             let completedNow = 0;

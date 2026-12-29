@@ -158,6 +158,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div className="text-sm font-semibold">智能自动保存 <span className="ml-2 text-xs text-ui-300">已启用</span></div>
                   <p className="mt-2 leading-5 text-zinc-400">编辑停顿约 0.8 秒后保存当前项目。拖动时暂缓写入，切换浏览器标签时尝试立即保存。Ctrl + S 可随时手动保存。</p>
                 </div>
+                <IdleSetting/>
                 <Locations/>
                 <div className="rounded-2xl border border-white/[0.08] bg-black/30 p-4 space-y-3.5">
                   <div className="flex items-center justify-between gap-3">
@@ -472,3 +473,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     </div>
   );
 };
+
+function IdleSetting(){
+  const [enabled,set]=useState<boolean>()
+  const [pending,busy]=useState(false)
+  const [error,warn]=useState(false)
+  async function sync(value?:boolean){
+    busy(true);warn(false)
+    try{
+      const r=await fetch('/api/system/idle',value===undefined?{cache:'no-store'}:{
+        method:'POST',headers:{'Content-Type':'application/json','X-Hig-Idle':'1'},body:JSON.stringify({enabled:value})
+      })
+      const result=await r.json()
+      if(!r.ok||typeof result.enabled!=='boolean')throw Error()
+      set(result.enabled)
+    }catch{warn(true)}finally{busy(false)}
+  }
+  useEffect(()=>{void sync()},[])
+  return <div className="rounded-2xl border border-white/10 bg-white/[.035] p-4">
+    <label className="flex justify-between text-sm font-semibold">闲置 30 分钟后关闭画布服务
+      <input type="checkbox" checked={!!enabled} disabled={pending||enabled===undefined} onChange={e=>sync(e.target.checked)} style={{accentColor:'var(--hig-accent)'}}/>
+    </label>
+    <p className="mt-2 leading-5 text-zinc-400">所有标签页均闲置或已关闭时生效。保存、生成和对话期间暂缓关闭。重新启动需先启用书签启动。</p>
+    {error&&<button onClick={()=>sync()}>无法同步设置，点击重试</button>}
+  </div>
+}

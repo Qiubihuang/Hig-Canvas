@@ -1,3 +1,4 @@
+import {installIdle} from './idleShutdown.js'
 import {openAssistantSetup, testAssistant} from './assistantSetup.js'
 import {clientModels,agentClients, imagePaths, runClient} from './agentClients.js'
 import {homeProjects} from './homeProjects.js';
@@ -126,6 +127,19 @@ app.use(express.json({ limit: '50mb' }));
 
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
+
+let idleClosing=false
+installIdle({app,wss,dir:DATA_DIR,
+  busy:()=>idleClosing||agentTaskManager.tasks.some(t=>['running','queued'].includes(t.status))||
+    queueManager.jobs.some(j=>['running','queued'].includes(j.status))||!!comfyBridge.activeChild,
+  stop:()=>{
+    idleClosing=true
+    server.close()
+    for(const ws of wss.clients)ws.close(4001,'idle')
+    try{mcpManager.disconnectAll()}catch{}
+    setTimeout(()=>process.exit(0),1500)
+  }
+})
 
 function broadcast(payload) {
   const msg = JSON.stringify(payload);

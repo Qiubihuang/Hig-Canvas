@@ -43,6 +43,8 @@ async function ready(){
  return true
 }
 async function launch(){
+ process.chdir(__dirname)
+ process.env.PORT='3196'
  let server
  if(!await ready()){
    server=spawn(process.execPath,['server/src/index.js'],{stdio:'inherit',windowsHide:true})
@@ -58,6 +60,8 @@ async function launch(){
    }
  }
  console.log('画布已启动 '+url+(server?'   关闭服务窗口即可退出':'   已连接到现有服务'))
+ // A bookmark waits for readiness and navigates its own tab.
+ if(process.argv[2]==='--bookmark')return
  // Ask Windows to open the registered HTTP handler and wait for the launch result.
  const ps=path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe')
  await new Promise((resolve,reject)=>{

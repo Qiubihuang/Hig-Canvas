@@ -22,3 +22,8 @@ ReactDOM.createRoot(root).render(
 );
 
 installDownloads();
+
+// Register only on the installed canvas, never on Vite or hosted previews.
+if(location.origin==='http://127.0.0.1:3196' && 'serviceWorker' in navigator){
+  navigator.serviceWorker.register('/hig-launch.js').catch(()=>console.warn('书签启动页无法注册，请使用启动画布.cmd'))
+}
