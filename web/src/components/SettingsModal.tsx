@@ -491,7 +491,7 @@ function IdleSetting(){
   }
   useEffect(()=>{void sync()},[])
   return <div className="rounded-2xl border border-white/10 bg-white/[.035] p-4">
-    <label className="flex justify-between text-sm font-semibold">闲置 30 分钟后关闭画布服务
+    <label className="flex justify-between text-sm font-semibold">闲置 6 小时后关闭画布服务
       <input type="checkbox" checked={!!enabled} disabled={pending||enabled===undefined} onChange={e=>sync(e.target.checked)} style={{accentColor:'var(--hig-accent)'}}/>
     </label>
     <p className="mt-2 leading-5 text-zinc-400">所有标签页均闲置或已关闭时生效。保存、生成和对话期间暂缓关闭。重新启动需先启用书签启动。</p>

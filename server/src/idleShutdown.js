@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-export const idleMs=30*60*1000
+export const idleMs=6*60*60*1000
 
 export function idleController({now=Date.now,busy,stop}){
   let last=now()
