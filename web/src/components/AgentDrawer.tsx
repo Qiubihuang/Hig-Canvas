@@ -259,7 +259,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
 
   // Streaming & persistent background task state (survives F5 page reload!)
   type Connection = {profile?:string,state:'verified'|'failed'|'login',model:string,effort:string,time:number,reason?:string}
-  type Client = {id:string,label:string,installed:boolean,profile?:string,connection?:Connection}
+  type Client = {id:string,label:string,installed:boolean,profile?:string,connection?:Connection,loginSite?:'cn'|'global'|null,loginPending?:boolean}
   const [clients,setClients]=useState<Client[]>([])
   const [choice,choose]=useState(()=>localStorage.getItem('hig.chatClient')||'')
   const [refreshKey,refreshClients]=useState(0)
@@ -317,18 +317,18 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
     setEfforts(prev=>({...prev,[id]:value}))
     localStorage.setItem('hig.effort.'+id,value)
   }
-  async function manageClient(id:string,action:'setup'|'test',selectAfter=false){
+  async function manageClient(id:string,action:'setup'|'test',selectAfter=false,site?:'cn'|'global'){
     if(clientTesting)return
     lastAction.current[id]=Date.now()
     setClientTesting(id)
-    statusFor(prev=>({...prev,[id]:action==='test'?'验证中…':'正在打开…'}))
+    statusFor(prev=>({...prev,[id]:action==='test'?'验证中…':site?'等待浏览器授权…':'正在打开…'}))
     function recordCheck(ok:boolean,reason?:string){
       const connection:Connection={profile:clients.find(c=>c.id===id)?.profile,state:ok?'verified':reason?.includes('重新登录')?'login':'failed',time:Date.now(),model:models[id],effort:efforts[id],reason}
       localChecks.current[id]=connection
       setClients(prev=>prev.map(c=>c.id===id?{...c,connection}:c))
     }
     try{
-      const response=await fetch('/api/agent/clients/'+id+'/'+action,{method:'POST',headers:{'Content-Type':'application/json','X-Hig-Chat':'1'},body:JSON.stringify({model:models[id],effort:efforts[id]})})
+      const response=await fetch('/api/agent/clients/'+id+'/'+action,{method:'POST',headers:{'Content-Type':'application/json','X-Hig-Chat':'1'},body:JSON.stringify({model:models[id],effort:efforts[id],site})})
       const result=await response.json()
       if(action==='test'){
         recordCheck(response.ok && result.ok===true,result.error)
@@ -363,7 +363,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
         return local && local.profile===c.profile && (!c.connection || c.connection.time<local.time) ? {...c,connection:local} : c
       }))
       statusFor(prev=>Object.fromEntries(Object.entries(prev).filter(([id])=>
-        id===clientTesting || !data.clients.some((c:Client)=>c.id===id && c.connection?.state==='verified' && c.connection.time>lastAction.current[id])
+        id===clientTesting || !data.clients.some((c:Client)=>c.id===id && c.connection && c.connection.time>lastAction.current[id])
       )))
       bridgeFail(false)
     }).catch(()=>{if(!c.signal.aborted)bridgeFail(true)})
@@ -948,11 +948,13 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
     if(!client?.installed)return {state:'unknown',label:client?'未安装':'检测中'}
     const last=client.connection
     const age=last ? Date.now()-last.time : Infinity
-    if(!last || age>=(last.state==='verified'?604800000:300000) || last.model!==models[id] || last.effort!==efforts[id])return {state:'unknown',label:'待验证'}
+    if(client.loginPending)return {state:'pending',label:'等待授权'}
+    if(id==='workbuddy'&&last?.state==='login')return {state:'login',label:'需重新授权'}
+    if(!last || age>=(last.state==='verified'?604800000:300000) || last.model!==models[id] || last.effort!==efforts[id])return {state:'unknown',label:client.loginSite?'授权已保存 · 待验证':'待验证'}
     if(last.state==='login')return {state:'login',label:'授权未通过'}
     if(last.state==='verified' && age>=1800000)return {state:'recent',label:'上次可用'}
     if(last.state==='failed')return {state:'failed',label:'验证失败'}
-    return {state:'verified',label:'已连接'}
+    return {state:'verified',label:id==='workbuddy'?'上次验证通过':'已连接'}
   }
   const currentStatus=currentClient && connectionFor(chatClient)
   const assistantNames:Record<string,string>={codex:'Codex',workbuddy:'WorkBuddy',trae:'TRAE',manual:'手动对话',offline:'离线规则',api:'自建 API'}
@@ -1950,16 +1952,16 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
               const status=connectionFor(c.id)
               const current=chatClient===c.id
               const verified=status.state==='verified'||status.state==='recent'
-              const working=clientTesting===c.id
-              const locked=busy||!!clientTesting||bridgeError
+              const working=clientTesting===c.id||!!c.loginPending
+              const locked=busy||!!clientTesting||bridgeError||!!c.loginPending
               const checked=verified&&!working&&c.connection ? new Date(c.connection.time) : null
               const currentTime=checked?.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})
               const shortDate=checked?.toLocaleDateString('zh-CN',{month:'numeric',day:'numeric'})
-              const statusLabel=working?clientStatus[c.id]:status.state==='verified'?'验证通过':status.label
+              const statusLabel=working?(clientStatus[c.id]||status.label):status.state==='verified'&&c.id!=='workbuddy'?'验证通过':status.label
               return <div key={c.id} className="client-account" data-current={current}>
                 <div className="client-heading">
                   <strong>{assistantNames[c.id]}</strong>
-                  {c.id==='workbuddy'&&c.installed&&<span className="text-xs text-neutral-400">{c.profile==='canvas'?'独立登录':c.profile==='shared'?'共享配置':'请重启画布服务'}</span>}
+                  {c.id==='workbuddy'&&c.installed&&<span className="text-xs text-neutral-400">{c.loginSite==='cn'?'微信 · 独立登录':c.loginSite==='global'?'国际站 · 独立登录':'共享配置'}</span>}
                   {current&&<span className="client-current"><Check size={13}/>当前</span>}
                   <span role="status" aria-atomic="true" data-state={working?'pending':status.state} className="client-state ml-auto">
                     {statusLabel}
@@ -1976,9 +1978,12 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                     statusFor(prev=>({...prev,[c.id]:''}))
                   }}/>}
                 <div className="client-actions">
-                  <button disabled={locked} onClick={()=>manageClient(c.id,'setup')}>
-                    {!c.installed?'安装':c.id==='workbuddy'&&c.profile==='shared'?'启用独立登录':status.state==='login'?'重新授权':verified?'账号设置':'登录账号'}
-                  </button>
+                  {c.id==='workbuddy'&&c.installed&&'loginSite' in c ? <>
+                    <button disabled={locked} onClick={()=>manageClient(c.id,'setup',false,'cn')}>{c.loginSite==='cn'?'微信重新授权':'微信登录'}</button>
+                    <button disabled={locked} title="Google / GitHub" onClick={()=>manageClient(c.id,'setup',false,'global')}>国际站登录</button>
+                  </> : <button disabled={locked} onClick={()=>manageClient(c.id,'setup')}>
+                    {!c.installed?'安装':status.state==='login'?'重新授权':verified?'账号设置':'登录账号'}
+                  </button>}
                   {c.installed&&<button disabled={locked} onClick={()=>manageClient(c.id,'test')}>
                     {verified?'重新验证':status.state==='login'?'重试连接':'验证连接'}
                   </button>}
@@ -1989,7 +1994,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                 </div>
               {!working&&<p data-state={status.state} className="client-detail">{clientStatus[c.id]||
                 (status.state==='failed'||status.state==='login'?c.connection?.reason:
-                c.id==='workbuddy'&&c.profile==='shared'?'反复掉线时可启用独立登录，首次需授权一次，不影响桌面端。':!verified&&c.id==='workbuddy'?'使用腾讯 CodeBuddy 命令行。已登录桌面端也可能需要单独授权。':'')}</p>}
+                c.id==='workbuddy'&&c.installed&&!c.loginSite?'登录后画布将独立保存腾讯 CLI 授权，避免和桌面端同时续期。':'')}</p>}
             </div>})}
           </section>
           <details open={apiOpen} onToggle={e=>setApiOpen(e.currentTarget.open)}>

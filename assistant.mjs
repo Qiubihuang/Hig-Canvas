@@ -1,9 +1,10 @@
 import {spawnSync} from 'node:child_process'
+import fs from 'node:fs'
 import {createInterface} from 'node:readline/promises'
-import {resolveCli,agentClients,clientEnv} from './server/src/agentClients.js'
+import {loginBuddy} from './server/src/buddyAuth.js'
+import {resolveCli,agentClients} from './server/src/agentClients.js'
 import {testAssistant} from './server/src/assistantSetup.js'
 import path from 'node:path'
-import fs from 'node:fs'
 import os from 'node:os'
 
 async function ask(text){
@@ -42,9 +43,11 @@ async function main(){
   if(action==='2'){console.log(await testAssistant(key));return}
   if(action!=='1')return
   if(key==='workbuddy'){
-    console.log('WorkBuddy · 画布独立登录。国内账号请选择 Chinese Site，海外账号请选择 International Site。如果已进入对话，请输入 /login 重新授权。授权完成后输入 /exit 关闭此终端，回到画布点击「验证连接」。')
-    const dir=fs.mkdtempSync(path.join(os.tmpdir(),'hig-login-'))
-    run(cmd,dir,clientEnv(key,true))
+    const choice=await ask('1 微信登录（国内站）   2 Google / GitHub（国际站）   回车退出 > ')
+    if(!['1','2'].includes(choice))return
+    console.log('请在腾讯官方页面完成授权。3 分钟后自动取消。')
+    await loginBuddy(cmd,choice==='1'?'cn':'global')
+    console.log('已保存画布专用登录，可以关闭此窗口。')
     return
   }
   if(run([...cmd,'login','status']))return

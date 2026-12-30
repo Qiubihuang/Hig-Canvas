@@ -1,4 +1,6 @@
 import {installIdle} from './idleShutdown.js'
+import {enableBuddyReuse,buddyBusy} from './buddySession.js'
+import {loginPending} from './buddyAuth.js'
 import {openAssistantSetup, testAssistant} from './assistantSetup.js'
 import {clientModels,agentClients, imagePaths, runClient} from './agentClients.js'
 import {openMacAssistantSetup} from './assistantSetup.js'
@@ -130,8 +132,9 @@ const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
 
 let idleClosing=false
+enableBuddyReuse()
 installIdle({app,wss,dir:DATA_DIR,
-  busy:()=>idleClosing||agentTaskManager.tasks.some(t=>['running','queued'].includes(t.status))||
+  busy:()=>idleClosing||buddyBusy()||loginPending()||agentTaskManager.tasks.some(t=>['running','queued'].includes(t.status))||
     queueManager.jobs.some(j=>['running','queued'].includes(j.status))||!!comfyBridge.activeChild,
   stop:()=>{
     idleClosing=true
@@ -1399,7 +1402,7 @@ app.post('/api/agent/clients/:id/:action',async(req,res)=>{
     catch(e){return res.status(400).json({error:e.message})}
   }
   try{
-    const message=await (action==='test'?testAssistant(id,req.body?.model,req.body?.effort):openAssistantSetup(id))
+    const message=await (action==='test'?testAssistant(id,req.body?.model,req.body?.effort):openAssistantSetup(id,req.body?.site))
     res.json({ok:true,message})
   }catch(e){res.status(400).json({error:e.message})}
 })
