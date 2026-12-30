@@ -48,7 +48,7 @@ export function maintenance(app,{queueManager:q,agentTaskManager:agent,comfyBrid
   app.get('/api/v2/maintenance',(req,res)=>{
     if(!isLocal(req))return res.sendStatus(403);
     res.set('Cache-Control','no-store').json({
-      current:releaseVersion,portable:exists('runtime/release.json'),windows:process.platform==='win32'&&process.arch==='x64',
+      current:releaseVersion,portable:exists('runtime/release.json'),mac:process.platform==='darwin',windows:process.platform==='win32'&&process.arch==='x64',
       rollback:exists('.qiyu-maintenance/last.json'), busy:busy(),connected:bridge.connected,checks,
       gallery:exists('assets/gallery/index.json')||exists('server/data/gallery/index.json'),
       personalGallery:exists('server/data/gallery/index.json'),
@@ -60,7 +60,7 @@ export function maintenance(app,{queueManager:q,agentTaskManager:agent,comfyBrid
     if(!isLocal(req))return res.sendStatus(403);
     const action=req.body?.action;
     if(!['check','repair','update','rollback','gallery','expressions'].includes(action))return res.sendStatus(400);
-    if(process.platform!=='win32'||process.arch!=='x64')return res.status(400).json({error:'自动维护支持 Windows x64。'});
+    if(!(action==='gallery'&&process.platform==='darwin')&&(process.platform!=='win32'||process.arch!=='x64'))return res.status(400).json({error:'自动维护支持 Windows x64。'});
     if(live||stopping||progress().phase==='busy')return res.status(409).json({error:'正在进行另一项维护操作。'});
     if(['repair','update','rollback'].includes(action) && busy())return res.status(409).json({error:'请先等待渲染队列及创作任务完成。'});
     if(action==='gallery'){

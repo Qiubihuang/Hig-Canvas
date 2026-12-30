@@ -92,7 +92,7 @@ export const STUDIO_CONFIG = {
   comfyDir,
   comfyExtraArgs: process.env.COMFYUI_EXTRA_ARGS || '',
   pythonExe: resolvePythonExe(),
-  toolsPython: fs.existsSync(path.join(PROJECT_ROOT,'runtime','python','python.exe')) ? path.join(PROJECT_ROOT,'runtime','python','python.exe') : resolvePythonExe(),
+  toolsPython: process.platform==='win32' && fs.existsSync(path.join(PROJECT_ROOT,'runtime','python','python.exe')) ? path.join(PROJECT_ROOT,'runtime','python','python.exe') : resolvePythonExe(),
   modelsRoot: '',
   ffmpegPath: resolveBinary('FFMPEG_PATH', 'ffmpeg'),
   ffprobePath: resolveBinary('FFPROBE_PATH', 'ffprobe'),

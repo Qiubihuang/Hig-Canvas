@@ -191,8 +191,8 @@ export function localStudio(app,q,bridge,store,assets){
  app.post('/api/local/reveal',wrap(req=>{
    const asset=assets.db.assets.find(a=>a.id===req.body.id);
    const file=asset?.url?.startsWith('/media/')&&assets.resolveMediaPath(asset.url);
-   if(!file||!fs.existsSync(file)||process.platform!=='win32')throw Error('没有可定位的本地文件');
-   spawn('explorer.exe',['/select,',file],{windowsHide:true,detached:true,stdio:'ignore'}).unref();
+   if(!file||!fs.existsSync(file)||!['win32','darwin'].includes(process.platform))throw Error('没有可定位的本地文件');
+   spawn(process.platform==='darwin'?'/usr/bin/open':'explorer.exe',[process.platform==='darwin'?'-R':'/select,',file],{windowsHide:true,detached:true,stdio:'ignore'}).unref();
    return {ok:true};
  }));
  app.get('/api/local/health/:id',wrap(async req=>{

@@ -64,9 +64,14 @@ function IdleScreen(){
     return ()=>{cancelled=true;clearInterval(timer);clearTimeout(timeout)}
   },[idle,waiting])
   return idle?<dialog ref={dialog} onCancel={e=>e.preventDefault()} className="m-auto rounded-2xl border border-white/10 bg-neutral-900 p-8 text-center text-white backdrop:bg-black/75">
+    {navigator.platform.startsWith('Mac') ? <>
+      <h2 className="text-lg font-semibold">画布已休眠</h2>
+      <p className="mt-4 text-sm text-neutral-400">双击「启动画布.command」恢复服务</p>
+    </> : <>
     <h2 className="text-lg font-semibold">画布已休眠</h2>
     <p className="mt-2 mb-5 text-sm text-neutral-400">闲置 30 分钟，本地服务已关闭。</p>
     <a className="inline-block rounded-xl bg-white px-5 py-2 text-sm text-black" href="higcanvas://start" onClick={e=>waiting?e.preventDefault():setWaiting(true)}>{waiting?'等待服务启动…':'启动画布'}</a>
     <p className="mt-4 text-xs text-neutral-400">也可双击「启动画布.cmd」恢复服务</p>
+    </>}
   </dialog>:null
 }

@@ -23,6 +23,17 @@ export async function openAssistantSetup(id){
     ? '画布独立登录。国内账号选 Chinese Site，海外账号选 International Site。授权后输入 /exit，再验证连接。'
     : '在弹出的终端完成登录后，回到这里验证连接。'
 }
+export async function openMacAssistantSetup(){
+  if(Date.now()-lastOpen<3000)throw Error('请稍候，设置窗口正在打开')
+  lastOpen=Date.now()
+  const terminal=spawn('/usr/bin/open',['-a','Terminal',path.join(root,'assistant.command')],{stdio:'ignore'})
+  await new Promise((resolve,reject)=>{
+    terminal.once('error',reject)
+    terminal.once('close',code=>code===0?resolve():reject(Error('请双击 assistant.command')))
+  })
+  return '在终端选择对应助手并登录，然后回到这里验证连接。'
+}
+
 export async function testAssistant(id,model,effort){
   if(running.has(id))throw Error('正在测试，请稍候')
   running.add(id)

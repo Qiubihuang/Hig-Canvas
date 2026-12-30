@@ -1,6 +1,7 @@
 import {installIdle} from './idleShutdown.js'
 import {openAssistantSetup, testAssistant} from './assistantSetup.js'
 import {clientModels,agentClients, imagePaths, runClient} from './agentClients.js'
+import {openMacAssistantSetup} from './assistantSetup.js'
 import {homeProjects} from './homeProjects.js';
 import {importOnce} from './mediaReuse.js';
 import {canvasUpdate} from './canvasUpdate.js';
@@ -1393,6 +1394,10 @@ app.post('/api/agent/clients/:id/:action',async(req,res)=>{
   const {id,action}=req.params
   if(req.get('X-Hig-Chat')!=='1'||!req.is('application/json')||
     !['codex','workbuddy','trae'].includes(id)||!['setup','test'].includes(action))return res.sendStatus(403)
+  if(action==='setup'&&process.platform==='darwin'){
+    try{return res.json({ok:true,message:await openMacAssistantSetup()})}
+    catch(e){return res.status(400).json({error:e.message})}
+  }
   try{
     const message=await (action==='test'?testAssistant(id,req.body?.model,req.body?.effort):openAssistantSetup(id))
     res.json({ok:true,message})
@@ -1692,7 +1697,8 @@ registerLibTv(app,skillManager,()=>syncAgentCache(skillManager,path.join(os.home
 app.post('/api/prompt-skills/libtv-desktop',(req,res)=>{
   if(req.get('X-Hig-Sync')!=='1')return res.sendStatus(403)
   try{
-    const root=process.env.APPDATA && path.join(process.env.APPDATA,'LibTV','skills')
+    const dataDir=process.platform==='darwin'?path.join(os.homedir(),'Library','Application Support'):process.env.APPDATA
+    const root=dataDir && path.join(dataDir,'LibTV','skills')
     const cache=path.join(os.homedir(),'AppData','Local','LibTV Data','canda','agent-skills','cas')
     res.json([...syncDesktopSkills(skillManager,root),...syncAgentCache(skillManager,cache),
       ...syncDownloadedSkills(skillManager,path.join(os.homedir(),'Downloads'))])

@@ -19,6 +19,10 @@ export function resolveCli(key){
   if(!Object.hasOwn(labels,key))return
   const name={codex:'codex',workbuddy:'codebuddy',trae:'traecli'}[key]
   const paths=[fileURLToPath(new URL('../../runtime/chat-clients/',import.meta.url)),path.join(home,'AppData','Local','Programs','TraeCLI','bin'),...String(process.env.PATH||'').split(path.delimiter),path.join(home,'.local','bin'),path.join(home,'.trae','bin'),path.join(home,'.trae-cn','bin'),path.join(home,'.codex','bin')]
+  if(process.platform==='darwin'){
+    paths.unshift(path.join(paths[0],'node_modules','.bin'))
+    paths.push('/opt/homebrew/bin','/usr/local/bin')
+  }
   if(windows)paths.push(path.join(home,'AppData','Local','Microsoft','WindowsApps'),path.join(home,'AppData','Local','codebuddy','bin'),path.join(home,'AppData','Roaming','npm'))
   for(const dir of paths){
     if(!path.isAbsolute(dir))continue

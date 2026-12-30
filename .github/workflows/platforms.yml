@@ -1,0 +1,29 @@
+name: Canvas platforms
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install and build
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            for file in *.command; do test -x "$file" && bash -n "$file" || exit 1; done
+            ./安装画布.command
+            test -x tools/node_modules/@higgsfield/cli/vendor/hf
+          else
+            node setup.cjs
+          fi
+      - run: node --test server/*.test.mjs web/scripts/history.test.mjs
+      - run: node tools/platform-smoke.mjs

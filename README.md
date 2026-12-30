@@ -1,8 +1,17 @@
 # Hig画布
 
-Windows 本地无限画布。项目和媒体保存在本机，生成由 Higgsfield 处理。无需安装 ComfyUI 或下载模型权重。
+Windows 本地无限画布，macOS 支持处于测试阶段。项目和媒体保存在本机，生成由 Higgsfield 处理。无需安装 ComfyUI 或下载模型权重。
 
-## 首次使用
+## macOS 测试版
+
+1. 安装 Node.js 24 和 Git，单独检出包含 Mac 启动脚本的版本。请勿跨系统复制 node_modules、runtime 或登录文件。
+2. 双击“启动画布.command”。首次会安装依赖、下载 Higgsfield CLI 并构建界面。保留终端窗口，浏览器会打开本机 3196 端口。若脚本没有执行权限，在项目目录执行 `bash 启动画布.command`。
+3. 双击“登录Higgsfield.command”完成授权。下载失败时重新运行“安装画布.command”。使用本地助手时打开 `assistant.command`。TRAE 需要另行安装 CLI。
+4. 使用“关闭画布服务.command”停止服务。官方仓库 main 分支可用 `update.command` 快进更新，测试分支不会自动切换到 main。
+
+视频处理需要本机可用的 ffmpeg 和 ffprobe。Windows 整合包维护、书签唤醒及系统电源操作暂未适配。发布前请在真实 Mac 上检查首次启动、中文和带空格路径、授权、素材导入导出、生成、关闭及重开。
+
+## Windows 首次使用
 
 1. Windows x64 安装 [Git for Windows](https://git-scm.com/download/win) 和 [Node.js 24 LTS](https://nodejs.org/)，重新打开 PowerShell。私有仓库需要先接受 GitHub 邀请。
 2. 在准备存放项目的目录执行以下命令，按提示登录有访问权限的 GitHub 账号。

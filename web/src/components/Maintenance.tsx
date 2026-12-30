@@ -4,7 +4,7 @@ import {useStudioStore} from '../store/studioStore';
 
 type Action = 'gallery'|'expressions'|'check'|'repair'|'update'|'rollback';
 type State = {
-  current:string; portable:boolean; windows:boolean; rollback:boolean; busy:boolean;
+  current:string; portable:boolean; windows:boolean; mac?:boolean; rollback:boolean; busy:boolean;
   gallery:boolean; personalGallery:boolean; expressions:boolean; connected:boolean;
   checks:Record<string,boolean|null>;
   progress:{phase:string; message?:string; latest?:string; action?:Action; percent?:number};
@@ -84,7 +84,7 @@ function useMaintenance(onDone?:()=>void){
 
 export function PackButton({action,onDone}:{action:'gallery'|'expressions';onDone:()=>void}){
   const {data,busy,pending,message,start,error}=useMaintenance(onDone);
-  if(!data?.windows || data[action]&&!pending&&!error)return null;
+  if(!data || (!data.windows && !(data.mac && action==='gallery')) || data[action]&&!pending&&!error)return null;
   return <div className="flex flex-wrap items-center gap-2 text-xs text-ui-300">
     <button className={button} disabled={busy} onClick={()=>start(action)}>
       {action==='gallery'?'从 GitHub 下载安装 · 1.1 GB':'下载并安装表情包 · 56 MB'}
@@ -124,7 +124,7 @@ export function Maintenance(){
       <h3 className="text-sm font-medium text-zinc-100">内置素材</h3>
       {(['gallery','expressions'] as const).map(a=><div key={a} className="flex flex-wrap items-center justify-between gap-2">
         <span>{a==='gallery'?'参考图库 · 1.1 GB':'表情包 · 56 MB'} · {a==='gallery'&&d.personalGallery?'使用个人图库':d[a]?'已安装':'未安装'}</span>
-        <button className={button} disabled={blocked} onClick={()=>start(a)}>{d[a]?'修复内置素材':'一键安装'}</button>
+        <button className={button} disabled={busy||(!d.windows&&!(d.mac&&a==='gallery'&&!d.gallery))} onClick={()=>start(a)}>{d[a]?'修复内置素材':'一键安装'}</button>
       </div>)}
       <p>优先显示个人图库。表情按组和序号补缺，已有词条和图片保留。</p>
     </section>

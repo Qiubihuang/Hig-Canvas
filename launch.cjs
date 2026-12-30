@@ -62,11 +62,9 @@ async function launch(){
  console.log('画布已启动 '+url+(server?'   关闭服务窗口即可退出':'   已连接到现有服务'))
  // A bookmark waits for readiness and navigates its own tab.
  if(process.argv[2]==='--bookmark')return
- // Ask Windows to open the registered HTTP handler and wait for the launch result.
- const ps=path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe')
+ const [exe,...args]=require('./platform.cjs').platformFor().browser(url+'/')
  await new Promise((resolve,reject)=>{
-   const browser=spawn(ps,['-NoProfile','-NonInteractive','-Command',
-     "$ErrorActionPreference='Stop'; Start-Process -FilePath '"+url+"/'"],
+   const browser=spawn(exe,args,
      {windowsHide:true,stdio:'ignore',timeout:12000})
    browser.once('error',reject)
    browser.once('close',code=>code===0?resolve():reject(Error('无法启动默认浏览器')))
