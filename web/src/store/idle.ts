@@ -12,7 +12,7 @@ export function observeIdle(ws:WebSocket,safe:()=>boolean){
   events.forEach(type=>window.addEventListener(type,input,{capture:true,passive:true}))
   ws.addEventListener('close',()=>events.forEach(type=>window.removeEventListener(type,input,true)))
   return {
-    check:()=>report(Date.now()-last<1800000),
+    check:()=>report(Date.now()-last<6*60*60*1000),
     changed:()=>report(true)
   }
 }

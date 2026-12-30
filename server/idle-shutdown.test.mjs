@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {EventEmitter} from 'node:events'
 import {idleController,idleMs} from './src/idleShutdown.js'
+test('idle timeout is six hours',()=>assert.equal(idleMs,21_600_000))
 function fixture(){
  const s={time:1,busy:false,stops:0}
  const c=idleController({now:()=>s.time,busy:()=>s.busy,stop:()=>s.stops++})
