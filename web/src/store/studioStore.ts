@@ -1,3 +1,4 @@
+import {useImageProvider,guidedPrompt} from './imageProvider'
 import {observeIdle} from './idle'
 import {rememberSettings,readSettings} from '../data/nodeDefaults'
 import {emptyMediaSize} from '../videoSize'
@@ -1417,9 +1418,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       return;
     }
 
-    // Strict live ComfyUI pre-flight guard before creating queued chain jobs!
-    const comfyReady = await get().ensureComfyConnected();
-    if (!comfyReady) return;
+    const provider=useImageProvider.getState().provider
+    if(renderNodes.some(n=>n.kind==='video'||n.imageMode?.startsWith('upscale_')||provider==='hig')&&!await get().ensureComfyConnected())return
 
     // Topological sort respecting directed edges among selected render nodes (tie-break left-to-right)
     const idSet = new Set(renderNodes.map((n) => n.id));
@@ -1533,9 +1533,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         nodeId: node.id,
         projectName: s.projectName,
         kind: isVideo ? 'video' : 'image',
+        imageProvider:isVideo||node.imageMode?.startsWith('upscale_')?'hig':provider,
         title: node.title,
-        prompt,
-        mode: isVideo ? node.videoMode || 't2v' : node.imageMode || 't2i',
+        prompt:!isVideo&&provider==='chatgpt'&&!node.imageMode?.startsWith('upscale_')?guidedPrompt(prompt):prompt,
+        mode: isVideo ? node.videoMode || 't2v' : node.imageMode?.startsWith('upscale_') ? node.imageMode : firstFrameUrl || lastFrameUrl || refImageUrls.length ? 'edit' : 't2i',
         refVideoUrl:upNodes.find(n=>n.kind==='video'&&n.mediaUrl)?.mediaUrl,
         ...generationSettings(node,preset,defaultSteps),
         sourceMediaUrl: !isVideo && node.imageMode?.startsWith('upscale_')

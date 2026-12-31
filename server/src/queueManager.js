@@ -1,3 +1,4 @@
+import {runChatImage,cancelChatImage} from './chatImage.js'
 import {callConfiguredLLM} from './scriptEngine.js';
 import { resolveChainInputs } from './chainInputs.js';
 import {measurePeak,retryTransient} from './queueV2.js'
@@ -231,7 +232,7 @@ export class QueueManager {
       title: jobSpec.title || '未命名任务',
       status: 'queued',
       progress: 0,
-      message: `排队等待${this.getRenderTargetLabel()}渲染…`,
+      message: jobSpec.imageProvider==='chatgpt'?'等待 ChatGPT 生成…':`排队等待${this.getRenderTargetLabel()}渲染…`,
       createdAt: new Date().toISOString(),
       startedAt: null,
       finishedAt: null,
@@ -291,6 +292,7 @@ export class QueueManager {
         if (jobId && j.id !== jobId) continue;
         if (!jobId && nodeId && j.nodeId !== nodeId) continue;
       }
+      if(j.status==='running')cancelChatImage(j.id);
       if(j.promptId&&['queued','running','paused_recovery'].includes(j.status))stopped.push(j);
       if (j.status === 'queued' || j.status === 'paused_recovery') {
         j.status = 'cancelled';
@@ -363,7 +365,8 @@ export class QueueManager {
       }
     }
     next.progress = 5;
-    next.message = '正在准备 Higgsfield 任务…';
+    const chat=next.kind==='image'&&next.spec.imageProvider==='chatgpt';
+    next.message = chat?'正在准备 ChatGPT 任务…':'正在准备 Higgsfield 任务…';
     this.saveState();
     this.broadcastQueue('queue_update', { activeJob: next });
 
@@ -407,6 +410,11 @@ export class QueueManager {
         spec.refImageUrls = refs;
       }
 
+        // Chain outputs may only become available after enqueue.
+        if(next.kind==='image'&&['edit','t2i',undefined].includes(spec.mode)){
+          const hasImage=spec.firstFrameUrl||spec.lastFrameUrl||spec.refImageUrls?.some(Boolean)
+          next.spec.mode=spec.mode=hasImage?'edit':'t2i'
+        }
         if(spec.skillRefs?.length && this.skillManager){
           const skill=await this.skillManager.compileForGeneration({
             basePrompt:spec.prompt,negativePrompt:spec.negativePrompt||'',kind:next.kind,mode:spec.mode,
@@ -415,16 +423,16 @@ export class QueueManager {
           });
           spec.prompt=skill.prompt;
         }
-        compiled=this.comfyBridge.compile(spec);
+        compiled=chat?{meta:{engine:'ChatGPT'}}:this.comfyBridge.compile(spec);
         fs.writeFileSync(recipe+'.tmp',JSON.stringify({spec,compiled}));
         fs.renameSync(recipe+'.tmp',recipe);
       }
       next.progress=12;
-      next.message='Higgsfield · '+compiled.meta.engine+' · 正在生成';
+      next.message=chat?'ChatGPT · 正在生成':'Higgsfield · '+compiled.meta.engine+' · 正在生成';
       this.broadcastQueue('queue_update',{activeJob:next});
       if(next.status==='cancelled') return;
       submitted=true;
-      const execRes = await this.comfyBridge.queueAndWait(compiled.prompt, {
+      const execRes = chat ? await runChatImage(next.id,spec,this.comfyBridge,this.assetStore) : await this.comfyBridge.queueAndWait(compiled.prompt, {
         timeoutMs: 0,resumeId:next.promptId,
         onDownload:(preview)=>{
           if(next.status!=='running')return;

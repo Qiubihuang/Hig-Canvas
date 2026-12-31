@@ -290,7 +290,7 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
         setShowHotkeys(false);
       }
       if (
-        activeSidebarTab && !pinned &&
+        activeSidebarTab && (!pinned||activeSidebarTab==='cloud') &&
         !target?.closest('[data-sidebar-drawer], .cloud-preview, .look-mask, .expansion-shade, [data-open-editor], dialog, .fixed.inset-0') &&
         !target?.closest('[data-sidebar-rail]') &&
         !target?.closest('[data-asset-menu]')
@@ -306,7 +306,7 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
         setShowHotkeys(false);
       } else if (activeSidebarTab==='assets'&&sidebarExpanded) {
         setSidebarExpanded(false);
-      } else if (activeSidebarTab && !pinned) {
+      } else if (activeSidebarTab && (!pinned||activeSidebarTab==='cloud')) {
         setSidebarTab(null);
       }
     };
@@ -546,7 +546,7 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
     { id: 'tools', label: '全部功能', Icon: Grid },
     { id: 'director3d', label:'3D-BOX', Icon:Clapperboard },
     { id: 'editor_dock', label: '剪辑器', Icon: Clapperboard },
-    { id: 'cloud', label: 'Higgsfield', Icon: Cloud },
+    { id: 'cloud', label: '生成账号', Icon: Cloud },
   ];
 
   const filteredNodes = nodes.filter((n) => !nodeSearch.trim() || n.title.toLowerCase().includes(nodeSearch.toLowerCase()));
@@ -805,7 +805,7 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
               setSettingsTab('cloud');
               setSettingsOpen(true);
             }}
-            title="系统设置 · Higgsfield 账号、保存与画布"
+            title="系统设置 · 生成账号、保存与画布"
             className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
               settingsOpen
                 ? 'bg-ui-500/20 text-ui-300'

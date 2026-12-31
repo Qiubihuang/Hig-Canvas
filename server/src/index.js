@@ -618,28 +618,40 @@ async function ensureComfyConnectedForRender(res){
  if(await comfyBridge.isReachableQuick())return true;
  res.status(503).json({error:'请先在 Higgsfield 面板登录授权'});return false;
 }
+import {chatImageStatus} from './chatImage.js'
+app.get('/api/chatgpt/status',async(_req,res)=>res.json(await chatImageStatus()))
 async function localPreflight(specs,res){
- try{for(const spec of specs)await comfyBridge.parameters(comfyBridge.compile(spec).prompt);return true}
+ try{
+   const chats=specs.filter(s=>s.imageProvider==='chatgpt')
+   if(res.req.path.startsWith('/api/chatgpt/')&&!chats.length)throw Error('请指定 ChatGPT 图片任务')
+   if(chats.some(s=>s.kind!=='image'||s.mode?.startsWith('upscale_')))throw Error('ChatGPT 仅支持图片生成')
+   if(specs.some(s=>s.imageProvider!=null&&!['hig','chatgpt'].includes(s.imageProvider)))throw Error('未知生成账号')
+   if(chats.length){
+     for(const spec of chats)spec.modelPreset='chatgpt'
+     const status=await chatImageStatus()
+     if(!status.connected)throw Error(status.message)
+   }
+   if(chats.length<specs.length&&!await ensureComfyConnectedForRender(res))return false
+   for(const spec of specs)if(spec.imageProvider!=='chatgpt')await comfyBridge.parameters(comfyBridge.compile(spec).prompt)
+   return true
+ }
  catch(e){res.status(400).json({error:e.message});return false}
 }
-app.post('/api/generate', async (req, res) => {
-  if (!(await ensureComfyConnectedForRender(res))) return;
+app.post(['/api/generate','/api/chatgpt/generate'], async (req, res) => {
   const spec = req.body || {};
   if(!await localPreflight([spec],res))return;
   const job = queueManager.enqueue(spec);
   res.json({ job, estimatedVramGB: estimateVramGB(spec) });
 });
 
-app.post('/api/generate/batch', async (req, res) => {
-  if (!(await ensureComfyConnectedForRender(res))) return;
+app.post(['/api/generate/batch','/api/chatgpt/generate/batch'], async (req, res) => {
   const items = Array.isArray(req.body?.items) ? req.body.items : [];
   if(!await localPreflight(items,res))return;
   const jobs = items.map((item) => queueManager.enqueue(item));
   res.json({ jobs, count: jobs.length });
 });
 
-app.post('/api/generate/chain', async (req, res) => {
-  if (!(await ensureComfyConnectedForRender(res))) return;
+app.post(['/api/generate/chain','/api/chatgpt/generate/chain'], async (req, res) => {
   const steps = Array.isArray(req.body?.steps) ? req.body.steps : [];
   if (!steps.length) return res.status(400).json({ error: '串行链路为空，请至少选中 1 个图片或视频节点' });
   if(!await localPreflight(steps,res))return;

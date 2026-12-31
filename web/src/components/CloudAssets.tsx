@@ -9,7 +9,7 @@ import {useAssetView} from './useAssetView'
 import type {AssetItem,CanvasNode} from '../types/canvas'
 
 type Media='image'|'video'
-type Entry={frame?:string,reference?:string,webLiked?:boolean,pending?:boolean,local?:boolean,remote?:boolean,aspect?:CanvasNode["aspect"],resolution?:string,id:string,type:Media,name:string,model:string,prompt:string,preview:string,hdPreview?:string,saved:boolean,duration?:number,createdAt:string}
+type Entry={pins?:CanvasNode['pinnedRefUrls'],frame?:string,reference?:string,webLiked?:boolean,pending?:boolean,local?:boolean,remote?:boolean,aspect?:CanvasNode["aspect"],resolution?:string,id:string,type:Media,name:string,model:string,prompt:string,preview:string,hdPreview?:string,saved:boolean,duration?:number,createdAt:string}
 type Listing={items:Entry[],more:boolean,count:number,cached?:boolean}
 const cloudImages=new Map<string,{thumb:string,hd:string}>()
 
@@ -149,6 +149,7 @@ function cloudNode(row:Entry,x:number,y:number){
     title:(row.name||'Higgsfield').slice(0,30),prompt:row.prompt||'',modelPreset:row.model,
     aspect:row.aspect||'Auto',resolution:row.resolution,duration:row.duration,
     ...(type==='video'&&row.duration?{clipDuration:row.duration}:{}),
+    ...(type==='image'&&row.pins?.length?{pinnedRefUrls:row.pins.map(pin=>({...pin})),imageMode:'edit' as const}:{}),
     ...cloudSize(row),
     ...(mediaUrl?{mediaUrl,status:'completed',progress:100}:{cloudImport:{id},status:'idle'})
   }

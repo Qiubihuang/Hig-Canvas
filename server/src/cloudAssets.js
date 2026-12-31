@@ -15,12 +15,18 @@ function trusted(value){
 }
 const jobId=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i
 const hd=(url,width=1920)=>'https://images.higgs.ai/?default=1&output=webp&url='+encodeURIComponent(url)+'&w='+width+'&q=85'
+function imageRefs(params){
+  const medias=Array.isArray(params.medias)?params.medias.filter(m=>m?.role==='image').map(m=>m.data):[]
+  const inputs=medias.length?medias:Array.isArray(params.input_images)&&params.input_images.length?params.input_images:[params.input_image]
+  return inputs.filter(r=>r&&jobId.test(r.id)&&['image_job','media_input'].includes(r.type)&&trusted(r.url))
+    .map(({id,type,url})=>({id,type,url}))
+}
 function item(job,type){
   if(job.status!=='completed'||!trusted(job.result_url)||!/^[-\w]{1,128}$/.test(job.id))return
   const p=job.params||{}
   const prompt=typeof p.prompt==='string'?p.prompt:''
   const shots=Array.isArray(p.multi_prompt)?p.multi_prompt.map(s=>s?.prompt).filter(Boolean):[]
-  return {id:job.id,type,model:job.job_type,name:job.display_name||job.job_type,
+  return {id:job.id,type,...(type==='image'?{imageRefs:imageRefs(p)}:{}),model:job.job_type,name:job.display_name||job.job_type,
     prompt:prompt||shots.join('\n'),createdAt:job.created_at,aspect:p.aspect_ratio,
     duration:Number(p.duration)||undefined,resolution:p.width&&p.height?p.width+'×'+p.height:undefined,
     preview:trusted(job.min_result_url)?job.min_result_url:job.result_url,url:job.result_url}
@@ -71,6 +77,7 @@ export class CloudAssets{
     }
     const task=(async()=>{
       const previous=await this.cached(key)
+      const migrate=type==='image'&&previous?.items.some(row=>!Array.isArray(row.imageRefs))
       if(previous&&!refresh&&(previous.count>=count||!previous.more))return previous
       const fetchPage=async size=>{
         const rows=await this.hf.run(['generate','list','--'+type,'--size',String(size),'--json'])
@@ -80,7 +87,7 @@ export class CloudAssets{
       const size=refresh?Math.max(count,previous?.count||0):count
       // The CLI only supports a recent window. Join on a known job so a burst
       // of new generations never leaves a hole between the head and cached tail.
-      const incremental=refresh===true&&previous&&size>24
+      const incremental=refresh===true&&previous&&!migrate&&size>24
       let entry=await fetchPage(incremental?24:size)
       if(incremental&&entry.more){
         const anchor=entry.items.at(-1)?.id
@@ -260,7 +267,9 @@ export class CloudAssets{
         await this.syncing.get(key)
       }
       const entry=await this.cached(key)||{items:[]}
-      return {items:await this.describe(entry.items),pendingRemovals:Object.values(entry.ops||{}).filter(op=>op.pending&&!op.liked).length,synced:entry.synced||0,bridge:this.bridge.get(scope)}
+      const history=entry.items.some(r=>r.type==='image'&&!r.imageRefs)?await this.cached(scope+'image'):null
+      const images=new Map(history?.items.map(r=>[r.id,r]))
+      return {items:await this.describe(entry.items.map(r=>images.has(r.id)?{...r,imageRefs:images.get(r.id).imageRefs}:r)),pendingRemovals:Object.values(entry.ops||{}).filter(op=>op.pending&&!op.liked).length,synced:entry.synced||0,bridge:this.bridge.get(scope)}
     })
   }
   async list(type,count,refresh){
@@ -277,21 +286,32 @@ export class CloudAssets{
       for(const a of this.store.listAssets()){
         for(const id of [a.hfJobId,byId.get(a.recipeId),...(a.cloudAliases||[])])if(id&&!local.has(id))local.set(id,a)
       }
-      return Promise.all(rows.map(async ({url,...row})=>{
+      return Promise.all(rows.map(async ({url,imageRefs,...row})=>{
         const a=local.get(row.id)
         const saved=!!a&&!!await sizeOf(this.store.resolveMediaPath(a.url))
         const hdPreview=!saved&&row.type==='image'&&trusted(url)
           ? hd(url)
           : undefined
         const reference=jobId.test(row.id)?'/media/hf-job-'+row.id+(row.type==='image'?'.webp':'.mp4'):undefined
-        return {...row,saved,reference,hdPreview,preview:saved?a.url:row.preview===url&&hdPreview?hd(url,320):row.preview,resolution:row.resolution||a?.resolution}
+        const pins=await Promise.all((imageRefs||[]).map(async(ref,i)=>{
+          const source=ref.type==='image_job'&&local.get(ref.id)
+          const url=source&&source.type==='image'&&await sizeOf(this.store.resolveMediaPath(source.url))
+            ?source.url:'/media/hf-ref-'+row.id+'-'+ref.id+'.webp'
+          return {url,label:'参考图 '+(i+1),role:'ref'}
+        }))
+        return {...row,...(pins.length?{pins}:{}),saved,reference,hdPreview,preview:saved?a.url:row.preview===url&&hdPreview?hd(url,320):row.preview,resolution:row.resolution||a?.resolution}
       }))
   }
-  async findJob(scope,type,id){
+  async reference(scope,parent,id){
+    if(!jobId.test(parent)||!jobId.test(id))return
+    const row=await this.findJob(scope,'image',parent,true)
+    return row?.imageRefs?.find(r=>r.id===id&&trusted(r.url))
+  }
+  async findJob(scope,type,id,requireRefs=false){
     if(!jobId.test(id))return
     for(const kind of [type,'likes']){
       const known=(await this.cached(scope+kind))?.items.find(r=>r.id===id&&r.type===type)
-      if(known)return known
+      if(known&&(!requireRefs||known.imageRefs))return known
     }
     // Older canvas references can outlive the recent history window.
     const job=await this.hf.run(['generate','get',id,'--json'])
@@ -414,6 +434,15 @@ export class CloudAssets{
 export function installCloudAssets(app,hf,store,queue){
   const cloud=new CloudAssets(hf,store,queue)
   hf.cloudAssets=cloud
+  app.get(/^\/media\/hf-ref-([a-f0-9-]{36})-([a-f0-9-]{36})\.webp$/i,async(req,res)=>{
+    const [parent,id]=[req.params[0],req.params[1]]
+    try{
+      const ref=await cloud.scoped(scope=>cloud.reference(scope,parent,id))
+      if(!ref)return res.sendStatus(404)
+      res.set('Cache-Control','private,max-age=3600')
+      res.redirect(302,hd(ref.url,320))
+    }catch{res.sendStatus(404)}
+  })
   app.get(/^\/media\/hf-job-([a-f0-9-]{36})\.(webp|mp4)$/i,async(req,res)=>{
     const id=req.params[0],type=req.params[1]==='webp'?'image':'video'
     if(!jobId.test(id))return res.sendStatus(404)

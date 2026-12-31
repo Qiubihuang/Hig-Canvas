@@ -141,19 +141,19 @@ export const api = {
     }),
 
   generate: (payload: Record<string, unknown>) =>
-    jsonReq<{ job: QueueJobItem; estimatedVramGB: number }>('/api/generate', {
+    jsonReq<{ job: QueueJobItem; estimatedVramGB: number }>(payload.imageProvider==='chatgpt'?'/api/chatgpt/generate':'/api/generate', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
 
   generateBatch: (items: Array<Record<string, unknown>>) =>
-    jsonReq<{ jobs: QueueJobItem[]; count: number }>('/api/generate/batch', {
+    jsonReq<{ jobs: QueueJobItem[]; count: number }>(items.some(i=>i.imageProvider==='chatgpt')?'/api/chatgpt/generate/batch':'/api/generate/batch', {
       method: 'POST',
       body: JSON.stringify({ items }),
     }),
 
   generateChain: (steps: Array<Record<string, unknown>>) =>
-    jsonReq<{ chainId: string; jobs: QueueJobItem[]; count: number }>('/api/generate/chain', {
+    jsonReq<{ chainId: string; jobs: QueueJobItem[]; count: number }>(steps.some(i=>i.imageProvider==='chatgpt')?'/api/chatgpt/generate/chain':'/api/generate/chain', {
       method: 'POST',
       body: JSON.stringify({ steps }),
     }),

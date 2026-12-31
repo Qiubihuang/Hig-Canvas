@@ -99,7 +99,10 @@ assert.equal(get().canvases[0].nodes[0].status,'completed')
 insert()
 await finish(false)
 assert.ok(get().nodes[0].cloudImport.error)
-insert({...row,saved:true,preview:'/media/local.png'})
+const pins=[{label:'参考图 1',url:'/media/a.png',role:'ref'}]
+insert({...row,saved:true,preview:'/media/local.png',pins})
+assert.deepEqual(get().nodes.at(-1).pinnedRefUrls,pins)
+assert.equal(get().nodes.at(-1).imageMode,'edit')
 assert.equal(pending.length,0)
 assert.equal(get().nodes.at(-1).mediaUrl,'/media/local.png')
 const {placeCloudBatch,CloudSelection}=mod.exports

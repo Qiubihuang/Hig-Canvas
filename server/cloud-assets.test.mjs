@@ -25,10 +25,17 @@ test('cloud nodes pass job IDs for cost and creation without downloading or uplo
   await hf.mediaReuse.run(await hf.parameters(hf.compile(spec).prompt))
   assert.deepEqual(calls.map(a=>a.slice(0,2)),[['generate','cost'],['generate','create']])
   for(const args of calls)assert.equal(args[args.indexOf('--image-references')+1],id)
+  const refs=['11111111-1234-1234-1234-123456789abc','22222222-1234-1234-1234-123456789abc']
+  s.rows[0].params.medias=refs.map((id,i)=>({role:'image',data:{id,type:i?'media_input':'image_job',url:'https://test.cloudfront.net/'+id+'.png'}}))
+  const [parent]=(await s.cloud.list('image',24,true)).items
+  assert.equal(parent.pins.length,2)
+  spec.refImageUrls=parent.pins.map(p=>p.url)
+  await hf.estimate(spec)
+  assert.deepEqual(calls.at(-1).filter((_,i,a)=>a[i-1]==='--image-references'),refs)
   s.id='another'
   await assert.rejects(hf.estimate(spec),/工作区/)
   assert.equal(s.downloads,0)
-  assert.equal(calls.length,2)
+  assert.equal(calls.length,3)
 })
 
 async function fixture(t,type='image'){

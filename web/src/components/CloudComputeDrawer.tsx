@@ -1,6 +1,7 @@
 import {Component,useEffect,useState,useRef} from 'react'
 import {Cloud,ArrowUpRight,X} from 'lucide-react'
 import {useStudioStore} from '../store/studioStore'
+import {useImageProvider} from '../store/imageProvider'
 import {clearPrices} from './useCreditQuote'
 
 type Workspace={id:string,name:string,selected:boolean}
@@ -10,10 +11,55 @@ export class CloudComputeDrawer extends Component<{embedded?:boolean}> {
  render(){
    if(!this.state.failed)return <CloudAccount embedded={this.props.embedded}/>
    return <div role="alert" className="p-4 text-sm text-zinc-300">
-     Higgsfield 面板加载失败
+     生成账号面板加载失败
      <button className="ml-3 text-zinc-100 underline underline-offset-4" onClick={()=>this.setState({failed:false})}>重新打开</button>
    </div>
  }
+}
+
+function GenerationAccounts(){
+ const {provider,select}=useImageProvider()
+ const [status,setStatus]=useState({connected:false,message:'正在检测…'})
+ const [busy,setBusy]=useState(false)
+ useEffect(()=>{
+   let active=true
+   const check=async()=>{
+     try{
+       const r=await fetch('/api/chatgpt/status',{cache:'no-store'})
+       if(!r.ok)throw Error()
+       const data=await r.json()
+       if(active)setStatus(data)
+     }catch{if(active)setStatus({connected:false,message:'检测失败，请检查画布服务版本'})}
+   }
+   void check()
+   window.addEventListener('focus',check)
+   return ()=>{active=false;window.removeEventListener('focus',check)}
+ },[])
+ async function login(){
+   setBusy(true)
+   try{
+     const r=await fetch('/api/agent/clients/codex/setup',{method:'POST',headers:{'Content-Type':'application/json','X-Hig-Chat':'1'},body:'{}'})
+     const data=await r.json()
+     setStatus({connected:false,message:data.message||data.error||'请完成登录'})
+   }catch{setStatus({connected:false,message:'无法打开登录窗口'})}
+   finally{setBusy(false)}
+ }
+ return <div className="space-y-3">
+   <div className="flex items-center justify-between gap-2">
+     <b>图片生成</b>
+     <div role="radiogroup" aria-label="图片生成账号" className="flex rounded-xl bg-black/20 p-1">
+       {(['hig','chatgpt'] as const).map(id=><button key={id} role="radio" aria-checked={provider===id} onClick={()=>select(id)}
+         className={'rounded-lg px-3 py-1.5 text-xs '+(provider===id?'bg-white/10 text-white':'text-zinc-400 hover:text-white')}>{id==='hig'?'Higgsfield':'ChatGPT'}</button>)}
+     </div>
+   </div>
+   <p className="text-xs text-zinc-400">视频、超分和 Hig 专用工具始终使用 Higgsfield。</p>
+   <div className="rounded-2xl border border-white/10 bg-white/[.035] p-4 space-y-2">
+     <div className="flex items-center justify-between"><b>ChatGPT</b>
+       {!status.connected&&<button disabled={busy} className="rounded-lg bg-white/10 px-3 py-1 text-xs" onClick={login}>登录 Codex</button>}</div>
+     <span role="status" className="client-state" data-state={status.connected?'verified':'unknown'}>{status.message}</span>
+     <p className="text-xs leading-5 text-zinc-400">通过本机 Codex 发送提示词和参考图，使用 ChatGPT 账号额度。可用性取决于账号权限。生成失败不会切换账号。</p>
+   </div>
+ </div>
 }
 
 function CloudAccount({embedded=false}:{embedded?:boolean}){
@@ -79,8 +125,10 @@ function CloudAccount({embedded=false}:{embedded?:boolean}){
  const nameOf=(w:Workspace)=>/^(null|undefined)$/i.test(w.name?.trim())?'':w.name?.trim()||''
  const workspaceName=selected&&nameOf(selected)
  return <section className="p-3 text-sm text-zinc-200 space-y-4">
-   <header className="flex items-center gap-2"><Cloud size={18}/><b className="grow">Higgsfield 账号</b>{!embedded&&<button onClick={()=>close(null)}><X size={16}/></button>}</header>
+   <header className="flex items-center gap-2"><Cloud size={18}/><b className="grow">生成账号</b>{!embedded&&<button onClick={()=>close(null)}><X size={16}/></button>}</header>
+   <GenerationAccounts/>
    <div className="rounded-2xl border border-white/10 bg-white/[.035] p-4 space-y-4">
+     <b>Higgsfield</b>
      <div className="flex items-center justify-between gap-3">
        <span role="status" data-state={error?'failed':connected?'verified':busy?'pending':'unknown'} className="client-state !text-sm">{error?'连接待确认':connected?'已连接'+(workspaceName?' · '+workspaceName:''):busy==='workspaces'?'正在检测连接…':rows.length?'请选择工作区':'等待授权'}</span>
        {connected&&<button disabled={!!busy} className="text-[11px] text-zinc-500 hover:text-white" onClick={()=>arm(!armed)}>{armed?'取消':'强制重新授权'}</button>}

@@ -146,6 +146,8 @@ export class Higgsfield {
     return a;
   }
   media(url){
+    const ref=/^\/media\/hf-ref-([a-f0-9-]{36})-([a-f0-9-]{36})\.webp$/i.exec(url)
+    if(ref)return {parent:ref[1],reference:ref[2]}
     const remote=/^\/media\/hf-job-([a-f0-9-]{36})\.(webp|mp4)$/i.exec(url)
     if(remote)return {job:remote[1],type:remote[2]==='webp'?'image':'video'}
     const f=this.store.resolveMediaPath(url);

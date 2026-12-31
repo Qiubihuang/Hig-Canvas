@@ -1,3 +1,4 @@
+import {useImageProvider,useImageDetail,guidedPrompt} from '../store/imageProvider'
 import {previewUrl} from './PreviewTile'
 import {useFilmGuide} from '../store/filmGuide'
 import {library,saveLibrary,type Template} from '../data/imageRecipes'
@@ -47,7 +48,7 @@ import {
   Square,
   LocateFixed,
 } from 'lucide-react';
-import type { CanvasNode, ImageGenMode, VideoGenMode } from '../types/canvas';
+import type { CanvasNode, VideoGenMode } from '../types/canvas';
 import {
   VIDEO_PRESET_CATEGORIES,
   IMAGE_PRESET_CATEGORIES,
@@ -258,7 +259,12 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
     (node.modelPreset&&!/^(h3-|moss-)/.test(node.modelPreset) ? {...modelList[0],id:node.modelPreset,label:node.modelPreset} : modelList[0]);
 
   const version=selectedVersion(activeModel,node.hfOptions?.[activeModel.id])
-  const info=useHiggsFields(activeModel.id,catalog)
+  const activeMode = isVideo ? (node.videoMode || 't2v') : (node.imageMode || 't2i');
+  const isUpscaleMode = activeMode === 'upscale_relayvsr' || activeMode === 'upscale_seedvr2' || activeMode === 'upscale_kandinsky';
+  const {detail,background}=useImageDetail()
+  const provider=useImageProvider(s=>s.provider)
+  const chatImage=provider==='chatgpt'&&!isVideo&&!isUpscaleMode
+  const info=useHiggsFields(chatImage?'':activeModel.id,catalog)
   const submitting=useRef(false)
   const qualityField=info.fields?.find(f=>f.name==='quality')
   const quality=qualityField&&(node.hfOptions?.[activeModel.id]?.quality??qualityField.default)
@@ -718,7 +724,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
       title: node.title,
       prompt: combinedPrompt,
       refVideoUrl:upstreamNodes.find(n=>n.kind==='video'&&n.mediaUrl)?.mediaUrl,
-      mode: isVideo ? node.videoMode || 't2v' : node.imageMode || 't2i',
+      mode: isVideo ? node.videoMode || 't2v' : node.imageMode?.startsWith('upscale_') ? node.imageMode : firstFrameUrl || lastFrameUrl || refImageUrls.length ? 'edit' : 't2i',
       ...generationSettings(node,activeModel.id,activeModel.steps),
       sourceMediaUrl,
       firstFrameUrl,
@@ -751,7 +757,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
     const basePayload = collectGenPayload();
     const batchCount = !isVideo&&isUpscaleMode ? 1 : Math.max(1, Math.min(4, Number(node.batchCount || 1)));
     if(!basePayload.prompt.trim())return pushToast('请输入提示词','error')
-    if(!comfy.connected&&!await ensureComfyConnected())return
+    if(!chatImage&&!comfy.connected&&!await ensureComfyConnected())return
     if(isUpscaleMode&&!basePayload.sourceMediaUrl){pushToast('请先连入或上传超分源素材','error');return}
     const baseSeed = Number(basePayload.seed);
 
@@ -831,6 +837,8 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
 
       const items = targets.map((t, i) => ({
         ...basePayload,
+        prompt:chatImage?guidedPrompt(basePayload.prompt):basePayload.prompt,
+        imageProvider:chatImage?'chatgpt':'hig',
         nodeId: t.nodeId,
         title: t.title,
         seed: t.seed,
@@ -905,21 +913,12 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
     upscale_seedvr2: 'SeedVR2 超分',
     upscale_kandinsky: 'Kandinsky VSR',
   };
-  const imageModeLabels: Record<ImageGenMode, string> = {
-    t2i: '文生图',
-    edit: '图生图 / 多图编辑',
-    upscale_seedvr2: 'SeedVR2 超分',
-    upscale_kandinsky: 'Kandinsky SR 2.0',
-  };
-
-  const activeMode = isVideo ? (node.videoMode || 't2v') : (node.imageMode || 't2i');
-  const isUpscaleMode = activeMode === 'upscale_relayvsr' || activeMode === 'upscale_seedvr2' || activeMode === 'upscale_kandinsky';
   const pricingPayload=collectGenPayload()
-  const quote=useCreditQuote(pricingPayload,node.batchCount||1,comfy.connected&&!isUpscaleMode,qualityField?.default)
+  const quote=useCreditQuote(pricingPayload,node.batchCount||1,comfy.connected&&!chatImage&&!isUpscaleMode,qualityField?.default)
   const isBusy = node.status === 'running' || node.status === 'queued';
 
   const vramEstimate = estimateLocalVram(node);
-  const historyTimes=queueJobs.filter(j=>j.modelPreset===activeModel.id&&j.renderMode===(isVideo?node.videoMode||'t2v':node.imageMode||'t2i')&&j.status==='completed'&&j.elapsedSec).map(j=>j.elapsedSec!).sort((a,b)=>a-b)
+  const historyTimes=queueJobs.filter(j=>j.modelPreset===activeModel.id&&j.renderMode===pricingPayload.mode&&j.status==='completed'&&j.elapsedSec).map(j=>j.elapsedSec!).sort((a,b)=>a-b)
   const median=historyTimes[Math.floor(historyTimes.length/2)]
   const tight=comfy.mode!=='cloud'&&hardware?.gpu.vramTotalMB&&hardware.gpu.vramFreeMB<Number(vramEstimate)*1024;
 
@@ -1093,6 +1092,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
 </div>
                   <button
                     type="button"
+                    style={chatImage?{display:'none'}:undefined}
                     onClick={handlePreviewApiJson}
                     className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-zinc-200 hover:bg-white/[0.08]"
                   >
@@ -1690,7 +1690,8 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
           {/* Left: Model Dropdown + Mode Dropdown + Aggregated Param Capsule */}
           <div className="flex items-center gap-1.5 shrink-0">
             {/* Model selector */}
-            <div hidden={!isVideo&&isUpscaleMode} className="relative" data-console-pop="model">
+            {chatImage&&<span className="px-1 text-xs text-zinc-200">ChatGPT</span>}
+            <div hidden={chatImage||(!isVideo&&isUpscaleMode)} className="relative" data-console-pop="model">
               <button
                 type="button"
                 ref={modelButton} aria-expanded={openMenu==='model'} onClick={() => toggleMenu('model')}
@@ -1721,19 +1722,18 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
             </div>
 
             {/* Mode selector */}
-            <div hidden={!!node.imageRecipe} className="relative" data-console-pop="mode">
+            {isVideo&&<div className="relative" data-console-pop="mode">
               <button
                 type="button"
                 onClick={() => toggleMenu('mode')}
                 className="flex h-8 items-center gap-1 rounded-xl border border-white/[0.08] bg-white/[0.04] px-2.5 text-[12px] text-zinc-200 hover:bg-white/[0.09]"
               >
-                <span>{task?(task==='video_extension'?'视频延长':'视频编辑'):isVideo ? videoModeLabels[node.videoMode || 't2v'] : imageModeLabels[node.imageMode || 't2i']}</span>
+                <span>{task?(task==='video_extension'?'视频延长':'视频编辑'):videoModeLabels[node.videoMode || 't2v']}</span>
                 <ChevronDown className="h-3.5 w-3.5 text-zinc-400" />
               </button>
               {openMenu === 'mode' && (
                 <div className={`absolute ${bottomPopDir} left-0 z-50 w-[180px] rounded-[14px] libtv-glass p-1.5 text-[12px]`}>
-                  {isVideo
-                    ? (Object.entries(videoModeLabels).filter(([k])=>!k.startsWith('upscale')&&k!=='controlnet_union') as Array<[VideoGenMode, string]>).map(([k, lbl]) => (
+                  {(Object.entries(videoModeLabels).filter(([k])=>!k.startsWith('upscale')&&k!=='controlnet_union') as Array<[VideoGenMode, string]>).map(([k, lbl]) => (
                         <button
                           key={k}
                           type="button"
@@ -1752,25 +1752,10 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
                           <span>{lbl}</span>
                           {k === 'ref2va' && <span className="text-[10px] text-ui-300">多图</span>}
                         </button>
-                      ))
-                    : (Object.entries(imageModeLabels).filter(([k])=>!k.startsWith('upscale')&&k!=='controlnet_union') as Array<[ImageGenMode, string]>).map(([k, lbl]) => (
-                        <button
-                          key={k}
-                          type="button"
-                          onClick={() => {
-                            updateNode(node.id, { imageMode: k });
-                            setOpenMenu(null);
-                          }}
-                          className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left ${
-                            (node.imageMode || 't2i') === k ? 'bg-ui-500/20 text-white' : 'text-zinc-300 hover:bg-white/[0.07]'
-                          }`}
-                        >
-                          <span>{lbl}</span>
-                        </button>
                       ))}
                 </div>
               )}
-            </div>
+            </div>}
 
             {/* Aggregated Parameter Capsule */}
             <div hidden={!isVideo&&isUpscaleMode} className="relative" data-console-pop="params">
@@ -1779,9 +1764,9 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
                 ref={paramButton} aria-expanded={openMenu==='params'} onClick={() => toggleMenu('params')}
                 className="flex h-8 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/[0.08] bg-white/[0.04] px-2.5 text-[11.5px] text-zinc-200 hover:bg-white/[0.09]"
               >
-                <AspectGlyph ratio={node.aspect||'16:9'}/><span>{node.aspect || '16:9'}</span>{quality&&<span>{qualityName(String(quality))}</span>}
-                <span className="text-zinc-600">·</span>
-                <span>{node.resolutionTier || (isVideo ? '720P' : '1K')}</span>
+                <AspectGlyph ratio={node.aspect||'16:9'}/><span>{node.aspect || '16:9'}</span>{chatImage&&<span className="text-zinc-400">{detail}{background==='透明背景'?' · 透明':background==='保留背景'?' · 保留背景':''}</span>}{!chatImage&&quality&&<span>{qualityName(String(quality))}</span>}
+                {!chatImage&&<><span className="text-zinc-600">·</span>
+                <span>{node.resolutionTier || (isVideo ? '720P' : '1K')}</span></>}
                 {isVideo && (
                   <>
                     <span className="text-zinc-600">·</span>
@@ -1808,7 +1793,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
                     ?{bottom:viewport.h-anchor.top+6,maxHeight:anchor.top-12}
                     :{top:anchor.bottom+6,maxHeight:viewport.h-anchor.bottom-12})
                 }} onWheel={e=>e.stopPropagation()}>
-                  <HiggsParams key={activeModel.id} node={node} model={activeModel.id} info={info} update={patch=>updateNode(node.id,patch)}/>
+                  <HiggsParams chatImage={chatImage} key={activeModel.id} node={node} model={activeModel.id} info={info} update={patch=>updateNode(node.id,patch)}/>
                 </div>
               )}
             </div>
@@ -1863,7 +1848,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
                 type="button"
                 onClick={handleGenerate} disabled={!hasInput||!!node.cloudImport} aria-label="生成"
                 title={node.cloudImport?"请先完成素材导入":!hasInput?"请输入提示词或添加参考素材":
-                  comfy.connected
+                  chatImage?'通过 ChatGPT 生成，使用本机 Codex 额度':comfy.connected
                     ? quote.error||((quote.reference?'参考素材按实际扣费 · ':'')+(quote.total!=null?'预计 '+quote.total+' 积分 · ':'')+'等待 '+queueJobs.filter(j=>j.status==='queued').length+' 项 · '+(median?'同工作流与模式历史中位耗时 '+Math.round(median)+' 秒':'正在收集耗时数据'))
                     : comfy.mode === 'cloud'
                       ? '云端 Higgsfield 未连通，点击重新检测或前往配置'
@@ -1872,7 +1857,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
                 className="editor-generate"
               >
                 <Zap size={13} fill="currentColor" strokeWidth={1.7}/>
-                {quote.total!=null?(quote.reference?'≈':'')+quote.total:comfy.connected?'生成':'连接'}
+                {chatImage?'生成':quote.total!=null?(quote.reference?'≈':'')+quote.total:comfy.connected?'生成':'连接'}
               </button>
             )}
           </div>

@@ -571,9 +571,7 @@ export const NodeCard = React.memo(function NodeCard({
 
               </>
             ) : (
-              <div className="empty-shot" data-recipe={node.imageRecipe?true:undefined}><div><ImageIcon/></div><div>尝试：</div>
-                <div><button onMouseDown={e=>e.stopPropagation()} onClick={()=>updateNode(node.id,{imageMode:'edit'})}>图生图</button>
-                <button onMouseDown={e=>e.stopPropagation()} onClick={()=>updateNode(node.id,{resolutionTier:'4K'})}>4K 高清生成</button></div></div>
+              <div className="empty-shot" data-recipe={node.imageRecipe?true:undefined}><div><ImageIcon/></div></div>
             )}
           </div>
         )}

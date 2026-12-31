@@ -1,3 +1,4 @@
+import {backgroundHints,detailHints,useImageDetail} from '../store/imageProvider'
 import React,{useState,useEffect} from 'react'
 import type {CanvasNode} from '../types/canvas'
 
@@ -16,6 +17,7 @@ export function useHiggsFields(model:string,revision:unknown){
  useEffect(()=>{
    let live=true
    set({model})
+   if(!model)return
    fetch('/api/higgsfield/schema/'+encodeURIComponent(model)).then(r=>r.json()).then(data=>{
      if(!Array.isArray(data))throw Error(data.error||'参数读取失败')
      if(live)set({model,fields:data})
@@ -24,10 +26,11 @@ export function useHiggsFields(model:string,revision:unknown){
  },[model,revision,retry])
  return {fields:state.model===model?state.fields:undefined,error:state.model===model?state.error:'',retry:()=>setRetry(n=>n+1)}
 }
-export function HiggsParams({node,model,info,update}:{node:CanvasNode,model:string,info:ReturnType<typeof useHiggsFields>,update:(patch:Partial<CanvasNode>)=>void}){
+export function HiggsParams({chatImage,node,model,info,update}:{chatImage?:boolean,node:CanvasNode,model:string,info:ReturnType<typeof useHiggsFields>,update:(patch:Partial<CanvasNode>)=>void}){
+ const guidance=useImageDetail()
  const [more,setMore]=useState(false)
- if(!info.fields)return info.error?<button onClick={info.retry}>{info.error} · 点击重试</button>:<div>读取模型参数…</div>
- const list=info.fields
+ if(!chatImage&&!info.fields)return info.error?<button onClick={info.retry}>{info.error} · 点击重试</button>:<div>读取模型参数…</div>
+ const list=info.fields||[]
  const field=(name:string)=>list.find(f=>f.name===name)
  const options=node.hfOptions?.[model]||{}
  const change=(key:string,v:any)=>{
@@ -48,7 +51,7 @@ export function HiggsParams({node,model,info,update}:{node:CanvasNode,model:stri
    const ratio=label==='比例'
    const preferred=['Auto','1:1','16:9','9:16','3:4','4:3','3:2','2:3','5:4']
    const sorted=ratio?[...preferred.filter(x=>items.includes(x)),...items.filter(x=>!preferred.includes(x))]:items
-   const fold=ratio&&sorted.length>10
+   const fold=!chatImage&&ratio&&sorted.length>10
    if(fold&&!more&&sorted.indexOf(value)>8)sorted.splice(8,0,...sorted.splice(sorted.indexOf(value),1))
    return <section key={label} className="hf-section">
      <h4>{label}</h4>
@@ -73,6 +76,14 @@ export function HiggsParams({node,model,info,update}:{node:CanvasNode,model:stri
    const value=options[key]??f.default??(f.enum.includes('auto')?'auto':'')
    return select(labels[key],f.enum,value,v=>change(key,v))
  }
+ if(chatImage)return <>
+   {select('画质引导',Object.keys(detailHints),guidance.detail,guidance.select)}
+   <p className="text-[11px] leading-5 text-zinc-400">附加提示词 · {detailHints[guidance.detail]}</p>
+   {select('比例',['Auto','1:1','16:9','9:16','3:4','4:3','3:2','2:3','5:4','21:9','27:16','16:27','9:8','8:9','4:5','9:21','2:1','1:2','3:1','1:3'],node.aspect||'16:9',aspect=>update({aspect}))}
+   {select('背景',Object.keys(backgroundHints),guidance.background,guidance.setBackground)}
+   {backgroundHints[guidance.background]&&<p className="text-[11px] leading-5 text-zinc-400">{backgroundHints[guidance.background]}</p>}
+   {select('生成数量',['1','2','3','4'],node.batchCount||1,v=>update({batchCount:Number(v)}))}
+ </>
  return <>
    {model==='minimax_hailuo'&&options.variant&&options.variant!=='minimax-2.3'&&<p className="text-xs text-zinc-400">此版本需要参考图，请连接图片节点。</p>}
    {!!tasks.length&&select('视频任务',['auto',...tasks],options.mode||'auto',v=>change('mode',v==='auto'?'':v))}

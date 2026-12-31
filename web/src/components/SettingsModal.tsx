@@ -94,7 +94,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   const navItems: Array<{ id: SettingsModalTab; label: string; Icon: React.ComponentType<{ className?: string }> }> = [
-    {id:'cloud',label:'Higgsfield 账号',Icon:Cloud},
+    {id:'cloud',label:'生成账号',Icon:Cloud},
     {id:'autosave',label:'保存与目录',Icon:Clock},
     { id: 'canvas', label: '画布与快捷键', Icon: SlidersHorizontal },
     {id:'update',label:'软件更新',Icon:Download},

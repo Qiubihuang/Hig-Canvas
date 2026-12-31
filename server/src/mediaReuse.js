@@ -112,6 +112,13 @@ export class MediaReuse {
     const bound=[...args]
     await Promise.all(refs.map(async r=>{
       if(typeof r.file==='object'){
+        if(r.file.parent){
+          const ref=await this.hf.cloudAssets.reference(scope,r.file.parent,r.file.reference).catch(()=>null)
+          if(!ref)throw Error('当前工作区找不到原参考图，请刷新 Hig 云端或重新选择参考图')
+          bound[r.index]=ref.id
+          r.file=undefined
+          return
+        }
         const {job,type,file}=r.file
         const row=uuid.test(job)&&await this.hf.cloudAssets.findJob(scope,type,job).catch(()=>null)
         r.file=file
