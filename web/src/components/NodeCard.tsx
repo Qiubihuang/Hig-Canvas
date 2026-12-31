@@ -1,3 +1,4 @@
+import {ImportSurface} from './CloudAssets'
 import {ExpandableText} from './ExpandableText'
 import {SkillNode} from './SkillNode'
 import {MaterialCard,MaterialIcon} from './MaterialCard'
@@ -1171,6 +1172,7 @@ export const NodeCard = React.memo(function NodeCard({
           );
         })()}
 
+        {node.cloudImport&&!node.mediaUrl&&<ImportSurface node={node}/>}
         {(node.status === 'running' || node.status === 'queued') && (
           <div className="generation-surface">
             {node.status === 'running' && node.progress !== 90 && <PreviewFrame id={node.id}/>}

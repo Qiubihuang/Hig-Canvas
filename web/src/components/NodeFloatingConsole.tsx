@@ -739,7 +739,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
     if(!hasInput)return
     if(submitting.current)return
     const current=useStudioStore.getState().nodes.find(n=>n.id===node.id)
-    if(!current||current.status==='running'||current.status==='queued')return
+    if(!current||current.cloudImport||current.status==='running'||current.status==='queued')return
     submitting.current=true
     try{await submitGeneration()}finally{submitting.current=false}
   }
@@ -1860,8 +1860,8 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
             ) : (
               <button
                 type="button"
-                onClick={handleGenerate} disabled={!hasInput} aria-label="生成"
-                title={!hasInput?"请输入提示词或添加参考素材":
+                onClick={handleGenerate} disabled={!hasInput||!!node.cloudImport} aria-label="生成"
+                title={node.cloudImport?"请先完成素材导入":!hasInput?"请输入提示词或添加参考素材":
                   comfy.connected
                     ? quote.error||((quote.reference?'参考素材按实际扣费 · ':'')+(quote.total!=null?'预计 '+quote.total+' 积分 · ':'')+'等待 '+queueJobs.filter(j=>j.status==='queued').length+' 项 · '+(median?'同工作流与模式历史中位耗时 '+Math.round(median)+' 秒':'正在收集耗时数据'))
                     : comfy.mode === 'cloud'

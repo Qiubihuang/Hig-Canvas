@@ -1,3 +1,4 @@
+import {installCloudAssets} from './cloudAssets.js'
 import {installIdle} from './idleShutdown.js'
 import {enableBuddyReuse,buddyBusy} from './buddySession.js'
 import {loginPending} from './buddyAuth.js'
@@ -110,6 +111,15 @@ process.on('uncaughtException', (err) => {
 
 const ALLOWED_LOCAL_ORIGIN_RE = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i;
 const app = express();
+// Only the bundled extension may use this narrow, credential-free loopback route.
+app.post('/api/hig-like-bridge',(req,res,next)=>{
+  if(req.get('host')!=='127.0.0.1:3196'||req.get('origin')!=='chrome-extension://mkplfnegdjhdjmiikhdapigdccihjcdc'||
+    req.get('X-Hig-Bridge')!=='1'||!req.is('application/json'))return res.sendStatus(403)
+  next()
+},express.json({limit:'48kb'}),async(req,res)=>{
+  res.set('Cache-Control','no-store')
+  try{res.json(await cloudAssets.observe(req.body))}catch{res.sendStatus(503)}
+})
 app.use((req,res,next)=>{
   if(!['127.0.0.1','localhost'].includes(req.hostname) || (req.headers.origin && req.headers.origin!=='http://'+req.headers.host))
     return res.sendStatus(403);
@@ -133,7 +143,7 @@ const wss = new WebSocketServer({ server, path: '/ws' });
 let idleClosing=false
 enableBuddyReuse()
 installIdle({app,wss,dir:DATA_DIR,
-  busy:()=>idleClosing||buddyBusy()||loginPending()||agentTaskManager.tasks.some(t=>['running','queued'].includes(t.status))||
+  busy:()=>idleClosing||cloudAssets.pending.size>0||buddyBusy()||loginPending()||agentTaskManager.tasks.some(t=>['running','queued'].includes(t.status))||
     queueManager.jobs.some(j=>['running','queued'].includes(j.status))||!!comfyBridge.activeChild,
   stop:()=>{
     idleClosing=true
@@ -210,6 +220,7 @@ app.post('/api/higgsfield/login',async(req,res)=>{
   catch { res.status(400).json({error:'授权未完成，请重试或运行登录脚本。'}); }
 });
 const queueManager = new QueueManager({ comfyBridge, assetStore, skillManager, customWorkflowStore, broadcast });
+const cloudAssets=installCloudAssets(app,comfyBridge,assetStore,queueManager)
 localStudio(app,queueManager,comfyBridge,customWorkflowStore,assetStore);
 installWorkflowControls(app,customWorkflowStore,comfyBridge,queueManager,STUDIO_CONFIG);
 
@@ -408,6 +419,7 @@ app.post('/api/system/shutdown', async (req, res) => {
     if (!isLoopback || (origin && !ALLOWED_LOCAL_ORIGIN_RE.test(origin)) || confirmHdr !== 'shutdown') {
       return res.status(403).json({ error: '拒绝未授权的关闭请求（需本机工作台确认头）' });
     }
+    if (cloudAssets.pending.size) return res.status(409).json({error:'请等待云端素材导入完成。'})
     if (agentTaskManager.tasks.some(task=>task.status==='running')) {
       return res.status(409).json({error:'还有助手正在回复，请等回复完成后再关闭。'});
     }

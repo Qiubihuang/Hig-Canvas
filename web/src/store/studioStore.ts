@@ -38,6 +38,15 @@ const uid = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${idSeq++}
 
 export type ToolMode = 'select' | 'connect' | 'hand';
 export type SidebarTab = null | 'nodes' | 'plaza' | 'assets' | 'add' | 'tools' | 'workflows' | 'cloud';
+function pinnedTab():SidebarTab {
+  try {
+    if(localStorage.getItem('hig.sidebarPinned')==='1'){
+      const tab=localStorage.getItem('hig.pinnedTab')??(localStorage.getItem('hig.assets.assetTab')==='cloud'?'assets':null)
+      return (['nodes','plaza','assets','add','tools'] as const).find(t=>t===tab)??null
+    }
+  } catch {}
+  return null
+}
 
 interface ToastMsg {
   id: string;
@@ -781,7 +790,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   snapToGrid: true,
   showGrid: true,
 
-  activeSidebarTab: null,
+  activeSidebarTab: pinnedTab(),
   sidebarExpanded: false,
   editorDockOpen: false,
   queueDrawerOpen: false,
@@ -841,7 +850,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         patch.projectId=String(savedProj.projectId||'legacy');
         patch.storyboardOpen=sessionStorage.getItem('hig.storyboard.'+patch.projectId)==='1'
         patch.projectName='未命名项目';
-        if (replaceProject) Object.assign(patch, {activeSidebarTab:null,editorDockOpen:false,selectedNodeIds:[],selectedEdgeId:null,historyPast:[],historyFuture:[],canvasHistories:{},expandedPanelNodeId:null});
+        if (replaceProject) Object.assign(patch, {activeSidebarTab:pinnedTab(),editorDockOpen:false,selectedNodeIds:[],selectedEdgeId:null,historyPast:[],historyFuture:[],canvasHistories:{},expandedPanelNodeId:null});
         if (typeof savedProj.projectName === 'string' && savedProj.projectName.trim()) {
           patch.projectName = savedProj.projectName;
         }

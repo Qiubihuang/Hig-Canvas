@@ -1,0 +1,382 @@
+import {randomUUID,createHash} from 'node:crypto'
+import {createReadStream,createWriteStream} from 'node:fs'
+import {stat,rename,unlink,open,mkdir,readFile,writeFile} from 'node:fs/promises'
+import {pipeline} from 'node:stream/promises'
+import path from 'node:path'
+import sharp from 'sharp'
+import {fingerprint} from './mediaReuse.js'
+
+function trusted(value){
+  try{
+    const u=new URL(value)
+    return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&
+      /^(?:[a-z0-9-]+\.)+(?:cloudfront\.net|higgsfield\.ai|higgsfield\.me)$/i.test(u.hostname)
+  }catch{return false}
+}
+function item(job,type){
+  if(job.status!=='completed'||!trusted(job.result_url)||!/^[-\w]{1,128}$/.test(job.id))return
+  const p=job.params||{}
+  const prompt=typeof p.prompt==='string'?p.prompt:''
+  const shots=Array.isArray(p.multi_prompt)?p.multi_prompt.map(s=>s?.prompt).filter(Boolean):[]
+  return {id:job.id,type,model:job.job_type,name:job.display_name||job.job_type,
+    prompt:prompt||shots.join('\n'),createdAt:job.created_at,aspect:p.aspect_ratio,
+    duration:Number(p.duration)||undefined,resolution:p.width&&p.height?p.width+'×'+p.height:undefined,
+    preview:trusted(job.min_result_url)?job.min_result_url:job.result_url,url:job.result_url}
+}
+async function sizeOf(file){
+  if(!file)return 0
+  try{const s=await stat(file);return s.isFile()?s.size:0}catch{return 0}
+}
+async function matches(file,etag){
+  const hash=createHash('md5')
+  for await(const chunk of createReadStream(file))hash.update(chunk)
+  return hash.digest('hex')===etag
+}
+
+export class CloudAssets{
+  cache=new Map()
+  pending=new Map()
+  commits=new Map()
+  constructor(hf,store,queue,request=fetch){
+    Object.assign(this,{hf,store,queue,request})
+  }
+  async scoped(fn){
+    const reuse=this.hf.mediaReuse
+    if(reuse.changing)throw Error('正在切换账号，请稍后刷新')
+    reuse.active++
+    try{return await fn(await reuse.scope())}finally{reuse.active--}
+  }
+  loading=new Map()
+  cachePath(key){
+    const hash=createHash('sha256').update(key).digest('hex')
+    return path.join(this.store.dataDir,'hf-history',hash+'.json')
+  }
+  async cached(key){
+    if(this.cache.has(key)||!this.store.dataDir)return this.cache.get(key)
+    try{
+      const entry=JSON.parse(await readFile(this.cachePath(key),'utf8'))
+      if(!Array.isArray(entry.items)||!entry.items.every(r=>trusted(r.url)&&trusted(r.preview)))return
+      if(!this.cache.has(key))this.cache.set(key,entry)
+      return this.cache.get(key)
+    }catch{return undefined}
+  }
+  async history(key,type,count,refresh){
+    const waiting=this.loading.get(key)
+    if(waiting){
+      const entry=await waiting
+      if(entry.count>=count||!entry.more)return entry
+      return this.history(key,type,count,refresh)
+    }
+    const task=(async()=>{
+      const previous=await this.cached(key)
+      if(previous&&!refresh&&(previous.count>=count||!previous.more))return previous
+      const fetchPage=async size=>{
+        const rows=await this.hf.run(['generate','list','--'+type,'--size',String(size),'--json'])
+        if(!Array.isArray(rows))throw Error('无法读取生成历史')
+        return {count:size,more:rows.length>=size,items:rows.map(j=>item(j,type)).filter(Boolean)}
+      }
+      const size=refresh?Math.max(count,previous?.count||0):count
+      // The CLI only supports a recent window. Join on a known job so a burst
+      // of new generations never leaves a hole between the head and cached tail.
+      const incremental=refresh===true&&previous&&size>24
+      let entry=await fetchPage(incremental?24:size)
+      if(incremental&&entry.more){
+        const anchor=entry.items.at(-1)?.id
+        const index=previous.items.findIndex(r=>r.id===anchor)
+        if(index<0)entry=await fetchPage(size)
+        else{
+          const seen=new Set(entry.items.map(r=>r.id))
+          const joined=entry.items.concat(previous.items.slice(index+1).filter(r=>!seen.has(r.id)))
+          entry={count:size,more:previous.more||joined.length>size,items:joined.slice(0,size)}
+        }
+      }
+      if(this.cache.size>=8)this.cache.delete(this.cache.keys().next().value)
+      this.cache.set(key,entry)
+      if(this.store.dataDir){
+        const file=this.cachePath(key)
+        const tmp=file+'.'+randomUUID()+'.tmp'
+        try{
+          await mkdir(path.dirname(file),{recursive:true,mode:0o700})
+          await writeFile(tmp,JSON.stringify(entry),{mode:0o600})
+          await rename(tmp,file)
+        }catch{await unlink(tmp).catch(()=>{})}
+      }
+      return entry
+    })()
+    this.loading.set(key,task)
+    try{return await task}finally{if(this.loading.get(key)===task)this.loading.delete(key)}
+  }
+  liking=new Map()
+  syncing=new Map()
+  async pages(args){
+    const result=[], cursors=new Set()
+    let cursor
+    do{
+      const page=await this.hf.run([...args,'--limit','50',...(cursor?['--cursor',cursor]:[]),'--json'])
+      if(!Array.isArray(page.items))throw Error('项目数据不可用')
+      result.push(...page.items)
+      if(!page.has_more)break
+      cursor=page.cursor
+      if(!cursor||cursors.has(cursor))throw Error('项目分页异常')
+      cursors.add(cursor)
+    }while(cursor)
+    return result
+  }
+  async projectLikes(scope){
+    const projects=await this.pages(['project','list'])
+    const found=new Map()
+    const known=new Map()
+    for(const kind of ['likes','image','video']){
+      for(const r of (await this.cached(scope+kind))?.items||[])known.set(r.id,r)
+    }
+    for(const project of projects){
+      if(!/^[-\w]+$/.test(project.id))continue
+      const rows=await this.pages(['project','assets','list',project.id,'--only-liked'])
+      for(const a of rows){
+        if(a.type!=='job'||!['image','video'].includes(a.output_kind)||a.is_favourite===false||
+          !/^[a-zA-Z0-9_-]{1,128}$/.test(a.item_id)||found.has(a.item_id))continue
+        const row=known.get(a.item_id)||item(await this.hf.run(['generate','get',a.item_id,'--json']),a.output_kind)
+        if(row&&row.id===a.item_id)found.set(row.id,{...row,likedAt:a.liked_at||a.created_at})
+      }
+    }
+    return found
+  }
+  async updateLikes(scope,change){
+    const key=scope+'likes'
+    const task=(async()=>{
+      await this.liking.get(key)?.catch(()=>{})
+      const previous=await this.cached(key)||{items:[]}
+      const next=await change(previous)
+      const file=this.cachePath(key),tmp=file+'.'+randomUUID()+'.tmp'
+      await mkdir(path.dirname(file),{recursive:true,mode:0o700})
+      try{
+        await writeFile(tmp,JSON.stringify(next),{mode:0o600})
+        await rename(tmp,file)
+      }finally{await unlink(tmp).catch(()=>{})}
+      this.cache.set(key,next)
+    })()
+    this.liking.set(key,task)
+    try{await task}finally{if(this.liking.get(key)===task)this.liking.delete(key)}
+  }
+  bridge=new Map()
+  async observe({records,auto=false,recognized,collection}){
+    if(!Array.isArray(records)||records.length>250)throw Error('Invalid records')
+    return this.scoped(async scope=>{
+      const key=scope+'likes'
+      const known=new Map()
+      for(const kind of ['image','video','likes']){
+        for(const row of (await this.cached(scope+kind))?.items||[])known.set(row.id,row)
+      }
+      const matches=new Map()
+      let remaining=4
+      for(const {id,liked} of records){
+        if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)||typeof liked!=='boolean')continue
+        if(!known.has(id)&&liked&&remaining-- > 0){
+          const job=await this.hf.run(['generate','get',id,'--json']).catch(()=>null)
+          if(job?.id===id){
+            const type=/\.(mp4|webm|mov)(\?|$)/i.test(job.result_url)?'video':'image'
+            const row=item(job,type)
+            if(row)known.set(id,row)
+          }
+        }
+        if(known.has(id))matches.set(id,liked)
+      }
+      const changes=[...matches].filter(([id,liked])=>{
+        const row=known.get(id)
+        return liked?(!row.webLiked||row.pending):row.webLiked===true
+      })
+      if(changes.length)await this.updateLikes(scope,prev=>{
+        const rows=new Map(prev.items.map(r=>[r.id,r]))
+        for(const [id,liked] of changes){
+          const row=rows.get(id)||known.get(id)
+          if(liked)rows.set(id,{...row,webLiked:true,pending:false,likedAt:row.likedAt||new Date().toISOString()})
+          else if(row.local||row.remote)rows.set(id,{...row,webLiked:false})
+          else rows.delete(id)
+        }
+        return {...prev,items:[...rows.values()]}
+      })
+      const entry=await this.cached(key)
+      const pending=(entry?.items||[]).filter(r=>r.local&&r.pending&&!r.remote&&!r.webLiked)
+      const status={at:Date.now(),auto:auto===true,matched:matches.size,recognized:Number(recognized)||0,collection:collection===true}
+      this.bridge.set(scope,status)
+      return {matched:matches.size,pending:pending.length,changed:changes.length,
+        apply:auto===true?pending.filter(r=>matches.get(r.id)===false).map(r=>r.id):[]}
+    })
+  }
+  async likes({action,id,type,liked}){
+    return this.scoped(async scope=>{
+      const key=scope+'likes'
+      if(action==='set'){
+        if(!['image','video'].includes(type)||typeof liked!=='boolean')throw Error('无效素材')
+        await this.updateLikes(scope,async prev=>{
+          const old=prev.items.find(r=>r.id===id)
+          const row=old||(await this.cached(scope+type))?.items.find(r=>r.id===id)
+          if(!row||row.type!==type)throw Error('请刷新生成记录后重试')
+          const items=prev.items.filter(r=>r.id!==id)
+          if(liked||row.remote||row.webLiked)items.unshift({...row,local:liked,pending:liked&&!row.remote&&!row.webLiked,likedAt:new Date().toISOString()})
+          return {...prev,items}
+        })
+        return {id,liked}
+      }
+      if(action==='sync'){
+        if(!this.syncing.has(key)){
+          const job=this.projectLikes(scope).then(found=>this.updateLikes(scope,prev=>{
+            const items=prev.items.filter(r=>r.local||r.webLiked).map(r=>({...r,remote:found.has(r.id),pending:found.has(r.id)?false:r.pending}))
+            const local=new Set(items.map(r=>r.id))
+            for(const r of found.values())if(!local.has(r.id))items.push({...r,remote:true,local:false})
+            return {items,synced:Date.now()}
+          })).finally(()=>this.syncing.delete(key))
+          this.syncing.set(key,job)
+        }
+        await this.syncing.get(key)
+      }
+      const entry=await this.cached(key)||{items:[]}
+      return {items:await this.describe(entry.items),synced:entry.synced||0,bridge:this.bridge.get(scope)}
+    })
+  }
+  async list(type,count,refresh){
+    return this.scoped(async scope=>{
+      const entry=await this.history(scope+type,type,count,refresh)
+      return {items:await this.describe(entry.items),more:entry.more&&entry.count<200,count:entry.count}
+    })
+  }
+  async describe(rows){
+      const byId=new Map(this.queue.jobs.map(j=>[j.id,j.promptId]))
+      const local=new Map()
+      for(const a of this.store.listAssets()){
+        for(const id of [a.hfJobId,byId.get(a.recipeId),...(a.cloudAliases||[])])if(id&&!local.has(id))local.set(id,a)
+      }
+      return Promise.all(rows.map(async ({url,...row})=>{
+        const a=local.get(row.id)
+        const saved=!!a&&!!await sizeOf(this.store.resolveMediaPath(a.url))
+        const hdPreview=!saved&&row.type==='image'&&trusted(url)
+          ? 'https://images.higgs.ai/?default=1&output=webp&url='+encodeURIComponent(url)+'&w=1920&q=85'
+          : undefined
+        return {...row,saved,hdPreview,preview:saved?a.url:row.preview===url&&hdPreview?hdPreview:row.preview,resolution:row.resolution||a?.resolution}
+      }))
+  }
+  async import(type,id){
+    return this.scoped(async scope=>{
+      const match=r=>r.id===id&&r.type===type
+      const row=(await this.cached(scope+type))?.items.find(match)||(await this.cached(scope+'likes'))?.items.find(match)
+      if(!row)throw Error('请刷新当前工作区的生成记录后重试')
+      const key=scope+type+id
+      if(this.pending.has(key))return this.pending.get(key)
+      const task=this.save(row).catch(async error=>{
+        if(!error.message.startsWith('下载失败'))throw error
+        const fresh=await this.history(scope+type,type,24,'expired')
+        const updated=fresh.items.find(r=>r.id===id)
+        if(!updated||updated.url===row.url)throw error
+        return this.save(updated)
+      })
+      this.pending.set(key,task)
+      try{return await task}finally{this.pending.delete(key)}
+    })
+  }
+  async save(row){
+    const {store}=this
+    const projectId=store.currentProjectId()
+    const job=this.queue.jobs.find(j=>j.promptId===row.id)
+    const assets=store.listAssets().filter(a=>a.type===row.type)
+    const file=a=>store.resolveMediaPath(a.url)
+    const meta={hfJobId:row.id,prompt:row.prompt,cloudModel:row.model,cloudAspect:row.aspect,
+      duration:row.duration,resolution:row.resolution}
+    const attach=(a)=>{
+      if(!store.listAssets().includes(a))throw Error('本地素材已移除，请刷新后重试')
+      if(!a.hfJobId||a.hfJobId===row.id){
+        for(const [k,v] of Object.entries(meta))if(v&&!a[k])a[k]=v
+      }else if(!a.cloudAliases?.includes(row.id)){
+        a.cloudAliases=[...(a.cloudAliases||[]),row.id]
+      }
+      store.save()
+      return {...a,...meta,prompt:row.prompt||a.prompt,resolution:row.resolution||a.resolution,duration:row.duration||a.duration}
+    }
+    for(const a of assets){
+      if((a.hfJobId===row.id||a.cloudAliases?.includes(row.id)||(job&&job.id===a.recipeId))&&await sizeOf(file(a)))return attach(a)
+    }
+    const signal=AbortSignal.timeout(300000)
+    const response=await this.request(row.url,{signal,redirect:'error'})
+    if(response.status!==200){
+      await response.body?.cancel().catch(()=>{})
+      throw Error('下载失败，请刷新云端记录后重试')
+    }
+    const bytes=response.headers.has('content-encoding')?0:Number(response.headers.get('content-length'))
+    const tag=response.headers.get('etag')?.match(/^"([a-f0-9]{32})"$/i)?.[1].toLowerCase()
+    // Reuse the GET headers rather than waiting for a separate CDN round trip.
+    const sizes=new Map()
+    const candidates=async (list,size)=>{
+      const possible=list.filter(a=>a.type===row.type&&(!a.byteSize||a.byteSize===size))
+      for(const a of possible)if(!sizes.has(a))sizes.set(a,sizeOf(file(a)))
+      const lengths=await Promise.all(possible.map(a=>sizes.get(a)))
+      return possible.filter((_,i)=>lengths[i]===size)
+    }
+    if(bytes&&tag){
+      for(const a of await candidates(assets,bytes)){
+        if(await matches(file(a),tag)){
+          await response.body.cancel().catch(()=>{})
+          return attach(a)
+        }
+      }
+    }
+    const temp=path.join(store.mediaDir,'hf-'+randomUUID()+'.part')
+    try{
+      await pipeline(response.body,createWriteStream(temp,{flags:'wx'}),{signal})
+      const size=await sizeOf(temp)
+      if(!size||(bytes&&size!==bytes))throw Error('文件下载不完整，请重试')
+      let ext
+      if(row.type==='image'){
+        const info=await sharp(temp).metadata()
+        ext={jpeg:'jpg',png:'png',webp:'webp',avif:'avif'}[info.format]
+        meta.resolution=info.width+'×'+info.height
+      }else{
+        const fd=await open(temp,'r')
+        try{
+          const {buffer}=await fd.read(Buffer.alloc(12),0,12,0)
+          if(buffer.toString('ascii',4,8)==='ftyp')ext='mp4'
+          if(buffer.readUInt32BE(0)===0x1a45dfa3)ext='webm'
+        }finally{await fd.close()}
+      }
+      if(!ext)throw Error('不支持的素材格式')
+      // Serialize publication for simultaneous imports of different jobs with identical bytes.
+      const digest=await fingerprint(temp)
+      const key=row.type+digest
+      const previous=this.commits.get(key)
+      const commit=(async()=>{
+        await previous?.catch(()=>{})
+        for(const a of await candidates(store.listAssets(),size)){
+          if(digest===await fingerprint(file(a)))return attach(a)
+        }
+        const target=temp.slice(0,-5)+'.'+ext
+        await rename(temp,target)
+        return store.addAsset({...meta,projectId,type:row.type,source:'higgsfield',byteSize:size,
+          name:row.name||'Higgsfield',url:'/media/'+path.basename(target)})
+      })()
+      this.commits.set(key,commit)
+      try{return await commit}finally{if(this.commits.get(key)===commit)this.commits.delete(key)}
+    }finally{await unlink(temp).catch(()=>{})}
+  }
+}
+
+export function installCloudAssets(app,hf,store,queue){
+  const cloud=new CloudAssets(hf,store,queue)
+  app.post('/api/higgsfield/likes',async(req,res)=>{
+    if(req.get('X-Hig-Assets')!=='1'||!req.is('application/json'))return res.sendStatus(403)
+    if(!['read','set','sync'].includes(req.body?.action))return res.sendStatus(400)
+    res.set('Cache-Control','no-store')
+    try{res.json(await cloud.likes(req.body))}
+    catch{res.status(400).json({error:req.body.action==='set'?'本机喜爱保存失败，请刷新重试':'未能读取项目喜爱，请稍后重试'})}
+  })
+  app.post('/api/higgsfield/assets',async(req,res)=>{
+    if(req.get('X-Hig-Assets')!=='1'||!req.is('application/json'))return res.sendStatus(403)
+    const {type,id,count=24,refresh}=req.body||{}
+    if(!['image','video'].includes(type)||!Number.isInteger(count)||count<1||count>200)return res.sendStatus(400)
+    try{
+      res.set('Cache-Control','no-store')
+      res.json(id?await cloud.import(type,id):await cloud.list(type,count,refresh===true))
+    }catch(e){
+      const safe=/^(请刷新|正在切换|本地素材已移除|文件下载不完整|不支持的素材格式|下载失败)/.test(e.message)
+      res.status(400).json({error:safe?e.message:id?'导入失败，请刷新后重试或检查网络与磁盘空间':'无法读取生成记录，请检查 Higgsfield 连接与工作区'})
+    }
+  })
+  return cloud
+}

@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "Hig 画布 · 喜爱同步",
+  "version": "0.1.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAk3iyRKxP6kwqaqk14P8kLhUp0P1YT8/5YBr/zwbIBALDLHYCqxcl9TswgJZpO884cKXMdiNkTmdZ0x6A3gj8XsjsOsFu7p6JGbs+NrsY269BbdSjbxHc51PnBSkdw8ekOopKxEwYJSM4qc6dL8bcwhu3h+tcVF4shZbwQTtmhk9bNAJKtjrfFD6hJJ3LL/WgkSMHUy2X1+ezT5OenWrcs64XF/mwODSYsRY48kDxSyZNjAkiEu5eFqQgLIyuuEFY1E4d2yWrSZtgn6u4bxIc18NYgj5NibN9KcPw2wmpAMhc2uyvZQ87sI9Befbcr1JSJxt5SjNRztUsY3z46gaVIwIDAQAB",
+  "description": "在个人生成历史与素材页识别喜爱，与本机画布匹配。默认只读。",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "action": {
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://higgsfield.ai/*"
+      ],
+      "js": [
+        "match.js",
+        "page.js"
+      ]
+    }
+  ]
+}

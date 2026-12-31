@@ -5,7 +5,7 @@ import path from 'node:path'
 
 const sha=value=>createHash('sha256').update(value).digest('hex')
 const hashes=new Map()
-async function fingerprint(file){
+export async function fingerprint(file){
   const s=await stat(file)
   const stamp=[s.size,s.mtimeMs,s.ctimeMs,s.ino].join('/')
   if(hashes.get(file)?.stamp===stamp)return hashes.get(file).promise

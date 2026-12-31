@@ -365,6 +365,7 @@ export interface CanvasNode {
   // Shared prompt & media fields
   text?: string;
   prompt?: string;
+  cloudImport?: {id:string; error?:string};
   mediaUrl?: string;
   sourceMediaUrl?: string;
   depthMapUrl?: string;
@@ -437,6 +438,7 @@ export interface NodeGroup {
 }
 
 export interface AssetItem {
+  hfJobId?:string; cloudModel?:string; cloudAspect?:CanvasNode['aspect'];
   folder?:string;projectId?:string;
   recipeId?:string; outputNode?:string;
   id: string;

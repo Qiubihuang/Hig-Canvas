@@ -287,6 +287,14 @@ video:-webkit-full-screen {
 [data-sidebar-drawer=true]{background:#202020;border-color:#353535;box-shadow:0 6px 22px #0003;backdrop-filter:none}
 [data-sidebar-drawer=true] input:not([type=range]),[data-sidebar-drawer=true] select{background-color:#292929;border-color:#393939}
 [data-sidebar-drawer=true] button:hover{background-color:#333}
+[data-sidebar-drawer] [data-preview-selected]>div:first-child{outline:2px solid #eee;outline-offset:1px}
+[data-sidebar-drawer]:has([data-preview-selected]){max-width:min(52vw,calc(100vw - 360px))!important;min-width:min(280px,45vw)}
+[data-sidebar-drawer] .asset-saved {background:rgb(74 8 31 / 75%)}
+[data-sidebar-drawer] .asset-saved svg,
+:is([data-sidebar-drawer],.cloud-preview) button.cloud-like[aria-pressed=true] svg,
+[data-sidebar-drawer] button[aria-pressed=true] .cloud-heart{color:#ff497b}
+:is([data-sidebar-drawer],.cloud-preview) button.cloud-like[aria-pressed=true]{background-color:rgb(74 8 24 / 75%)}
+:is([data-sidebar-drawer],.cloud-preview) button.cloud-like[aria-pressed=true]:hover{background-color:rgb(92 9 29 / 90%)}
 .hig-transport{gap:clamp(3px,2vw,9px);padding-inline:clamp(5px,3%,18px)}
 .hig-transport input[type=range]{box-sizing:border-box}
 .model-rows button{font-family:"Segoe UI",Arial,sans-serif;font-size:13px;font-weight:400;letter-spacing:0}

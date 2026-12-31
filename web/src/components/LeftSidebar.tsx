@@ -72,6 +72,8 @@ import type { AssetItem, CacheSettings, CanvasNode, NodeKind } from '../types/ca
 import { PROMPT_TEMPLATES, VIDEO_PRESET_CATEGORIES, stripPresetTokenFromPrompt } from '../data/presets';
 import type { SettingsModalTab } from './SettingsModal';
 const CustomWorkflowsDrawer = React.lazy(() => import('./CustomWorkflowsDrawer').then(({ CustomWorkflowsDrawer }) => ({ default: CustomWorkflowsDrawer })));
+import {useAssetView} from './useAssetView'
+import { CloudAssets,cloudPatch } from './CloudAssets';
 import { CloudComputeDrawer } from './CloudComputeDrawer';
 const SettingsModal = React.lazy(() => import('./SettingsModal').then(({ SettingsModal }) => ({ default: SettingsModal })));
 import { FolderPickerModal } from './FolderPickerModal';
@@ -145,6 +147,13 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
       localStorage.setItem('hig.sidebarPinned',pinned?'0':'1')
     }}><PanelLeftClose size={16}/></button>
   const activeSidebarTab = useStudioStore((s) => s.activeSidebarTab);
+  useEffect(()=>{
+    if(pinned&&activeSidebarTab&&!['cloud','workflows'].includes(activeSidebarTab))
+      localStorage.setItem('hig.pinnedTab',activeSidebarTab)
+    else if(!pinned)localStorage.removeItem('hig.pinnedTab')
+    else if(!activeSidebarTab&&sessionStorage.getItem('hig.view')==='canvas')
+      localStorage.setItem('hig.pinnedTab','closed')
+  },[pinned,activeSidebarTab])
   const sidebarExpanded = useStudioStore((s) => s.sidebarExpanded);
   const [drawerWidth,setDrawerWidth]=useState(()=>Number(localStorage.getItem('hig.sidebarWidth'))||0)
   const editorDockOpen = useStudioStore((s) => s.editorDockOpen);
@@ -213,10 +222,10 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
     } catch {}
   };
   const [plazaTab, setPlazaTab] = useState<'character' | 'style' | 'palette' | 'composition' | 'rhythm' | 'camera' | 'prompt' | 'skill'>('style');
-  const [assetTab, setAssetTab] = useState<'all' | 'history' | 'saved' | 'uploaded'>('history');
-  const [assetScope, setAssetScope] = useState<'project' | 'all'>('all');
-  const [assetTypeFilter, setAssetTypeFilter] = useState<'all' | 'video' | 'image' | 'audio'>('all');
-  const [assetSortOrder, setAssetSortOrder] = useState<'desc' | 'asc'>('desc');
+  const [assetTab, setAssetTab] = useAssetView('assetTab',['all', 'history', 'saved', 'uploaded', 'cloud'] as const,'history');
+  const [assetScope, setAssetScope] = useAssetView('assetScope',['project', 'all'] as const,'all');
+  const [assetTypeFilter, setAssetTypeFilter] = useAssetView('assetTypeFilter',['all', 'video', 'image', 'audio'] as const,'all');
+  const [assetSortOrder, setAssetSortOrder] = useAssetView('assetSortOrder',['desc', 'asc'] as const,'desc');
   const [assetFilterOpen, setAssetFilterOpen] = useState(false);
   const [assetMenu, setAssetMenu] = useState<{ asset: AssetItem; x: number; y: number } | null>(null);
   const [toolSearch, setToolSearch] = useState('');
@@ -282,7 +291,7 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
       }
       if (
         activeSidebarTab && !pinned &&
-        !target?.closest('[data-sidebar-drawer], .look-mask, .expansion-shade, [data-open-editor], dialog, .fixed.inset-0') &&
+        !target?.closest('[data-sidebar-drawer], .cloud-preview, .look-mask, .expansion-shade, [data-open-editor], dialog, .fixed.inset-0') &&
         !target?.closest('[data-sidebar-rail]') &&
         !target?.closest('[data-asset-menu]')
       ) {
@@ -508,7 +517,7 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
 
   const insertAssetToCanvas = (asset: (typeof assets)[number]) => {
     if (asset.type === 'video') {
-      spawnAtCenter('video', { title: asset.name.slice(0, 20), mediaUrl: asset.url, duration: asset.duration, resolution: asset.resolution, status: 'completed' });
+      spawnAtCenter('video', { ...cloudPatch(asset), title: asset.name.slice(0, 20), mediaUrl: asset.url, duration: asset.duration, resolution: asset.resolution, status: 'completed' });
     } else if (asset.type === 'audio') {
       spawnAtCenter('audio', {
         title: asset.name.slice(0, 20),
@@ -525,7 +534,7 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
         },
       });
     } else {
-      spawnAtCenter('image', { title: asset.name.slice(0, 20), mediaUrl: asset.url, resolution: asset.resolution, status: 'completed' });
+      spawnAtCenter('image', { ...cloudPatch(asset), title: asset.name.slice(0, 20), mediaUrl: asset.url, resolution: asset.resolution, status: 'completed' });
     }
   };
 
@@ -1121,12 +1130,13 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
             <>
               {/* Top 3 Tabs with crisp active white underline */}
               <div className="flex items-center border-b border-white/[0.08] px-3 pt-1">
-                <div className="grid flex-1 grid-cols-4 text-center text-[12px]">
+                <div className="grid flex-1 grid-cols-5 text-center text-[12px]">
                   {[
                     { k: 'all' as const, lbl: '全部' },
                     { k: 'history' as const, lbl: '生成历史' },
                     { k: 'saved' as const, lbl: '我保存的' },
                     { k: 'uploaded' as const, lbl: '我上传的' },
+                    { k: 'cloud' as const, lbl: 'Hig 云端' },
                   ].map((t) => (
                     <button
                       key={t.k}
@@ -1149,6 +1159,7 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
                 {pinButton}
               </div>
 
+              {assetTab==='cloud'?<CloudAssets expanded={sidebarExpanded} toggle={()=>setSidebarExpanded(!sidebarExpanded)}/>:<>
               {/* Sub-header row: 本项目 | 全部项目   [上传] [筛选] [展开] */}
               <div className="relative flex items-center justify-between px-3.5 py-2.5 text-[12px]">
                 <div className="flex items-center gap-3.5">
@@ -1314,16 +1325,16 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
                               </div>
                             )}
 
-                            {/* Saved amber indicator top-right */}
+                            {/* Saved asset */}
                             {a.saved && (
-                              <span className="pointer-events-none absolute right-2 top-2 flex h-5 w-5 items-center justify-center rounded-full bg-black/60 text-ui-400 backdrop-blur-sm">
+                              <span className="pointer-events-none absolute right-2 top-2 flex h-5 w-5 items-center justify-center rounded-full asset-saved backdrop-blur-sm">
                                 <Star className="h-2.5 w-2.5 fill-current" />
                               </span>
                             )}
 
                             {/* Bottom-left duration / resolution pill (exact match to screenshot) */}
                             {a.duration && a.duration > 0 ? (
-                              <span className="pointer-events-none absolute bottom-2 left-2 rounded-md bg-black/[0.72] px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-white backdrop-blur-sm">
+                              <span className="pointer-events-none absolute bottom-2 left-2 rounded-md bg-black/[0.72] px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-white backdrop-blur-sm">
                                 {a.duration.toFixed(1)}s
                               </span>
                             ) : a.resolution ? (
@@ -1361,6 +1372,7 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
                   ))
                 )}
               </div>
+              </>}
             </>
           )}
 

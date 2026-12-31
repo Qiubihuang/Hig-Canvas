@@ -474,6 +474,7 @@ export class QueueManager {
       }
       const savedAsset = this.assetStore.addAsset({
         projectId:spec.projectId,recipeId:next.id,outputNode:primary.nodeId,
+        hfJobId:next.promptId,
         projectName: spec.projectName,
         name: `${next.title} · ${resLabel}`,
         type: primary.mediaType,
