@@ -49,9 +49,10 @@
       const {cards,recognized,total,uuid,visible:targets}=HigMatch.scan()
       const visible=[...targets.keys()].slice(0,250)
       const records=[...cards.values()].slice(0,250).map(({id,liked,button})=>({id,liked,control:!!button}))
-      const key=JSON.stringify([records,total,uuid,recognized,visible])
+      const historyIds=[...new Set(Array.from(document.querySelectorAll('img[alt="image generation"],img[alt="video generation"],video,[class*="group/feed-cell"] img'),el=>HigMatch.job(el.currentSrc||el.src||el.poster||'' )).filter(Boolean))].slice(-250)
+      const key=JSON.stringify([records,historyIds,total,uuid,recognized,visible])
       if(last===key&&Date.now()-sent<4000)return
-      const result=await chrome.runtime.sendMessage({observedAt,records,recognized,total,uuid,visible,collection:/\/asset\/favou?rites?\/?$/i.test(location.pathname)})
+      const result=await chrome.runtime.sendMessage({observedAt,records,historyIds,recognized,total,uuid,visible,collection:/\/asset\/favou?rites?\/?$/i.test(location.pathname)})
       if(!result?.ok)return
       sent=Date.now();last=key
       if(document.hidden||route!==location.pathname||!HigMatch.page(location.pathname))return

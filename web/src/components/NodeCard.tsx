@@ -1,4 +1,4 @@
-import {ImportSurface,OfflineCopy,useCloudImage} from './CloudAssets'
+import {ImportSurface,OfflineCopy,useCloudImage,cloudAssetChanged} from './CloudAssets'
 import {ExpandableText} from './ExpandableText'
 import {SkillNode} from './SkillNode'
 import {MaterialCard,MaterialIcon} from './MaterialCard'
@@ -127,7 +127,34 @@ export const NodeCard = React.memo(function NodeCard({
   const loraFileRef = useRef<HTMLInputElement>(null);
   const hoverTimerRef = useRef<number | null>(null);
   const pinned=useRef(false)
+  // Persist the local URL immediately, but keep the current media resource
+  // through hover, loops, pinned playback and fullscreen.
+  // Zustand commits the local URL synchronously, before batched React state.
+  const session=useRef<{remote:string,local:string}|null>(null)
+  const [,redrawSource]=React.useReducer((n:number)=>n+1,0)
+  const releaseSource=()=>{
+    if(session.current){session.current=null;redrawSource()}
+  }
+  const held=session.current
+  const playbackUrl=held&&node.mediaUrl===held.local?held.remote:node.mediaUrl
+  React.useLayoutEffect(()=>{
+    const remote=node.mediaUrl
+    if(node.kind!=='video'||!remote?.startsWith('/media/hf-job-'))return
+    const downloaded=(event:Event)=>{
+      const asset=(event as CustomEvent).detail
+      const v=videoRef.current
+      if(!asset?.url||remote!=='/media/hf-job-'+asset.id+'.mp4'||!v)return
+      if(!v.paused||pinned.current||document.fullscreenElement===v)
+        session.current={remote,local:asset.url}
+    }
+    window.addEventListener(cloudAssetChanged,downloaded)
+    return ()=>window.removeEventListener(cloudAssetChanged,downloaded)
+  },[node.kind,node.mediaUrl])
+  useEffect(()=>{
+    if(held&&node.mediaUrl!==held.local&&node.mediaUrl!==held.remote)releaseSource()
+  },[held,node.mediaUrl])
   const rewind=()=>{
+    releaseSource()
     const v=videoRef.current
     if(!v)return
     v.pause()
@@ -152,7 +179,7 @@ export const NodeCard = React.memo(function NodeCard({
     manualMute.current=false;setVideoMuted(false)
     setVideoPlaying(false)
     setVideoTime(0)
-  },[node.mediaUrl])
+  },[playbackUrl])
 
 
   useEffect(() => {
@@ -323,9 +350,10 @@ export const NodeCard = React.memo(function NodeCard({
                   ref={videoRef}
                   data-canvas-video="true"
                   data-node-id={node.id}
-                  poster={previewUrl(node.mediaUrl,true)}
-                  preload={videoPlaying || videoFullscreen || (!compact && hovered) ? "auto" : compact && previewUrl(node.mediaUrl, true) ? "none" : "metadata"}
-                  src={node.mediaUrl}
+                  poster={playbackUrl?previewUrl(playbackUrl,true):undefined}
+                  preload={videoPlaying || videoFullscreen || (!compact && hovered) ? "auto" : compact && playbackUrl && previewUrl(playbackUrl, true) ? "none" : "metadata"}
+                  src={playbackUrl}
+                  onError={()=>{if(held&&node.mediaUrl===held.local)releaseSource()}}
                   loop
                   playsInline
                   controls={videoFullscreen}

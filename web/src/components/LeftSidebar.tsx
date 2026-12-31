@@ -1,3 +1,4 @@
+import { AssetGrid, AssetCaption, assetFrame } from './AssetGrid'
 import {ChatSkills} from './ChatSkills'
 import {materialCard,linkedMaterials} from '../data/material'
 import {Gallery} from './Gallery'
@@ -70,12 +71,12 @@ import {
 import { useStudioStore, type SidebarTab } from '../store/studioStore';
 import type { AssetItem, CacheSettings, CanvasNode, NodeKind } from '../types/canvas';
 import { PROMPT_TEMPLATES, VIDEO_PRESET_CATEGORIES, stripPresetTokenFromPrompt } from '../data/presets';
-import type { SettingsModalTab } from './SettingsModal';
+import { SettingsModal, SettingsBoundary, type SettingsModalTab } from './SettingsModal';
 const CustomWorkflowsDrawer = React.lazy(() => import('./CustomWorkflowsDrawer').then(({ CustomWorkflowsDrawer }) => ({ default: CustomWorkflowsDrawer })));
 import {useAssetView} from './useAssetView'
 import { CloudAssets,cloudPatch } from './CloudAssets';
 import { CloudComputeDrawer } from './CloudComputeDrawer';
-const SettingsModal = React.lazy(() => import('./SettingsModal').then(({ SettingsModal }) => ({ default: SettingsModal })));
+
 import { FolderPickerModal } from './FolderPickerModal';
 import { api } from '../services/api';
 
@@ -1282,7 +1283,7 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
                 }}>删除 ({batch.length})</button></>}
               </div>
               {/* Date-Grouped Square Rounded Asset Cards */}
-              <div className="flex-1 space-y-4 overflow-y-auto px-3.5 pb-4 pt-1">
+              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 pb-4 pt-1">
                 {groupedAssetsByDate.length === 0 ? (
                   <div className="flex flex-col items-center justify-center py-16 text-center">
                     <FolderClosed className="mb-2.5 h-8 w-8 text-zinc-600" />
@@ -1306,15 +1307,17 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
                   groupedAssetsByDate.map(([dateStr, items]) => (
                     <div key={dateStr}>
                       <div className="mb-2 text-[12px] font-medium tabular-nums text-zinc-400">{dateStr}</div>
-                      <div className={`grid gap-2.5 ${sidebarExpanded ? 'grid-cols-4' : 'grid-cols-2'}`}>
+                      <AssetGrid>
                         {items.map((a) => (
                           <div
                             key={a.id}
                             title={a.name}
                             onClick={()=>batch?setBatch(batch.includes(a.id)?batch.filter(id=>id!==a.id):[...batch,a.id]):insertAssetToCanvas(a)}
-                            aria-selected={batch?.includes(a.id)}
+                            className="min-w-0 cursor-pointer text-left"
+                          >
+                            <div className={'group '+assetFrame} aria-selected={batch?.includes(a.id)}
                             data-asset-select={batch ? (batch.includes(a.id)?'✓':'○'):undefined}
-                            className="group relative aspect-square cursor-pointer overflow-hidden rounded-[14px] border border-white/[0.08] bg-[#141417] transition-all hover:border-white/[0.24]"
+
                           >
                             {a.type === "image"||a.type === "video" ? (
  <PreviewTile url={a.url} name={a.name} video={a.type==="video"}/>
@@ -1366,8 +1369,10 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
                               <MoreHorizontal className="h-4 w-4" />
                             </button>
                           </div>
+                            <AssetCaption title={a.prompt || a.name} subtitle={a.cloudModel || (a.prompt ? a.name : a.resolution || a.projectName || a.source)}/>
+                          </div>
                         ))}
-                      </div>
+                      </AssetGrid>
                     </div>
                   ))
                 )}
@@ -1601,7 +1606,7 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
 
       {/* Unified System Settings Modal */}
       {settingsOpen && (
-        <React.Suspense fallback={null}>
+        <SettingsBoundary close={()=>setSettingsOpen(false)}>
           <SettingsModal
             open={settingsOpen}
             initialTab={settingsTab}
@@ -1610,7 +1615,7 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
             }}
             onClose={() => setSettingsOpen(false)}
           />
-        </React.Suspense>
+        </SettingsBoundary>
       )}
 
       {/* Instant Built-In Local Directory Browser Modal */}

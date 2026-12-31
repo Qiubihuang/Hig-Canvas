@@ -150,10 +150,10 @@ export class Higgsfield {
     if(ref)return {parent:ref[1],reference:ref[2]}
     const remote=/^\/media\/hf-job-([a-f0-9-]{36})\.(webp|mp4)$/i.exec(url)
     if(remote)return {job:remote[1],type:remote[2]==='webp'?'image':'video'}
+    const asset=this.store.listAssets?.().find(a=>a.url===url&&a.hfJobId)
+    if(asset&&this.cloudAssets)return {job:asset.hfJobId,type:asset.type}
     const f=this.store.resolveMediaPath(url);
     if(!f||!existsSync(f))throw Error('找不到参考素材，请重新导入');
-    const asset=this.store.listAssets?.().find(a=>a.url===url&&a.hfJobId)
-    if(asset&&this.cloudAssets)return {job:asset.hfJobId,type:asset.type,file:f}
     return f;
   }
 

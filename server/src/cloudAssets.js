@@ -1,3 +1,4 @@
+import {installRetention} from './retention.js'
 import {randomUUID,createHash} from 'node:crypto'
 import {createReadStream,createWriteStream} from 'node:fs'
 import {stat,rename,unlink,open,mkdir,readFile,writeFile} from 'node:fs/promises'
@@ -68,6 +69,37 @@ export class CloudAssets{
       return this.cache.get(key)
     }catch{return undefined}
   }
+  async olderProjects(previous,type,count){
+    const known=new Set(previous.items.map(r=>r.id))
+    let pending=previous.projectTail
+    if(!pending){
+      const projects=await this.pages(['project','list'])
+      const jobs=new Map()
+      for(let i=0;i<projects.length;i+=3){
+        const pages=await Promise.all(projects.slice(i,i+3).map(p=>
+          /^[-\w]+$/.test(p.id)?this.pages(['project','assets','list',p.id]):[]))
+        for(const a of pages.flat()){
+          if(a.type==='job'&&a.output_kind===type&&a.status==='completed'&&
+             /^[-\w]{1,128}$/.test(a.item_id)&&!known.has(a.item_id))jobs.set(a.item_id,a.created_at)
+        }
+      }
+      pending=[...jobs.keys()].sort((a,b)=>Date.parse(jobs.get(b))-Date.parse(jobs.get(a)))
+    }
+    pending=pending.filter(id=>!known.has(id))
+    const items=previous.items.slice()
+    const target=items.length+Math.min(24,count-previous.count)
+    let index=0
+    while(index<pending.length&&items.length<target){
+      const ids=pending.slice(index,index+Math.min(3,target-items.length))
+      const rows=await Promise.all(ids.map(async id=>{
+        const job=await this.hf.run(['generate','get',id,'--json'])
+        return job?.id===id&&item(job,type)
+      }))
+      items.push(...rows.filter(Boolean))
+      index+=ids.length
+    }
+    return {items,count:previous.count+Math.min(24,count-previous.count),more:index<pending.length,projectTail:pending.slice(index)}
+  }
   async history(key,type,count,refresh){
     const waiting=this.loading.get(key)
     if(waiting){
@@ -84,19 +116,32 @@ export class CloudAssets{
         if(!Array.isArray(rows))throw Error('无法读取生成历史')
         return {count:size,more:rows.length>=size,items:rows.map(j=>item(j,type)).filter(Boolean)}
       }
-      const size=refresh?Math.max(count,previous?.count||0):count
-      // The CLI only supports a recent window. Join on a known job so a burst
-      // of new generations never leaves a hole between the head and cached tail.
-      const incremental=refresh===true&&previous&&!migrate&&size>24
-      let entry=await fetchPage(incremental?24:size)
-      if(incremental&&entry.more){
-        const anchor=entry.items.at(-1)?.id
-        const index=previous.items.findIndex(r=>r.id===anchor)
-        if(index<0)entry=await fetchPage(size)
-        else{
+      // generate list rejects sizes over 100. Only project assets have cursors.
+      let entry
+      if(!refresh&&previous?.count>=100){
+        entry=await this.olderProjects(previous,type,count)
+      }else{
+        const size=Math.min(100,refresh?Math.max(count,previous?.count||0):count)
+        // The CLI only supports a recent window. Join on a known job so a burst
+        // of new generations never leaves a hole between the head and cached tail.
+        const incremental=refresh===true&&previous&&!migrate&&size>24
+        entry=await fetchPage(incremental?24:size)
+        if(incremental&&entry.more){
+          const anchor=entry.items.at(-1)?.id
+          const index=previous.items.findIndex(r=>r.id===anchor)
+          if(index<0)entry=await fetchPage(size)
+          else{
+            const seen=new Set(entry.items.map(r=>r.id))
+            const joined=entry.items.concat(previous.items.slice(index+1).filter(r=>!seen.has(r.id)))
+            entry={count:size,more:previous.more||joined.length>size,items:joined.slice(0,size)}
+          }
+        }
+        if(previous?.count>=100){
           const seen=new Set(entry.items.map(r=>r.id))
-          const joined=entry.items.concat(previous.items.slice(index+1).filter(r=>!seen.has(r.id)))
-          entry={count:size,more:previous.more||joined.length>size,items:joined.slice(0,size)}
+          entry.items.push(...previous.items.filter(r=>!seen.has(r.id)))
+          entry.count=previous.count
+          entry.more=previous.more
+          entry.projectTail=previous.projectTail
         }
       }
       if(this.cache.size>=8)this.cache.delete(this.cache.keys().next().value)
@@ -150,8 +195,8 @@ export class CloudAssets{
     }
     return found
   }
-  async updateLikes(scope,change){
-    const key=scope+'likes'
+  updateLikes(scope,change){return this.updateIndex(scope+'likes',change)}
+  async updateIndex(key,change){
     const task=(async()=>{
       await this.liking.get(key)?.catch(()=>{})
       const previous=await this.cached(key)||{items:[]}
@@ -169,14 +214,21 @@ export class CloudAssets{
     try{await task}finally{if(this.liking.get(key)===task)this.liking.delete(key)}
   }
   bridge=new Map()
-  async observe({records,auto=false,recognized,collection,visible=[],manual=[],observedAt=Date.now()}){
+  async observe({records,historyIds=[],auto=false,recognized,collection,visible=[],manual=[],observedAt=Date.now()}){
     if(!Array.isArray(records)||records.length>250||!Array.isArray(manual)||manual.length>100)throw Error('Invalid records')
     return this.scoped(async scope=>{
       const key=scope+'likes'
       const known=new Map()
-      for(const kind of ['image','video','likes']){
+      for(const kind of ['image','video','likes','archive']){
         for(const row of (await this.cached(scope+kind))?.items||[])known.set(row.id,row)
       }
+      const ids=[historyIds,visible,records.map(r=>r?.id)].flatMap(a=>Array.isArray(a)?a.slice(0,250):[])
+        .filter(id=>typeof id==='string'&&jobId.test(id)&&!known.has(id))
+      if(ids.length)await this.updateIndex(scope+'archive',prev=>{
+        const seen=new Set([...prev.items.map(r=>r.id),...prev.pending||[]])
+        const added=[...new Set(ids)].filter(id=>!seen.has(id))
+        return added.length?{...prev,pending:[...prev.pending||[],...added]}:prev
+      })
       const matches=new Map(),clicks=new Map(),controls=new Set(),ack=[]
       const prior=(await this.cached(key))?.ops||{}
       for(const r of manual){
@@ -244,7 +296,7 @@ export class CloudAssets{
         await this.updateLikes(scope,async prev=>{
           if(prev.ops?.[id]?.at>=at)return prev
           const old=prev.items.find(r=>r.id===id)
-          const row=old||(await this.cached(scope+type))?.items.find(r=>r.id===id)
+          const row=old||(await this.cached(scope+type))?.items.find(r=>r.id===id)||(await this.cached(scope+'archive'))?.items.find(r=>r.id===id&&r.type===type)
           if(!row||row.type!==type)throw Error('请刷新生成记录后重试')
           const items=prev.items.filter(r=>r.id!==id)
           if(liked)items.unshift({...row,local:true,pending:true,likedAt:new Date(at).toISOString()})
@@ -272,12 +324,51 @@ export class CloudAssets{
       return {items:await this.describe(entry.items.map(r=>images.has(r.id)?{...r,imageRefs:images.get(r.id).imageRefs}:r)),pendingRemovals:Object.values(entry.ops||{}).filter(op=>op.pending&&!op.liked).length,synced:entry.synced||0,bridge:this.bridge.get(scope)}
     })
   }
-  async list(type,count,refresh){
+  // The browser supplies IDs only. Resolve all media and prompts through the signed-in CLI.
+  async recover(scope){
+    const key=scope+'archive'
+    if(this.syncing.has(key))return this.syncing.get(key)
+    const task=(async()=>{
+      const archive=await this.cached(key)
+      if(!archive?.pending?.length)return {added:0,failed:0}
+      const known=new Set(archive.items.map(r=>r.id))
+      for(const kind of ['image','video'])for(const r of (await this.cached(scope+kind))?.items||[])known.add(r.id)
+      const ids=archive.pending.filter(id=>!known.has(id)).slice(0,12)
+      const rows=[]
+      for(let i=0;i<ids.length;i+=3){
+        const batch=await Promise.all(ids.slice(i,i+3).map(async id=>{
+          try{
+            const job=await this.hf.run(['generate','get',id,'--json'])
+            if(job?.id===id)return item(job,/\.(mp4|webm|mov)(\?|$)/i.test(job.result_url)?'video':'image')
+          }catch{/* Keep failed IDs behind untried jobs. */}
+        }))
+        rows.push(...batch.filter(Boolean))
+      }
+      for(const r of rows)known.add(r.id)
+      const retry=ids.filter(id=>!known.has(id))
+      await this.updateIndex(key,prev=>({
+        items:prev.items.concat(rows),
+        pending:prev.pending.filter(id=>!known.has(id)&&!retry.includes(id)).concat(retry)
+      }))
+      return {added:rows.length,failed:retry.length}
+    })()
+    this.syncing.set(key,task)
+    try{return await task}finally{this.syncing.delete(key)}
+  }
+  async list(type,count,refresh,recover=false){
     return this.scoped(async scope=>{
       const key=scope+type
       const previous=!refresh&&await this.cached(key)
       const entry=await this.history(key,type,count,refresh)
-      return {cached:entry===previous,items:await this.describe(entry.items),more:entry.more&&entry.count<200,count:entry.count}
+      const recovery=recover?await this.recover(scope):undefined
+      const rows=new Map(entry.items.map(r=>[r.id,r]))
+      const archive=await this.cached(scope+'archive')
+      for(const source of [archive,await this.cached(scope+'likes')]){
+        for(const row of source?.items||[])if(row.type===type&&!rows.has(row.id))rows.set(row.id,row)
+      }
+      const items=[...rows.values()].sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt))
+      return {cached:entry===previous,items:await this.describe(items),more:entry.more,count:entry.count,
+        pending:archive?.pending?.length||0,recovery}
     })
   }
   async describe(rows){
@@ -309,7 +400,7 @@ export class CloudAssets{
   }
   async findJob(scope,type,id,requireRefs=false){
     if(!jobId.test(id))return
-    for(const kind of [type,'likes']){
+    for(const kind of [type,'likes','archive']){
       const known=(await this.cached(scope+kind))?.items.find(r=>r.id===id&&r.type===type)
       if(known&&(!requireRefs||known.imageRefs))return known
     }
@@ -328,7 +419,7 @@ export class CloudAssets{
     // Recover by job ID even when account/workspace lookups are offline.
     if(jobId.test(id)){
       const local=await this.localCopy(type,id)
-      if(local)return local
+      if(local){this.touch?.(local);return local}
     }
     return this.scoped(async scope=>{
       const match=r=>r.id===id&&r.type===type
@@ -417,12 +508,21 @@ export class CloudAssets{
       const previous=this.commits.get(key)
       const commit=(async()=>{
         await previous?.catch(()=>{})
+        const old=store.listAssets().find(a=>a.hfJobId===row.id&&a.hfEvicted&&a.type===row.type)
+        if(old){
+          if(old.hfEvicted!==digest||await sizeOf(file(old)))throw Error('原件不一致，已停止恢复')
+          await rename(temp,file(old))
+          delete old.hfEvicted
+          old.hfLastUsed=Date.now()
+          store.save()
+          return old
+        }
         for(const a of await candidates(store.listAssets(),size)){
           if(digest===await fingerprint(file(a)))return attach(a)
         }
         const target=temp.slice(0,-5)+'.'+ext
         await rename(temp,target)
-        return store.addAsset({...meta,projectId,type:row.type,source:'higgsfield',byteSize:size,
+        return store.addAsset({...meta,hfLastUsed:Date.now(),projectId,type:row.type,source:'higgsfield',byteSize:size,
           name:row.name||'Higgsfield',url:'/media/'+path.basename(target)})
       })()
       this.commits.set(key,commit)
@@ -434,6 +534,15 @@ export class CloudAssets{
 export function installCloudAssets(app,hf,store,queue){
   const cloud=new CloudAssets(hf,store,queue)
   hf.cloudAssets=cloud
+  installRetention(app,cloud,async(a,file)=>{
+    const job=await hf.run(['generate','get',a.hfJobId,'--json'])
+    if(job?.id!==a.hfJobId||job.status!=='completed'||!trusted(job.result_url))return
+    const r=await cloud.request(job.result_url,{method:'HEAD',redirect:'error',signal:AbortSignal.timeout(12000)})
+    const tag=r.headers.get('etag')?.match(/^"([a-f0-9]{32})"$/i)?.[1].toLowerCase()
+    if(!r.ok||!tag||Number(r.headers.get('content-length'))!==a.byteSize)return
+    const digest=await fingerprint(file)
+    if(await matches(file,tag)&&digest===await fingerprint(file))return digest
+  })
   app.get(/^\/media\/hf-ref-([a-f0-9-]{36})-([a-f0-9-]{36})\.webp$/i,async(req,res)=>{
     const [parent,id]=[req.params[0],req.params[1]]
     try{
@@ -451,6 +560,7 @@ export function installCloudAssets(app,hf,store,queue){
       const local=await cloud.localCopy(type,id)
       if(local){
         const file=store.resolveMediaPath(local.url)
+        if(!req.query.preview)cloud.touch(local)
         if(req.query.original==='1')return res.download(file)
         if(type==='image'&&req.query.preview)return res.redirect(302,'/api/v2/preview?large='+ (req.query.preview==='large'?'1':'0') +'&url='+encodeURIComponent(local.url))
         return res.sendFile(file)
@@ -474,10 +584,10 @@ export function installCloudAssets(app,hf,store,queue){
   app.post('/api/higgsfield/assets',async(req,res)=>{
     if(req.get('X-Hig-Assets')!=='1'||!req.is('application/json'))return res.sendStatus(403)
     const {type,id,count=24,refresh}=req.body||{}
-    if(!['image','video'].includes(type)||!Number.isInteger(count)||count<1||count>200)return res.sendStatus(400)
+    if(!['image','video'].includes(type)||!Number.isInteger(count)||count<1||count>100000)return res.sendStatus(400)
     try{
       res.set('Cache-Control','no-store')
-      res.json(id?await cloud.import(type,id):await cloud.list(type,count,refresh===true))
+      res.json(id?await cloud.import(type,id):await cloud.list(type,count,refresh===true,req.body.recover===true))
     }catch(e){
       const safe=/^(请刷新|正在切换|本地素材已移除|文件下载不完整|不支持的素材格式|下载失败)/.test(e.message)
       res.status(400).json({error:safe?e.message:id?'导入失败，请刷新后重试或检查网络与磁盘空间':'无法读取生成记录，请检查 Higgsfield 连接与工作区'})

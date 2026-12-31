@@ -1,3 +1,5 @@
+import {CacheSettings} from './CacheSettings'
+import {createPortal} from 'react-dom'
 import {CanvasUpdate} from './CanvasUpdate'
 import {CloudComputeDrawer} from './CloudComputeDrawer'
 import {Locations} from './StudioExtras'
@@ -33,6 +35,18 @@ interface SettingsModalProps {
   initialTab?: SettingsModalTab;
   onOpenFolderPicker: (initialDir: string, onPicked: (dir: string) => void) => void;
   onClose: () => void;
+}
+
+export class SettingsBoundary extends React.Component<{close:()=>void,children:React.ReactNode}> {
+  state={failed:false}
+  static getDerivedStateFromError(){return {failed:true}}
+  render(){
+    return createPortal(this.state.failed?<div className="fixed inset-0 z-[300] grid place-items-center bg-black/60">
+      <div role="alert" className="rounded-xl bg-neutral-900 p-5 text-sm text-white">设置暂时无法打开
+        <button className="ml-4" onClick={this.props.close}>返回画布</button>
+      </div>
+    </div>:this.props.children,document.body)
+  }
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -95,7 +109,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const navItems: Array<{ id: SettingsModalTab; label: string; Icon: React.ComponentType<{ className?: string }> }> = [
     {id:'cloud',label:'生成账号',Icon:Cloud},
-    {id:'autosave',label:'保存与目录',Icon:Clock},
+    {id:'autosave',label:'保存与缓存',Icon:Clock},
     { id: 'canvas', label: '画布与快捷键', Icon: SlidersHorizontal },
     {id:'update',label:'软件更新',Icon:Download},
   ];
@@ -158,6 +172,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div className="text-sm font-semibold">智能自动保存 <span className="ml-2 text-xs text-ui-300">已启用</span></div>
                   <p className="mt-2 leading-5 text-zinc-400">编辑停顿约 0.8 秒后保存当前项目。拖动时暂缓写入，切换浏览器标签时尝试立即保存。Ctrl + S 可随时手动保存。</p>
                 </div>
+                <CacheSettings/>
                 <IdleSetting/>
                 <Locations/>
                 <div className="rounded-2xl border border-white/[0.08] bg-black/30 p-4 space-y-3.5">

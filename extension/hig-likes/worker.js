@@ -12,7 +12,7 @@ chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
   }).catch(()=>{})
   return true
 })
-async function processCards({records,recognized,collection,total,uuid,visible,manual,observedAt}){
+async function processCards({records,historyIds,recognized,collection,total,uuid,visible,manual,observedAt}){
   const {auto,attempts,outbox}=await chrome.storage.local.get({auto:true,attempts:{},outbox:{}})
   if(manual&&manual.at>(outbox[manual.id]?.at||0)){
     outbox[manual.id]=manual
@@ -23,7 +23,7 @@ async function processCards({records,recognized,collection,total,uuid,visible,ma
   const response=await fetch('http://127.0.0.1:3196/api/hig-like-bridge',{
     method:'POST',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(26000),
     headers:{'Content-Type':'application/json','X-Hig-Bridge':'1'},
-    body:JSON.stringify({records,observedAt,manual:batch,auto,recognized,collection,total,uuid,visible:auto?visible:[]})
+    body:JSON.stringify({records,historyIds,observedAt,manual:batch,auto,recognized,collection,total,uuid,visible:auto?visible:[]})
   })
   if(!response.ok)throw Error('画布未连接')
   const result=await response.json()

@@ -84,24 +84,45 @@ export function studioTools(app, store, bridge, queue) {
       res.status(400).json({ error: e.message });
     }
   });
-  app.post('/api/local-download', (req, res) => {
+  app.post('/api/local-download', async (req, res) => {
     try {
-      if (!settings.downloads) return res.json({ browser: true });
-      const { url, name } = req.body;
+      let { url, name } = req.body;
       if (!/^\/(media|exports)\/[^/\\]+$/.test(url)) throw Error('无效文件');
+      // Cloud job URLs use a placeholder extension. Resolve the actual original
+      // before choosing a destination, including browser downloads and retries.
+      const job=/^\/media\/hf-job-([a-f0-9-]{36})\.(webp|mp4)$/i.exec(url)
+      const cloud=bridge.cloudAssets
+      if(job){
+        const asset=await cloud.import(job[2]==='mp4'?'video':'image',job[1])
+        url=asset.url
+      }else if(url.startsWith('/media/')){
+        const asset=store.listAssets().find(a=>a.url===url)
+        if(asset?.hfJobId){
+          const file=store.resolveMediaPath(url)
+          if(!file||!fs.existsSync(file))url=(await cloud.import(asset.type,asset.hfJobId)).url
+          else cloud.touch?.(asset)
+        }
+      }
       const src = store.resolveMediaPath(url);
-      if (!src || !fs.statSync(src).isFile()) throw Error('源文件不存在');
+      if (!src || !fs.existsSync(src)||!fs.statSync(src).isFile()) throw Error('源文件不存在');
       const ext = path.extname(src),
         base =
           path
             .parse(name || src)
             .name.replace(/[<>:"/\\|?*]/g, '_')
             .slice(0, 120) || 'Qiyu';
+      if (!settings.downloads) return res.json({ browser:true, url, filename:base+ext });
       let dest = path.join(settings.downloads, base + ext);
-      for (let i = 1; fs.existsSync(dest); i++)
-        dest = path.join(settings.downloads, base + ' (' + i + ')' + ext);
-      fs.copyFileSync(src, dest, fs.constants.COPYFILE_EXCL);
-      res.json({ dest });
+      for(let i=1;;i++){
+        try{
+          await fs.promises.copyFile(src,dest,fs.constants.COPYFILE_EXCL)
+          break
+        }catch(err){
+          if(err.code!=='EEXIST')throw err
+          dest=path.join(settings.downloads,base+' ('+i+')'+ext)
+        }
+      }
+      res.json({ dest, url, filename:path.basename(dest) });
     } catch (e) {
       res.status(400).json({ error: e.message });
     }

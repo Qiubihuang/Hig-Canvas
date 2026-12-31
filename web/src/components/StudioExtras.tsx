@@ -94,24 +94,28 @@ export function installDownloads() {
       if (!a || a.dataset.native || a.origin !== location.origin || !/^\/(media|exports)\//.test(a.pathname))
         return;
       e.preventDefault();
+      if(a.getAttribute('aria-busy')==='true')return
+      a.setAttribute('aria-busy','true')
       const toast = useStudioStore.getState().pushToast;
       try {
         const result = await request('/api/local-download', {
           url: decodeURIComponent(a.pathname),
           name: a.download,
         });
+        const link = document.createElement('a');
+        link.href = result.url || a.href;
+        link.download = result.filename || a.download;
         if (result.browser) {
-          const link = document.createElement('a');
-          link.href = a.href;
-          link.download = a.download;
           link.dataset.native = '1';
           document.body.append(link);
           link.click();
           link.remove();
         } else toast('已保存至 ' + result.dest, 'success');
-        recordDownload(a,result.dest);
+        recordDownload(link,result.dest);
       } catch (err) {
         toast((err as Error).message, 'error');
+      } finally {
+        a.removeAttribute('aria-busy')
       }
     },
     true,

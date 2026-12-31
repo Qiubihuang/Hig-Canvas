@@ -340,3 +340,69 @@ test('extension keeps offline clicks, deduplicates tabs and honors read-only mod
   data.auto=true
   assert.equal((await send()).action.at,4)
 })
+
+test('history caps generate list at 100 and caches older project jobs across refresh',async t=>{
+  const s=await fixture(t)
+  const jobs=Array.from({length:100},(_,i)=>({...s.rows[0],id:'j'+i}))
+  let reads=0
+  s.cloud.hf.run=async args=>{
+    if(args[0]==='generate'&&args[1]==='list'){
+      assert.ok(Number(args[4])<=100)
+      return jobs.slice(0,Number(args[4]))
+    }
+    if(args[0]==='generate'){reads++;return {...jobs[0],id:args[2]}}
+    if(args[1]==='list')return {items:[{id:'project'}]}
+    const next=args.includes('--cursor')
+    return {items:[{type:'job',status:'completed',output_kind:'image',item_id:next?'older':'j0'}],has_more:!next,cursor:'next'}
+  }
+  await s.cloud.list('image',96)
+  assert.equal((await s.cloud.list('image',120)).count,100)
+  const page=await s.cloud.list('image',124)
+  assert.equal(page.items.length,101)
+  assert.equal(page.more,false)
+  jobs.unshift({...jobs[0],id:'latest'})
+  assert.equal((await s.cloud.list('image',24,true)).items.length,102)
+  assert.equal((await s.list()).items.at(-1).id,'older')
+  assert.equal(reads,1)
+})
+
+test('website history backfill persists across restart without duplicating jobs or downloading originals',async t=>{
+  const s=await fixture(t)
+  s.cloud.store.dataDir=s.cloud.store.mediaDir
+  await s.list()
+  const id='12345678-1234-1234-1234-123456789abc'
+  await s.cloud.observe({records:[],historyIds:[id,id,'bad']})
+  let calls=0
+  s.cloud.hf.run=async args=>{
+    calls++
+    assert.deepEqual(args,['generate','get',id,'--json'])
+    return {...s.rows[0],id}
+  }
+  const result=await s.cloud.list('image',24,false,true)
+  assert.equal(result.recovery.added,1)
+  assert.equal(result.pending,0)
+  s.cloud.cache.clear()
+  await s.cloud.observe({records:[],visible:[id]})
+  assert.equal((await s.cloud.list('image',24,false,true)).items.length,2)
+  assert.equal(calls,1)
+  assert.equal(s.downloads,0)
+})
+
+test('cached Hig originals never become uploads on lookup failure or expired reference',async t=>{
+  const s=await fixture(t)
+  const hf=new Higgsfield(s.cloud.store)
+  hf.cloudAssets=s.cloud
+  hf.mediaReuse.scope=async()=>s.id
+  const id='12345678-1234-1234-1234-123456789abc'
+  s.assets.push({url:'/media/local.png',type:'image',hfJobId:id})
+  await writeFile(s.cloud.store.resolveMediaPath('/media/local.png'),'local')
+  const args=['generate','create','model','--json','--image-references',hf.media('/media/local.png')]
+  const calls=[]
+  hf.run=async a=>{calls.push(a);throw Error('reference id expired')}
+  s.cloud.findJob=async()=>{throw Error('timeout')}
+  await assert.rejects(hf.mediaReuse.run(args),/未上传/)
+  assert.equal(calls.length,0)
+  s.cloud.findJob=async()=>({id})
+  await assert.rejects(hf.mediaReuse.run(args),/expired/)
+  assert.deepEqual(calls,[args.slice(0,-1).concat(id)])
+})

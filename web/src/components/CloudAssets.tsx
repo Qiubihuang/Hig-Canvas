@@ -1,6 +1,7 @@
+import { AssetGrid, AssetCaption, assetFrame } from './AssetGrid'
 import {memo,useSyncExternalStore,useMemo,useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {createPortal} from 'react-dom'
-import {Check,Plus} from 'lucide-react'
+import {Check,Download,Plus} from 'lucide-react'
 import {Cloud,Loader2,Maximize2,Minimize2,Play,Heart,RefreshCw,Search,X} from 'lucide-react'
 import {useStudioStore} from '../store/studioStore'
 import {emptyMediaSize,mediaSize,sourceSize} from '../videoSize'
@@ -10,7 +11,7 @@ import type {AssetItem,CanvasNode} from '../types/canvas'
 
 type Media='image'|'video'
 type Entry={pins?:CanvasNode['pinnedRefUrls'],frame?:string,reference?:string,webLiked?:boolean,pending?:boolean,local?:boolean,remote?:boolean,aspect?:CanvasNode["aspect"],resolution?:string,id:string,type:Media,name:string,model:string,prompt:string,preview:string,hdPreview?:string,saved:boolean,duration?:number,createdAt:string}
-type Listing={items:Entry[],more:boolean,count:number,cached?:boolean}
+type Listing={pending?:number,recovery?:{added:number,failed:number},items:Entry[],more:boolean,count:number,cached?:boolean}
 const cloudImages=new Map<string,{thumb:string,hd:string}>()
 
 // On reload the project still has the job reference even if the cloud drawer
@@ -85,7 +86,8 @@ export function favoriteState(liked?:Pick<Entry,'local'|'remote'|'webLiked'>){
 }
 export const cloudMime='application/x-hig-history'
 const active=new Set<string>()
-const changed='hig-cloud-asset-state'
+export const cloudAssetChanged='hig-cloud-asset-state'
+const changed=cloudAssetChanged
 async function request<T>(body:object,signal?:AbortSignal,route="assets"):Promise<T>{
   const r=await fetch('/api/higgsfield/'+route,{method:'POST',signal,
     headers:{'Content-Type':'application/json','X-Hig-Assets':'1'},body:JSON.stringify(body)})
@@ -347,7 +349,7 @@ export function ImportSurface({node}:{node:CanvasNode}){
   </div>
 }
 const previewRequests=new Map<string,Promise<Blob>>()
-const cacheWrites=new Map<string,number>()
+
 const cachesByName=new Map<string,Promise<Cache|undefined>>()
 function imageCache(name:string){
   let cache=cachesByName.get(name)
@@ -357,15 +359,9 @@ function imageCache(name:string){
   }
   return cache
 }
-async function savePreview(cache:Cache,name:string,url:string,blob:Blob,limit:number){
-  await cache.put(url,new Response(blob))
-  const writes=cacheWrites.get(name)||0
-  cacheWrites.set(name,writes+1)
-  if(writes%32!==0)return
-  const keys=await cache.keys()
-  await Promise.all(keys.slice(0,Math.max(0,keys.length-limit)).map(old=>cache.delete(old)))
+function diskPreview(row:Entry,kind:'thumb'|'video'){
+  return /^[a-f0-9-]{36}$/i.test(row.id)?'/api/higgsfield/cached/'+row.id+'/'+kind:undefined
 }
-
 export function loadHdPreview(url:string,thumb=false){
   const name=thumb?'hig-thumbnails-v1':'hig-image-preview-v1'
   const key=name+url
@@ -379,7 +375,7 @@ export function loadHdPreview(url:string,thumb=false){
     if(!response.ok||!response.headers.get('content-type')?.startsWith('image/'))throw Error('预览不可用')
     const blob=await response.blob()
     if(cache&&blob.size<=(thumb?512*1024:3*1024*1024))
-      void savePreview(cache,name,url,blob,thumb?800:200).catch(()=>{})
+      void Promise.resolve(cache.put(url,new Response(blob))).catch(()=>{})
     return blob
   })().finally(()=>previewRequests.delete(key))
   previewRequests.set(key,task)
@@ -411,7 +407,8 @@ function CloudPreview({row,close,drawer,liked,saving,toggle}:{row:Entry,close:()
   const stage=useRef<HTMLDivElement>(null)
   const toolbar=useRef<HTMLDivElement>(null)
   const still=useRef<HTMLCanvasElement>(null)
-  const [src,setSrc]=useState(()=>row.type==='image'?row.frame||smallImage(row):row.preview)
+  const videoPreview=row.type==='video'?diskPreview(row,'video'):undefined
+  const [src,setSrc]=useState(()=>videoPreview||(row.type==='image'?row.frame||smallImage(row):row.preview))
   const [busy,setBusy]=useState(!row.saved)
   const [error,setError]=useState('')
   const [attempt,retry]=useState(0)
@@ -419,7 +416,8 @@ function CloudPreview({row,close,drawer,liked,saving,toggle}:{row:Entry,close:()
   const video=row.type==='video'
   const hd=!video&&largeImage(row)
   const poster=video&&/\.(jpg|png|webp|jpeg)(\?|$)/i.test(row.preview)
-  const [play,setPlay]=useState(row.saved)
+  const [play,setPlay]=useState(row.saved||!!videoPreview)
+  useEffect(()=>{void request({action:'touch',id:row.id},undefined,'cache').catch(()=>{})},[row.id])
   const playing=useRef(false)
   // Copy the decoded card before the portal's first paint. The card may later
   // unmount or revoke its blob URL while the HD version is still loading.
@@ -459,7 +457,7 @@ function CloudPreview({row,close,drawer,liked,saving,toggle}:{row:Entry,close:()
     return ()=>observer.disconnect()
   },[play])
   useEffect(()=>{
-    if(row.saved&&!attempt&&!hd)return
+    if(videoPreview||row.saved&&!attempt&&!hd)return
     let closed=false
     setBusy(true);setError('')
     if(hd){
@@ -507,8 +505,14 @@ function CloudPreview({row,close,drawer,liked,saving,toggle}:{row:Entry,close:()
     onKeyDown={e=>e.stopPropagation()}
     onMouseDown={e=>e.stopPropagation()} onWheel={e=>e.stopPropagation()}>
     <div className="flex h-full flex-col">
-      <div ref={toolbar} className="mx-auto flex w-[96%] items-center gap-2 py-3 text-xs" style={{minWidth:'min(96%, 168px)',containerType:'inline-size'}}>
+      <div ref={toolbar} className="mx-auto flex w-[96%] items-center gap-2 py-3 text-xs" style={{minWidth:'min(96%, 206px)',containerType:'inline-size'}}>
         <LikeButton liked={favoriteState(liked).filled} saving={saving} toggle={toggle} overlay/>
+        <a className="cloud-download grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white/10 hover:bg-white/20"
+          href={row.saved&&row.preview.startsWith('/media/')?row.preview:'/media/hf-job-'+row.id+(video?'.mp4':'.webp')+'?original=1'}
+          aria-label={video?'下载原视频':'下载原图'} title={video?'下载原视频':'下载原图'}
+          download={(row.name||'Higgsfield')+'-'+row.id.slice(0,8)+(video?'.mp4':'.png')}>
+          <Download size={16}/><Loader2 size={15} className="animate-spin"/>
+        </a>
         <button type="button" aria-label="添加到画布" disabled={active.has(row.id)} onClick={()=>{placeCloudAsset(row.type,row.id,undefined,row);close()}}
           className="flex h-8 shrink-0 items-center gap-1 rounded-lg bg-white/10 px-2.5 hover:bg-white/20 disabled:opacity-50">
           <Plus size={15}/><span className="cloud-add-label">添加到画布</span>
@@ -525,7 +529,7 @@ function CloudPreview({row,close,drawer,liked,saving,toggle}:{row:Entry,close:()
           {!video&&<canvas ref={still} aria-hidden="true" className="pointer-events-none rounded-lg"
             style={{gridArea:'1/1',width:'min(96cqw, '+98*ratio+'cqh)',maxHeight:'98cqh',objectFit:'contain'}}/>}
           {video&&play?<video src={src} controls autoPlay playsInline className="rounded-lg" style={{maxWidth:'96cqw',maxHeight:'98cqh'}}
-            onError={()=>{playing.current=false;setError('播放失败')}}/>:
+            onLoadedData={()=>setBusy(false)} onError={()=>{if(videoPreview&&src===videoPreview){setSrc(row.reference||row.preview);return}playing.current=false;setBusy(false);setError('播放失败')}}/>:
             (!video||poster)&&<img decoding="async" src={src} alt={row.name} referrerPolicy="no-referrer" draggable={false}
               onLoad={e=>{
                 setRatio(e.currentTarget.naturalWidth/e.currentTarget.naturalHeight)
@@ -550,8 +554,9 @@ const Thumb=memo(function Thumb({row}:{row:Entry}){
   const [cached,setCached]=useState('')
   const [failed,setFailed]=useState(false)
   const [playing,setPlaying]=useState(false)
-  const src=smallImage(row)
-  const stream=row.type==='video'&&!/\.(jpg|png|webp|jpeg)(\?|$)/i.test(src)
+  const videoPreview=row.type==='video'?diskPreview(row,'video'):undefined
+  const src=videoPreview?diskPreview(row,'thumb')!:smallImage(row)
+  const stream=!videoPreview&&row.type==='video'&&!/\.(jpg|png|webp|jpeg)(\?|$)/i.test(src)
   const remote=!stream&&src.startsWith('https://')
   useEffect(()=>{
     const el=ref.current!
@@ -580,8 +585,8 @@ const Thumb=memo(function Thumb({row}:{row:Entry}){
   return <div ref={ref} className="absolute inset-0 flex items-center justify-center text-xs text-zinc-500"
     onMouseEnter={()=>{if(row.type==='video')setPlaying(true)}} onMouseLeave={()=>{if(row.type==='video')setPlaying(false)}}>
     {failed?'暂无预览':show&&(
-      row.type==='video'&&(stream||playing&&row.saved)?
-        <video src={row.preview} draggable={false} muted playsInline preload="metadata" className="h-full w-full object-cover"
+      row.type==='video'&&(stream||playing&&(row.saved||videoPreview))?
+        <video src={videoPreview||row.preview} draggable={false} muted playsInline preload="metadata" className="h-full w-full object-cover"
           autoPlay={playing} onMouseEnter={e=>void e.currentTarget.play().catch(()=>{})} onMouseLeave={e=>e.currentTarget.pause()} onError={()=>setFailed(true)}/>:
         image&&<img src={image} draggable={false} decoding="async" className="h-full w-full object-cover" alt="" referrerPolicy="no-referrer"
           onError={()=>{
@@ -612,7 +617,7 @@ const CloudCard=memo(function CloudCard({row,actions,selection,previewing,liked,
           onClick={e=>actions.current.click(row,e)}
           aria-label={'预览 · '+row.name+' · '+(row.prompt||'无原始提示词').slice(0,48)}
           className="block w-full min-w-0 text-left">
-          <div className="relative aspect-square overflow-hidden rounded-xl bg-white/[.05] ring-1 ring-inset ring-white/10 group-hover:ring-white/40">
+          <div className={assetFrame}>
             <Thumb key={row.preview} row={row}/>
             {selected&&<span className="pointer-events-none absolute inset-0 rounded-xl bg-cyan-300/5 ring-2 ring-inset ring-cyan-300">
               <span className="absolute left-2 top-2 grid h-5 min-w-5 place-items-center rounded-full bg-cyan-300 px-1 text-[11px] font-semibold text-black"><Check size={13} strokeWidth={3}/></span>
@@ -620,8 +625,7 @@ const CloudCard=memo(function CloudCard({row,actions,selection,previewing,liked,
             {row.type==='video'&&<span className="pointer-events-none absolute bottom-2 left-2 flex items-center gap-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] tabular-nums text-white"><Play size={10}/>{row.duration?row.duration+'s':''}</span>}
             {busy&&<span className="absolute inset-0 flex items-center justify-center gap-1 bg-black/60 text-white"><Loader2 size={14} className="animate-spin"/>导入中</span>}
           </div>
-          <div className="mt-1.5 truncate text-[11px] leading-4 text-zinc-300">{row.prompt||'无原始提示词'}</div>
-          <div className="mt-0.5 truncate text-[10px] leading-[14px] text-zinc-400">{row.name}</div>
+          <AssetCaption title={row.prompt||'无原始提示词'} subtitle={row.name}/>
         </button>
         <LikeButton liked={liked} saving={saving} toggle={()=>actions.current.like(row)}/>
   </div>
@@ -698,33 +702,45 @@ export const CloudAssets=memo(function CloudAssets({expanded,setExpanded}:{expan
   }
   const [query,setQuery]=useState('')
   const [list,setList]=useState<Listing>()
+  const assets=useStudioStore(s=>s.assets)
+  const [limit,setLimit]=useState(48)
+  const [pageError,setPageError]=useState('')
   const [loading,setLoading]=useState(false)
   const [checking,setChecking]=useState(false)
   const [error,setError]=useState('')
   const [,redraw]=useState(0)
   const controller=useRef<AbortController>()
-  async function load(count=24,refresh=false){
+  async function load(count=24,refresh=false,recover=false){
     if(type==='likes')return
     controller.current?.abort()
     const c=new AbortController()
     controller.current=c
+    const paging=!!list&&!refresh&&count>list.count
+    setPageError('')
     setLoading(true);setChecking(false);setError('')
     try{
-      const result=await request<Listing>({type,count,refresh},c.signal)
+      const result=await request<Listing>({type,count,refresh,recover},c.signal)
       if(c.signal.aborted)return
+      if(paging||recover)setLimit(n=>n+24)
       setList(result)
-      if(!result.cached)checkedThisPage.add(type)
-      if(!refresh&&count===24&&!checkedThisPage.has(type)){
+      if(!result.cached){
+        checkedThisPage.add(type)
+        localStorage.setItem('hig.lastChecked.'+type,String(Date.now()))
+      }
+      if(!recover&&!refresh&&count===24&&!checkedThisPage.has(type)&&Date.now()-Number(localStorage.getItem('hig.lastChecked.'+type)||0)>300000){
         setLoading(false);setChecking(true)
         const latest=await request<Listing>({type,count,refresh:true},c.signal)
         if(c.signal.aborted)return
         checkedThisPage.add(type)
+        localStorage.setItem('hig.lastChecked.'+type,String(Date.now()))
         setList(latest)
       }
-    }catch(e){if(!c.signal.aborted)setError(e instanceof Error?e.message:'加载失败')}
+    }catch(e){if(!c.signal.aborted)(paging?setPageError:setError)(e instanceof Error?e.message:'加载失败')}
     finally{if(!c.signal.aborted){setLoading(false);setChecking(false)}}
   }
   useEffect(()=>{
+    setPageError('')
+    try{setLimit(Math.max(48,Number(sessionStorage.getItem('hig.assets.limit.'+type))||48))}catch{setLimit(48)}
     setList(undefined);setQuery('');setError('');setLoading(false);setChecking(false)
     if(type!=='likes')void load()
     const update=(event:Event)=>{
@@ -742,11 +758,27 @@ export const CloudAssets=memo(function CloudAssets({expanded,setExpanded}:{expan
     return ()=>{controller.current?.abort();window.removeEventListener(changed,update)}
   },[type])
   const favorites=useMemo(()=>Array.from(likes.values()),[likes])
-  const source=type==='likes'?favorites:list?.items
+  useEffect(()=>{
+    if(list&&list.items[0]?.type===type)try{sessionStorage.setItem('hig.assets.limit.'+type,String(limit))}catch{}
+  },[limit,list,type])
+  const source=useMemo(()=>{
+    if(type==='likes')return favorites
+    const entries=new Map<string,Entry>()
+    for(const row of list?.items||[])if(row.type===type)entries.set(row.id,row)
+    // The local library can outlive the provider's recent history window.
+    for(const a of assets){
+      if(!a.hfJobId||a.type!==type||entries.has(a.hfJobId)||!a.url.startsWith('/media/'))continue
+      entries.set(a.hfJobId,{id:a.hfJobId,type,name:a.name,model:a.cloudModel||a.source,
+        preview:a.url,saved:true,createdAt:a.createdAt,prompt:a.prompt||'',aspect:a.cloudAspect,
+        duration:a.duration,resolution:a.resolution})
+    }
+    return Array.from(entries.values())
+  },[type,list,assets,favorites])
   const rows=useMemo(()=>{
     const term=query.trim().toLowerCase()
-    return term?source?.filter(r=>(r.prompt+' '+r.name+' '+r.model).toLowerCase().includes(term)):source
-  },[source,query])
+    return term?source.filter(r=>(r.prompt+' '+r.name+' '+r.model).toLowerCase().includes(term))
+      :type==='likes'?source:source.slice(0,limit)
+  },[source,query,type,limit])
   const [selection]=useState(()=>new CloudSelection())
   function clearSelection(){
     selection.clear()
@@ -860,12 +892,24 @@ export const CloudAssets=memo(function CloudAssets({expanded,setExpanded}:{expan
       </p>}
       {!error&&!loading&&!rows?.length&&!(type==='likes'&&(syncing||likeError))&&<p className="py-12 text-center">{query?'没有匹配项':type==='likes'?'暂无喜爱，点击素材右上角的爱心添加':'最近记录中没有已完成的素材'}</p>}
       {!!rows?.length&&<SelectionBar selection={selection} rows={rows}/>}
-      <div className="grid select-none gap-3" onClick={e=>{if(e.target===e.currentTarget)clearSelection()}} style={{gridTemplateColumns:'repeat(auto-fill,minmax(min(132px,100%),1fr))'}}>
+      <AssetGrid onClear={clearSelection}>
         {rows?.map(row=><CloudCard key={row.id} row={row} actions={actions}
           selection={selection} previewing={preview?.id===row.id}
           liked={favoriteState(likes.get(row.id)).filled} saving={saving.has(row.id)} busy={active.has(row.id)}/>)}
-      </div>
-      {loading?<p className="py-6 text-center">正在读取 Higgsfield…</p>:list?.more&&<button className="w-full py-4 hover:text-white" onClick={()=>void load(Math.min(200,list.count+24))}>加载更多</button>}
+      </AssetGrid>
+      {pageError&&<p role="alert" className="pt-3 text-center text-amber-300">{pageError}</p>}
+      {type!=='likes'&&!query.trim()&&rows.length<source.length
+        ?<button className="w-full py-4 hover:text-white" onClick={()=>setLimit(n=>n+24)}>加载更多 · 本地 {source.length-rows.length}</button>
+        :loading?<p className="py-6 text-center">正在读取 Higgsfield…</p>
+        :list?.more?<button className="w-full py-4 hover:text-white" onClick={()=>void load(list.count+24)}>{pageError?'重试':'从 Hig 读取更早素材'}</button>
+        :null}
+      {type!=='likes'&&list&&!loading&&!query.trim()&&<div className="py-3 text-center text-xs leading-5 text-zinc-400">
+        {list.recovery&&<p role="status">已补回 {list.recovery.added} 条图片或视频{list.recovery.failed?' · '+list.recovery.failed+' 条暂未读取，可重试':''}</p>}
+        <button className="my-2 rounded-lg bg-white/[.07] px-3 py-2 text-zinc-200 hover:bg-white/[.12]" onClick={()=>void load(list.count,false,true)}>
+          补回官网历史{list.pending?' · 待查 '+list.pending:''}
+        </button>
+        <p>保持画布开启，在已安装喜爱同步扩展的 Hig 官网素材页向下浏览，再点此补回较早的图片和视频。</p>
+      </div>}
     </div>
   </>
 })

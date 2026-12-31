@@ -119,11 +119,13 @@ export class MediaReuse {
           r.file=undefined
           return
         }
-        const {job,type,file}=r.file
+        const {job,type}=r.file
         const row=uuid.test(job)&&await this.hf.cloudAssets.findJob(scope,type,job).catch(()=>null)
-        r.file=file
-        if(row){bound[r.index]=job;return}
-        if(!file)throw Error('当前工作区找不到这份云端素材，请检查账号或刷新 Hig 云端')
+        // A cloud reference must never fall back to uploading the offline copy.
+        if(!row)throw Error('无法确认云端素材，请检查账号和工作区后重试。未上传本地副本。')
+        bound[r.index]=job
+        r.file=undefined
+        return
       }
       bound[r.index]=await this.resolve(scope,r.file)
     }))
