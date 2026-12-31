@@ -1,4 +1,6 @@
-import fs from 'node:fs';
+import {lstat, mkdir, readFile, writeFile, rename, unlink, readdir} from 'node:fs/promises';
+import {createHash,randomUUID} from 'node:crypto';
+import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
@@ -31,21 +33,40 @@ export async function fitControlImageToAspect(localPath, width, height) {
   return { buffer, width: targetW, height: targetH, srcWidth: srcW, srcHeight: srcH, padded };
 }
 
-export function mediaPreview(app, assets, config) {
-  let tail = Promise.resolve();
-  const running = new Map();
-  app.get('/api/v2/preview', async (req, res) => {
-    const url = req.query.url;
-    if (
-      typeof url !== 'string' ||
-      !/^\/(?:media|exports)\/[^\\/?:]+[.](png|jpg|jpeg|webp|avif|gif|mp4|webm|mov|mkv|m4v)$/i.test(url)
-    )
-      return res.sendStatus(400);
-    const file = assets.resolveMediaPath(url);
-    if (!file || !fs.existsSync(file) || !fs.lstatSync(file).isFile()) return res.sendStatus(404);
-    const size = req.query.large === '1' ? 768 : 320;
-    const key = file + '|' + size;
-    const produce = async () => {
+// Keep cache hits independent of expensive PNG decodes and ffmpeg.
+export function createPreviewCache(dataDir,config={}){
+  const dir=path.join(dataDir,'previews-v1')
+  const running=new Map(), queue=[]
+  let active=0,writes=0
+  async function limit(work){
+    if(active>=2)await new Promise(resolve=>queue.push(resolve))
+    else active++
+    try{return await work()}
+    finally{
+      const next=queue.shift()
+      if(next)next()
+      else active--
+    }
+  }
+  async function trim(){
+    const entries=[]
+    let total=0
+    for(const name of await readdir(dir)){
+      if(!/^[a-f0-9]{64}\.preview$/.test(name))continue
+      const file=path.join(dir,name)
+      const st=await lstat(file).catch(()=>null)
+      if(!st?.isFile())continue
+      total+=st.size
+      entries.push({file,size:st.size,time:st.mtimeMs})
+    }
+    if(total<1024**3)return
+    for(const entry of entries.sort((a,b)=>a.time-b.time)){
+      if(total<900*1024**2)break
+      await unlink(entry.file).catch(()=>{})
+      total-=entry.size
+    }
+  }
+  async function produce(file,size){
       if (/\.(mp4|webm|mov|mkv|m4v)$/i.test(file)) {
         const { stdout } = await promisify(execFile)(
           config.ffmpegPath,
@@ -76,28 +97,52 @@ export function mediaPreview(app, assets, config) {
         if (!stdout.length) throw Error('empty');
         return stdout;
       }
-      return sharp(file)
-        .rotate()
-        .resize(size, size, { fit: 'inside', withoutEnlargement: true })
-        .webp({ quality: 83 })
-        .toBuffer();
-    };
-    try {
-      if (!running.has(key)) {
-        const task = tail.then(produce).finally(() => running.delete(key));
-        tail = task.then(
-          () => {},
-          () => {},
-        );
-        running.set(key, task);
-      }
-      const data = await running.get(key);
-      res
-        .set('Cache-Control', 'private,max-age=3600')
-        .type(data[0] === 255 ? 'image/jpeg' : 'image/webp')
-        .send(data);
-    } catch {
-      res.sendStatus(422);
+      return sharp(file).rotate()
+        .resize(size,size,{fit:'inside',withoutEnlargement:true,fastShrinkOnLoad:true})
+        .webp({quality:size<=320?76:85,effort:2}).toBuffer()
+  }
+  async function load(file,size,target){
+    try{
+      const hit=await readFile(target)
+      if(hit.length)return hit
+    }catch{/* First view or cache eviction. */}
+    return limit(async()=>{
+      const data=await produce(file,size)
+      const tmp=target+'.'+randomUUID()+'.tmp'
+      try{
+        await mkdir(dir,{recursive:true})
+        await writeFile(tmp,data)
+        await rename(tmp,target)
+        if(++writes%128===0)void trim().catch(()=>{})
+      }catch{await unlink(tmp).catch(()=>{})}
+      return data
+    })
+  }
+  return async(file,size)=>{
+    const st=await lstat(file)
+    if(!st.isFile())throw Error('Not a file')
+    const key=createHash('sha256').update(JSON.stringify([file,size,st.size,st.mtimeMs,st.ctimeMs])).digest('hex')
+    if(!running.has(key)){
+      const task=load(file,size,path.join(dir,key+'.preview')).finally(()=>running.delete(key))
+      running.set(key,task)
     }
-  });
+    return running.get(key)
+  }
+}
+
+export function mediaPreview(app, assets, config) {
+  const preview=createPreviewCache(assets.dataDir,config)
+  app.get('/api/v2/preview', async (req, res) => {
+    const url=req.query.url
+    if(typeof url!=='string'||!/^\/(?:media|exports)\/[^\\/?:]+[.](png|jpg|jpeg|webp|avif|gif|mp4|webm|mov|mkv|m4v)$/i.test(url))
+      return res.sendStatus(400)
+    const file=assets.resolveMediaPath(url)
+    if(!file)return res.sendStatus(404)
+    const size=req.query.hd==='1'?1920:req.query.large==='1'?960:320
+    try{
+      const data=await preview(file,size)
+      res.set('Cache-Control','private,max-age=3600')
+        .type(data[0]===255?'image/jpeg':'image/webp').send(data)
+    }catch(error){res.sendStatus(error.code==='ENOENT'?404:422)}
+  })
 }

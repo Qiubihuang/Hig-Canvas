@@ -172,6 +172,7 @@ interface StudioState {
   setToolMode: (mode: ToolMode) => void;
   toggleSnapGrid: () => void;
 
+  addNodes: (items: {kind:NodeKind,x:number,y:number,overrides?:Partial<CanvasNode>}[]) => CanvasNode[];
   addNode: (kind: NodeKind, x: number, y: number, overrides?: Partial<CanvasNode>) => CanvasNode;
   unlinkMaterial: (id:string,key:string)=>void;
   updateNode: (id: string, patch: Partial<CanvasNode>) => void;
@@ -231,7 +232,7 @@ function createInitialNode(
   vramTotalMB = 0
 ): CanvasNode {
   const def = NODE_DEFAULTS[kind];
-  const sameCount = existingNodes.filter((n) => n.kind === kind).length + 1;
+  const sameCount = overrides?.title ? 0 : existingNodes.filter((n) => n.kind === kind).length + 1;
   const base: CanvasNode = {
     id: uid(kind),
     kind,
@@ -1644,22 +1645,23 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   setToolMode: (toolMode) => set({ toolMode }),
   toggleSnapGrid: () => set((s) => ({ snapToGrid: !s.snapToGrid, showGrid: true })),
 
-  addNode: (kind, x, y, overrides) => {
-    const state = get();
-    state.pushHistory();
-    const snappedX = state.snapToGrid ? Math.round(x / 16) * 16 : x;
-    const snappedY = state.snapToGrid ? Math.round(y / 16) * 16 : y;
-    const effectiveVramMB =
-      state.comfy.mode === 'cloud'
-        ? state.comfy.remoteGpu?.vramTotalMB || 24000
-        : state.comfy.remoteGpu?.vramTotalMB || state.hardware?.gpu?.vramTotalMB || 0;
-    const node = createInitialNode(kind, snappedX, snappedY, state.nodes, overrides, effectiveVramMB);
-    set((s) => ({
-      nodes: [...s.nodes, node],
-      selectedNodeIds: [node.id],
-      selectedEdgeId: null,
-    }));
-    return node;
+  addNode: (kind, x, y, overrides) => get().addNodes([{kind,x,y,overrides}])[0],
+  addNodes: (items) => {
+    if(!items.length)return []
+    const state=get()
+    const snap=(value:number)=>state.snapToGrid?Math.round(value/16)*16:value
+    const effectiveVramMB=state.comfy.mode==='cloud'
+      ? state.comfy.remoteGpu?.vramTotalMB||24000
+      : state.comfy.remoteGpu?.vramTotalMB||state.hardware?.gpu?.vramTotalMB||0
+    const nodes=state.nodes.slice()
+    const added=items.map(({kind,x,y,overrides})=>{
+      const node=createInitialNode(kind,snap(x),snap(y),nodes,overrides,effectiveVramMB)
+      nodes.push(node)
+      return node
+    })
+    state.pushHistory()
+    set({nodes,selectedNodeIds:added.map(n=>n.id),selectedEdgeId:null})
+    return added
   },
 
   unlinkMaterial: (id,key) => {

@@ -1,3 +1,4 @@
+import {previewUrl} from './PreviewTile'
 import {useFilmGuide} from '../store/filmGuide'
 import {library,saveLibrary,type Template} from '../data/imageRecipes'
 import {useEditorSize} from './useEditorSize'
@@ -1184,7 +1185,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
                           />
                         ) : (
                           <img
-                            src={ref.thumbUrl}
+                            src={previewUrl(ref.thumbUrl)||ref.thumbUrl}
                             alt={ref.title}
                             draggable={false}
                             className="pointer-events-none h-full w-full object-cover"
@@ -1252,7 +1253,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
                     className="pointer-events-none fixed z-[120] h-12 w-12 overflow-hidden rounded-lg border-2 border-ui-400 bg-black/80 shadow-[0_14px_34px_rgba(0,0,0,0.75)] ring-2 ring-ui-400/40 scale-105"
                   >
                     {dragRefGhost.thumbUrl && !dragRefGhost.isVideoThumb ? (
-                      <img src={dragRefGhost.thumbUrl} alt="" className="h-full w-full object-cover" />
+                      <img src={previewUrl(dragRefGhost.thumbUrl)||dragRefGhost.thumbUrl} alt="" className="h-full w-full object-cover" />
                     ) : (
                       <div className="flex h-full w-full items-center justify-center text-ui-300">
                         <ImageIcon className="h-4 w-4" />
@@ -1623,7 +1624,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
                                           }}
                                           className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] text-zinc-200 hover:bg-white/[0.08]"
                                         >
-                                          <img src={a.url} alt="" className="h-5 w-5 shrink-0 rounded object-cover" />
+                                          <img src={previewUrl(a.url)||a.url} alt="" className="h-5 w-5 shrink-0 rounded object-cover" />
                                           <span className="truncate">{a.name}</span>
                                         </button>
                                       ))}
@@ -1660,7 +1661,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
                                           className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] text-zinc-200 hover:bg-white/[0.08]"
                                         >
                                           {tUrl ? (
-                                            <img src={tUrl} alt="" className="h-5 w-5 shrink-0 rounded-[4px] object-cover" />
+                                            <img src={previewUrl(tUrl)||tUrl} alt="" className="h-5 w-5 shrink-0 rounded-[4px] object-cover" />
                                           ) : (
                                             <Icon className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
                                           )}

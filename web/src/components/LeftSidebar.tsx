@@ -2,7 +2,7 @@ import {ChatSkills} from './ChatSkills'
 import {materialCard,linkedMaterials} from '../data/material'
 import {Gallery} from './Gallery'
 import {CanvasTabs} from './CanvasTabs'
-import {PreviewTile} from './PreviewTile'
+import {PreviewTile,previewUrl} from './PreviewTile'
 import {Shortcuts} from './Shortcuts';
 import {DownloadHistory} from './DownloadHistory';
 import {RecipeActions} from './LocalStudio';
@@ -891,7 +891,7 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
                       >
                         <div className="flex min-w-0 items-center gap-2.5">
                           {n.mediaUrl && n.kind === 'image' ? (
-                            <img src={n.mediaUrl} alt="" className="h-7 w-7 rounded-lg object-cover border border-white/10" />
+                            <img loading="lazy" decoding="async" src={previewUrl(n.mediaUrl)||n.mediaUrl} alt="" className="h-7 w-7 rounded-lg object-cover border border-white/10" />
                           ) : (
                             <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/[0.08] bg-white/[0.04]">
                               <Icon className="h-3.5 w-3.5 text-zinc-300" />
@@ -1159,7 +1159,7 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
                 {pinButton}
               </div>
 
-              {assetTab==='cloud'?<CloudAssets expanded={sidebarExpanded} toggle={()=>setSidebarExpanded(!sidebarExpanded)}/>:<>
+              {assetTab==='cloud'?<CloudAssets expanded={sidebarExpanded} setExpanded={setSidebarExpanded}/>:<>
               {/* Sub-header row: 本项目 | 全部项目   [上传] [筛选] [展开] */}
               <div className="relative flex items-center justify-between px-3.5 py-2.5 text-[12px]">
                 <div className="flex items-center gap-3.5">

@@ -1,6 +1,6 @@
 import {exactGroup,groupBox} from '../groupLayout'
 import {WireCurve,makeBezier} from './WireCurve'
-import {cloudMime,placeCloudAsset} from './CloudAssets'
+import {cloudMime,dropCloudAssets} from './CloudAssets'
 import {materialCard,materialInfo,materialMime} from '../data/material'
 import {mediaSize,sourceSize,imageResolution,videoResolution} from '../videoSize'
 import {alignCards} from '../geometry'
@@ -1042,7 +1042,7 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
       if((e.target as Element).closest('[data-sidebar-drawer],[data-sidebar-rail],[data-board]'))return
       let row
       try{row=JSON.parse(cloud)}catch{return}
-      if(typeof row?.id==='string')void placeCloudAsset(row.type,row.id,screenToWorld(e.clientX,e.clientY))
+      if(typeof row?.id==='string')dropCloudAssets(row.type,row.id,screenToWorld(e.clientX,e.clientY))
       return
     }
     const data=e.dataTransfer.getData(materialMime)

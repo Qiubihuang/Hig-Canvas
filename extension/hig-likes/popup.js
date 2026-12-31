@@ -1,6 +1,6 @@
 const input=document.querySelector('#auto')
 async function render(){
-  const {auto,status:s}=await chrome.storage.local.get(['auto','status'])
+  const {auto,status:s}=await chrome.storage.local.get({auto:true,status:null})
   input.checked=!!auto
   document.querySelector('#status').textContent=!s?'请打开官网素材页或图片、视频生成页':
     s.offline?'未连接画布，请启动本机服务':

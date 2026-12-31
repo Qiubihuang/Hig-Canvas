@@ -14,7 +14,7 @@ function trusted(value){
   }catch{return false}
 }
 const jobId=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i
-const hd=url=>'https://images.higgs.ai/?default=1&output=webp&url='+encodeURIComponent(url)+'&w=1920&q=85'
+const hd=(url,width=1920)=>'https://images.higgs.ai/?default=1&output=webp&url='+encodeURIComponent(url)+'&w='+width+'&q=85'
 function item(job,type){
   if(job.status!=='completed'||!trusted(job.result_url)||!/^[-\w]{1,128}$/.test(job.id))return
   const p=job.params||{}
@@ -149,6 +149,7 @@ export class CloudAssets{
       await this.liking.get(key)?.catch(()=>{})
       const previous=await this.cached(key)||{items:[]}
       const next=await change(previous)
+      if(next===previous)return
       const file=this.cachePath(key),tmp=file+'.'+randomUUID()+'.tmp'
       await mkdir(path.dirname(file),{recursive:true,mode:0o700})
       try{
@@ -161,19 +162,24 @@ export class CloudAssets{
     try{await task}finally{if(this.liking.get(key)===task)this.liking.delete(key)}
   }
   bridge=new Map()
-  async observe({records,auto=false,recognized,collection}){
-    if(!Array.isArray(records)||records.length>250)throw Error('Invalid records')
+  async observe({records,auto=false,recognized,collection,visible=[],manual=[],observedAt=Date.now()}){
+    if(!Array.isArray(records)||records.length>250||!Array.isArray(manual)||manual.length>100)throw Error('Invalid records')
     return this.scoped(async scope=>{
       const key=scope+'likes'
       const known=new Map()
       for(const kind of ['image','video','likes']){
         for(const row of (await this.cached(scope+kind))?.items||[])known.set(row.id,row)
       }
-      const matches=new Map()
+      const matches=new Map(),clicks=new Map(),controls=new Set(),ack=[]
+      const prior=(await this.cached(key))?.ops||{}
+      for(const r of manual){
+        if(jobId.test(r?.id)&&typeof r.liked==='boolean'&&Number.isSafeInteger(r.at)&&r.at>0&&r.at<=Date.now()+5000&&r.at>(clicks.get(r.id)?.at||0))clicks.set(r.id,r)
+      }
+      for(const r of records)if(r.control===true)controls.add(r.id)
       let remaining=4
-      for(const {id,liked} of records){
+      for(const {id,liked} of [...clicks.values(),...records]){
         if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)||typeof liked!=='boolean')continue
-        if(!known.has(id)&&liked&&remaining-- > 0){
+        if(!known.has(id)&&!prior[id]?.liked&&liked&&!(prior[id]?.liked===false&&!clicks.has(id))&&remaining-- > 0){
           const job=await this.hf.run(['generate','get',id,'--json']).catch(()=>null)
           if(job?.id===id){
             const type=/\.(mp4|webm|mov)(\?|$)/i.test(job.result_url)?'video':'image'
@@ -181,59 +187,80 @@ export class CloudAssets{
             if(row)known.set(id,row)
           }
         }
-        if(known.has(id))matches.set(id,liked)
+        if((known.has(id)||prior[id])&&!clicks.has(id))matches.set(id,liked)
       }
-      const changes=[...matches].filter(([id,liked])=>{
-        const row=known.get(id)
-        return liked?(!row.webLiked||row.pending):row.webLiked===true
-      })
-      if(changes.length)await this.updateLikes(scope,prev=>{
+      let changed=0
+      await this.updateLikes(scope,prev=>{
         const rows=new Map(prev.items.map(r=>[r.id,r]))
-        for(const [id,liked] of changes){
+        const ops={...prev.ops}
+        // Manual actions set intent. A scan can confirm it, never reverse it.
+        for(const [id,{liked,at}] of clicks){
           const row=rows.get(id)||known.get(id)
-          if(liked)rows.set(id,{...row,webLiked:true,pending:false,likedAt:row.likedAt||new Date().toISOString()})
-          else if(row.local||row.remote)rows.set(id,{...row,webLiked:false})
+          if(!row&&!ops[id]||liked&&!row&&!(ops[id]?.at>=at))continue
+          ack.push({id,at})
+          if(ops[id]?.at>=at)continue
+          ops[id]={at,liked,pending:false}
+          if(liked)rows.set(id,{...row,local:true,webLiked:true,pending:false,likedAt:new Date(at).toISOString()})
           else rows.delete(id)
+          changed++
         }
-        return {...prev,items:[...rows.values()]}
+        for(const [id,liked] of matches){
+          const row=rows.get(id)||known.get(id)
+          const op=ops[id]
+          if(op){
+            if(op.at>observedAt||!op.pending||op.liked!==liked)continue
+            ops[id]={...op,pending:false}
+          }else if(!row||(liked?row.webLiked&&!row.pending:!row.webLiked))continue
+          if(liked)rows.set(id,{...row,webLiked:true,pending:false,likedAt:row.likedAt||new Date().toISOString()})
+          else rows.delete(id)
+          changed++
+        }
+        return changed?{...prev,ops,items:[...rows.values()]}:prev
       })
       const entry=await this.cached(key)
-      const pending=(entry?.items||[]).filter(r=>r.local&&r.pending&&!r.remote&&!r.webLiked)
+      const pending=Object.entries(entry?.ops||{}).filter(([,op])=>op.pending).map(([id,op])=>({id,...op}))
+      for(const r of entry?.items||[])if(r.local&&r.pending&&!entry.ops?.[r.id])pending.push({id:r.id,liked:true,at:0})
+      const targets=auto===true?pending.filter(r=>r.at<=observedAt&&matches.has(r.id)&&matches.get(r.id)!==r.liked):[]
       const status={at:Date.now(),auto:auto===true,matched:matches.size,recognized:Number(recognized)||0,collection:collection===true}
       this.bridge.set(scope,status)
-      return {matched:matches.size,pending:pending.length,changed:changes.length,
-        apply:auto===true?pending.filter(r=>matches.get(r.id)===false).map(r=>r.id):[]}
+      return {matched:matches.size,pending:pending.length,changed,ack,
+        reveal:auto===true&&Array.isArray(visible)?pending.filter(r=>(!collection||!r.liked)&&!controls.has(r.id)&&visible.slice(0,250).includes(r.id)).map(r=>r.id):[],
+        actions:targets.filter(r=>controls.has(r.id)),
+        apply:targets.filter(r=>r.liked).map(r=>r.id)}
     })
   }
-  async likes({action,id,type,liked}){
+  async likes({action,id,type,liked,at=Date.now()}){
     return this.scoped(async scope=>{
       const key=scope+'likes'
       if(action==='set'){
-        if(!['image','video'].includes(type)||typeof liked!=='boolean')throw Error('无效素材')
+        if(!['image','video'].includes(type)||typeof liked!=='boolean'||!Number.isSafeInteger(at)||at<=0||at>Date.now()+5000)throw Error('无效素材')
         await this.updateLikes(scope,async prev=>{
+          if(prev.ops?.[id]?.at>=at)return prev
           const old=prev.items.find(r=>r.id===id)
           const row=old||(await this.cached(scope+type))?.items.find(r=>r.id===id)
           if(!row||row.type!==type)throw Error('请刷新生成记录后重试')
           const items=prev.items.filter(r=>r.id!==id)
-          if(liked||row.remote||row.webLiked)items.unshift({...row,local:liked,pending:liked&&!row.remote&&!row.webLiked,likedAt:new Date().toISOString()})
-          return {...prev,items}
+          if(liked)items.unshift({...row,local:true,pending:true,likedAt:new Date(at).toISOString()})
+          return {...prev,items,ops:{...prev.ops,[id]:{at,liked,pending:true}}}
         })
-        return {id,liked}
+        const {ops}=await this.cached(key)
+        const op=ops[id]
+        return {id,liked:op.liked,pending:op.pending,pendingRemovals:Object.values(ops).filter(o=>o.pending&&!o.liked).length}
       }
       if(action==='sync'){
         if(!this.syncing.has(key)){
           const job=this.projectLikes(scope).then(found=>this.updateLikes(scope,prev=>{
-            const items=prev.items.filter(r=>r.local||r.webLiked).map(r=>({...r,remote:found.has(r.id),pending:found.has(r.id)?false:r.pending}))
+            const items=prev.items.filter(r=>r.local||r.webLiked||prev.ops?.[r.id]?.liked).map(r=>({...r,remote:found.has(r.id),pending:prev.ops?.[r.id]?.pending??(found.has(r.id)?false:r.pending)}))
             const local=new Set(items.map(r=>r.id))
-            for(const r of found.values())if(!local.has(r.id))items.push({...r,remote:true,local:false})
-            return {items,synced:Date.now()}
+            for(const r of found.values())if(!local.has(r.id)&&prev.ops?.[r.id]?.liked!==false)items.push({...r,remote:true,local:false})
+            return {...prev,items,synced:Date.now()}
           })).finally(()=>this.syncing.delete(key))
           this.syncing.set(key,job)
         }
         await this.syncing.get(key)
       }
       const entry=await this.cached(key)||{items:[]}
-      return {items:await this.describe(entry.items),synced:entry.synced||0,bridge:this.bridge.get(scope)}
+      return {items:await this.describe(entry.items),pendingRemovals:Object.values(entry.ops||{}).filter(op=>op.pending&&!op.liked).length,synced:entry.synced||0,bridge:this.bridge.get(scope)}
     })
   }
   async list(type,count,refresh){
@@ -257,7 +284,7 @@ export class CloudAssets{
           ? hd(url)
           : undefined
         const reference=jobId.test(row.id)?'/media/hf-job-'+row.id+(row.type==='image'?'.webp':'.mp4'):undefined
-        return {...row,saved,reference,hdPreview,preview:saved?a.url:row.preview===url&&hdPreview?hdPreview:row.preview,resolution:row.resolution||a?.resolution}
+        return {...row,saved,reference,hdPreview,preview:saved?a.url:row.preview===url&&hdPreview?hd(url,320):row.preview,resolution:row.resolution||a?.resolution}
       }))
   }
   async findJob(scope,type,id){
@@ -395,7 +422,9 @@ export function installCloudAssets(app,hf,store,queue){
       const local=await cloud.localCopy(type,id)
       if(local){
         const file=store.resolveMediaPath(local.url)
-        return req.query.original==='1'?res.download(file):res.sendFile(file)
+        if(req.query.original==='1')return res.download(file)
+        if(type==='image'&&req.query.preview)return res.redirect(302,'/api/v2/preview?large='+ (req.query.preview==='large'?'1':'0') +'&url='+encodeURIComponent(local.url))
+        return res.sendFile(file)
       }
       if(req.query.original==='1'){
         const asset=await cloud.import(type,id)
@@ -403,7 +432,7 @@ export function installCloudAssets(app,hf,store,queue){
       }
       const row=await cloud.scoped(scope=>cloud.findJob(scope,type,id))
       if(!row)return res.sendStatus(404)
-      return res.redirect(302,type==='image'?hd(row.url):row.url)
+      return res.redirect(302,type==='image'?hd(row.url,req.query.preview==='small'?320:1920):row.url)
     }catch{res.sendStatus(404)}
   })
   app.post('/api/higgsfield/likes',async(req,res)=>{

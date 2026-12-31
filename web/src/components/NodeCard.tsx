@@ -94,7 +94,7 @@ export const NodeCard = React.memo(function NodeCard({
   const selectNodes = useStudioStore((s) => s.selectNodes);
   const setExpandedPanelNode = useStudioStore((s) => s.setExpandedPanelNode);
   const openCompareModal = useStudioStore((s) => s.openCompareModal);
-  const cloudImage=useCloudImage(node.mediaUrl)
+  const cloudImage=useCloudImage(node.kind==='image'?node.mediaUrl:undefined,Math.max(node.width,node.height))
   const openImagePreviewModal = useStudioStore((s) => s.openImagePreviewModal);
   const openVideoToolsModal = useStudioStore((s) => s.openVideoToolsModal);
   const comfyLoras = useStudioStore(s => node.kind === 'lora' ? s.comfy.availableModels?.loras : undefined);
@@ -514,13 +514,17 @@ export const NodeCard = React.memo(function NodeCard({
           >
             {node.mediaUrl ? (
               <>
-                <img loading="eager" decoding="async" src={cloudImage||previewUrl(node.mediaUrl,true)||node.mediaUrl} onError={e=>{if(e.currentTarget.getAttribute("src")!==node.mediaUrl)e.currentTarget.src=node.mediaUrl!}} alt={node.title} className="h-full w-full object-contain" draggable={false}
+                <img loading="eager" decoding="async" src={cloudImage} onError={e=>{
+                    const img=e.currentTarget
+                    const fallback=previewUrl(node.mediaUrl!)||node.mediaUrl!
+                    if(img.getAttribute('src')!==fallback)img.src=fallback
+                  }} alt={node.title} className="h-full w-full object-contain" draggable={false}
                   onLoad={e=>{
                     const {naturalWidth:w,naturalHeight:h}=e.currentTarget;
                     if(!w || !h) return;
                     const resolution=node.resolution||(!previewUrl(node.mediaUrl!,true)?w+'×'+h:undefined)
                     const dims=sourceSize(resolution)
-                    const size=dims&&Math.abs(dims.w/dims.h-w/h)<0.005?mediaSize(dims.w,dims.h):mediaSize(w,h)
+                    const size=dims&&(Math.abs(dims.w/dims.h-w/h)<0.005||Math.abs(dims.w*h/dims.h-w)<=1)?mediaSize(dims.w,dims.h):mediaSize(w,h)
                     if(size.width!==node.width||size.height!==node.height||resolution!==node.resolution)
                       updateNode(node.id,{...size,resolution})
                   }} />

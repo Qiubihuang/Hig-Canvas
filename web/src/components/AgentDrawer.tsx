@@ -2923,7 +2923,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                   <Workflow/><span>{wf.label}</span>
                 </span>)}
                 {agentAttachedAssets.map(a=><span key={'asset:'+a.id} className="agent-ref" title={a.name}>
-                  {a.type==='image'?<img src={a.url} alt=""/>:a.type==='video'?<video src={a.url} muted preload="metadata"/>:<FileText/>}
+                  {a.type==='image'?<img loading="lazy" decoding="async" src={previewUrl(a.url)||a.url} alt=""/>:a.type==='video'?<video src={a.url} muted preload="metadata"/>:<FileText/>}
                   <span>{a.name}</span>
                 </span>)}
                 {attachedDocs.map(d=><span key={'doc:'+d.id} className="agent-ref" title={d.filename}>
