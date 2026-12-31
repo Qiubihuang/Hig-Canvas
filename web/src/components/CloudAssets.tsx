@@ -8,8 +8,29 @@ import {useAssetView} from './useAssetView'
 import type {AssetItem,CanvasNode} from '../types/canvas'
 
 type Media='image'|'video'
-type Entry={webLiked?:boolean,pending?:boolean,local?:boolean,remote?:boolean,aspect?:CanvasNode["aspect"],resolution?:string,id:string,type:Media,name:string,model:string,prompt:string,preview:string,hdPreview?:string,saved:boolean,duration?:number,createdAt:string}
-type Listing={items:Entry[],more:boolean,count:number}
+type Entry={reference?:string,webLiked?:boolean,pending?:boolean,local?:boolean,remote?:boolean,aspect?:CanvasNode["aspect"],resolution?:string,id:string,type:Media,name:string,model:string,prompt:string,preview:string,hdPreview?:string,saved:boolean,duration?:number,createdAt:string}
+type Listing={items:Entry[],more:boolean,count:number,cached?:boolean}
+const cloudImages=new Map<string,{thumb:string,hd:string}>()
+
+export function useCloudImage(url?:string){
+  const image=url&&cloudImages.get(url)
+  const [decoded,setDecoded]=useState<{url:string,src:string}>()
+  useEffect(()=>{
+    if(!image||!url)return
+    let cancelled=false,src=''
+    void loadHdPreview(image.hd).then(async blob=>{
+      if(cancelled)return
+      src=URL.createObjectURL(blob)
+      const next=new Image()
+      next.src=src
+      await next.decode()
+      if(!cancelled)setDecoded({url,src})
+    }).catch(()=>{/* Keep the thumbnail when the CDN is unavailable. */})
+    return ()=>{cancelled=true;if(src)URL.revokeObjectURL(src)}
+  },[url,image])
+  return image&&(decoded?.url===url?decoded?.src:image.thumb)
+}
+const checkedThisPage=new Set<Media>()
 
 export function favoriteState(liked?:Pick<Entry,'local'|'remote'|'webLiked'>){
   const fromSite=!!(liked?.remote||liked?.webLiked)
@@ -61,15 +82,55 @@ export function placeCloudAsset(type:Media,id:string,at?:{x:number,y:number},row
   const y=at?.y??(window.innerHeight/2-s.panY)/s.zoom+(s.nodes.length%4)*24
   if(s.sidebarExpanded)s.setSidebarExpanded(false)
   const local=row.saved&&row.preview.startsWith('/media/')
-  if(type==='image'&&!local)previews.set(id,row.preview)
+  const mediaUrl=local?row.preview:row.reference
+  if(type==='image'&&!mediaUrl)previews.set(id,row.preview)
+  if(type==='image'&&!local&&mediaUrl&&row.hdPreview){
+    if(cloudImages.size>=300)cloudImages.delete(cloudImages.keys().next().value!)
+    cloudImages.set(mediaUrl,{thumb:row.preview,hd:row.hdPreview})
+  }
   const node=s.addNode(type,x-140,y-110,{
     title:(row.name||'Higgsfield').slice(0,30),prompt:row.prompt||'',modelPreset:row.model,
     aspect:row.aspect||'Auto',resolution:row.resolution,duration:row.duration,
     ...(type==='video'&&row.duration?{clipDuration:row.duration}:{}),
     ...emptyMediaSize(row.aspect),
-    ...(local?{mediaUrl:row.preview,status:'completed'}:{cloudImport:{id},status:'idle'})
+    ...(mediaUrl?{mediaUrl,status:'completed',progress:100}:{cloudImport:{id},status:'idle'})
   })
-  if(!local)void finishImport(node)
+  if(!mediaUrl)void finishImport(node)
+  else if(!local)void saveOffline(node).catch(()=>{/* The node offers retry on failure. */})
+}
+
+async function saveOffline(node:CanvasNode){
+  const ref=node.mediaUrl
+  const id=ref?.match(/^\/media\/hf-job-([a-f0-9-]{36})\.(webp|mp4)$/i)?.[1]
+  if(!id||!ref||(node.kind!=='image'&&node.kind!=='video'))return
+  const {projectId,activeCanvasId}=useStudioStore.getState()
+  const asset=await cacheCloudAsset(node.kind,id)
+  useStudioStore.setState(s=>{
+    if(s.projectId!==projectId)return s
+    const current=s.activeCanvasId===activeCanvasId
+    const nodes=current?s.nodes:s.canvases.find(c=>c.id===activeCanvasId)?.nodes
+    const target=nodes?.find(n=>n.id===node.id&&n.mediaUrl===ref)
+    if(!nodes||!target)return s
+    const next=nodes.map(n=>n!==target?n:{...n,mediaUrl:asset.url,resolution:asset.resolution||n.resolution})
+    return current?{nodes:next}:{canvases:s.canvases.map(c=>c.id===activeCanvasId?{...c,nodes:next}:c)}
+  })
+}
+
+export function OfflineCopy({node}:{node:CanvasNode}){
+  const [failed,setFailed]=useState(false)
+  const [attempt,retry]=useState(0)
+  useEffect(()=>{
+    let live=true
+    const run=()=>{
+      setFailed(false)
+      void saveOffline(node).catch(()=>{if(live)setFailed(true)})
+    }
+    run()
+    window.addEventListener('online',run)
+    return ()=>{live=false;window.removeEventListener('online',run)}
+  },[node.id,node.mediaUrl,attempt])
+  return failed?<button type="button" className="absolute bottom-2 left-2 rounded-md bg-black/70 px-2 py-1 text-xs text-white"
+    onMouseDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();retry(n=>n+1)}}>离线保存失败 · 重试</button>:null
 }
 
 async function finishImport(node:CanvasNode){
@@ -150,9 +211,9 @@ export function loadHdPreview(url:string){
 function LikeButton({liked,saving,toggle,overlay=false}:{liked?:Entry,saving:boolean,toggle:()=>void,overlay?:boolean}){
   const {filled,action}=favoriteState(liked)
   return <button type="button" aria-pressed={filled} aria-label={action} title={action} disabled={saving}
-    onClick={toggle} className={'cloud-like grid h-8 w-8 shrink-0 place-items-center rounded-full text-white transition-colors focus-visible:opacity-100 '+
+    onClick={toggle} className={'cloud-like grid h-7 w-7 shrink-0 place-items-center rounded-full text-white transition-colors focus-visible:opacity-100 '+
       (overlay?'bg-white/10 hover:bg-white/20':'absolute right-2 top-2 bg-black/60 '+(filled?'':'opacity-70 group-hover:opacity-100'))}>
-    {saving?<Loader2 size={14} className="animate-spin"/>:<Heart size={17} fill={filled?'currentColor':'none'}/>}
+    {saving?<Loader2 size={14} className="animate-spin"/>:<Heart size={16} fill={filled?'currentColor':'none'}/>}
   </button>
 }
 
@@ -225,15 +286,15 @@ function CloudPreview({row,close,drawer,liked,saving,toggle}:{row:Entry,close:()
     onMouseDown={e=>e.stopPropagation()} onWheel={e=>e.stopPropagation()}>
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-2 px-3 py-3 text-xs">
-        <span className="min-w-0 truncate">{row.name}</span>
-        <span className="mr-auto text-zinc-400">{row.resolution}</span>
-        {error?<button onClick={()=>{playing.current=false;retry(n=>n+1)}}>{error} · 重试</button>
-          :busy&&<span role="status" className="flex items-center gap-2 text-zinc-400"><Loader2 size={13} className="animate-spin"/>{video?'缓存中':hd?'加载高清预览':'加载原图'}</span>}
         <LikeButton liked={liked} saving={saving} toggle={toggle} overlay/>
         <button type="button" disabled={active.has(row.id)} onClick={()=>{placeCloudAsset(row.type,row.id,undefined,row);close()}}
           className="flex h-8 shrink-0 items-center gap-1 rounded-lg bg-white/10 px-2.5 hover:bg-white/20 disabled:opacity-50">
           <Plus size={15}/>添加到画布
         </button>
+        <span className="ml-2 min-w-0 truncate">{row.name}</span>
+        <span className="mr-auto truncate text-zinc-400">{row.resolution}</span>
+        {error?<button onClick={()=>{playing.current=false;retry(n=>n+1)}}>{error} · 重试</button>
+          :busy&&<span role="status" className="flex items-center gap-2 text-zinc-400"><Loader2 size={13} className="animate-spin"/>{video?'缓存中':hd?'加载高清预览':'加载原图'}</span>}
         <button aria-label="关闭预览" onClick={close} className="rounded-lg p-2 hover:bg-white/10"><X size={17}/></button>
       </div>
       <div className="min-h-0 flex-1">
@@ -327,22 +388,33 @@ export function CloudAssets({expanded,toggle}:{expanded:boolean,toggle:()=>void}
   const [query,setQuery]=useState('')
   const [list,setList]=useState<Listing>()
   const [loading,setLoading]=useState(false)
+  const [checking,setChecking]=useState(false)
   const [error,setError]=useState('')
   const [,redraw]=useState(0)
   const controller=useRef<AbortController>()
   async function load(count=24,refresh=false){
+    if(type==='likes')return
     controller.current?.abort()
     const c=new AbortController()
     controller.current=c
-    setLoading(true);setError('')
+    setLoading(true);setChecking(false);setError('')
     try{
       const result=await request<Listing>({type,count,refresh},c.signal)
-      if(!c.signal.aborted)setList(result)
+      if(c.signal.aborted)return
+      setList(result)
+      if(!result.cached)checkedThisPage.add(type)
+      if(!refresh&&count===24&&!checkedThisPage.has(type)){
+        setLoading(false);setChecking(true)
+        const latest=await request<Listing>({type,count,refresh:true},c.signal)
+        if(c.signal.aborted)return
+        checkedThisPage.add(type)
+        setList(latest)
+      }
     }catch(e){if(!c.signal.aborted)setError(e instanceof Error?e.message:'加载失败')}
-    finally{if(!c.signal.aborted)setLoading(false)}
+    finally{if(!c.signal.aborted){setLoading(false);setChecking(false)}}
   }
   useEffect(()=>{
-    setList(undefined);setQuery('');setError('');setLoading(false)
+    setList(undefined);setQuery('');setError('');setLoading(false);setChecking(false)
     if(type!=='likes')void load()
     const update=(event:Event)=>{
       redraw(n=>n+1)
@@ -403,7 +475,7 @@ export function CloudAssets({expanded,toggle}:{expanded:boolean,toggle:()=>void}
       </button>
       <button className="ml-auto hover:text-white" title={type==='likes'?'同步官网项目喜爱':'刷新生成记录'} disabled={loading||(type==='likes'&&syncing)}
         onClick={()=>{if(type!=='likes')void load(list?.count,true);if(!syncing)void readLikes(true)}}>
-        <RefreshCw size={14} className={loading||(type==='likes'&&syncing)?'animate-spin':''}/>
+        <RefreshCw size={14} className={loading||checking||(type==='likes'&&syncing)?'animate-spin':''}/>
       </button>
       <button title={expanded?'收起':'展开'} onClick={toggle}><Expand size={15}/></button>
     </div>

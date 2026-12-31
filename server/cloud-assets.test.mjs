@@ -6,6 +6,30 @@ import path from 'node:path'
 import {createHash} from 'node:crypto'
 import sharp from 'sharp'
 import {CloudAssets} from './src/cloudAssets.js'
+import {Higgsfield} from './src/higgsfield.js'
+
+test('cloud nodes pass job IDs for cost and creation without downloading or uploading',async t=>{
+  const s=await fixture(t)
+  const id='12345678-1234-1234-1234-123456789abc'
+  s.rows[0].id=id
+  const [row]=(await s.list()).items
+  const hf=new Higgsfield(s.cloud.store)
+  hf.catalog=[{kind:'image',id:'nano_banana_2'}]
+  hf.cloudAssets=s.cloud
+  hf.mediaReuse.scope=async()=>s.id
+  hf.schema=async()=>({params:[{name:'image_references'},{name:'prompt'}]})
+  const calls=[]
+  hf.run=async args=>{calls.push(args);return {credits:2}}
+  const spec={kind:'image',modelPreset:'nano_banana_2',prompt:'test',refImageUrls:[row.reference]}
+  await hf.estimate(spec)
+  await hf.mediaReuse.run(await hf.parameters(hf.compile(spec).prompt))
+  assert.deepEqual(calls.map(a=>a.slice(0,2)),[['generate','cost'],['generate','create']])
+  for(const args of calls)assert.equal(args[args.indexOf('--image-references')+1],id)
+  s.id='another'
+  await assert.rejects(hf.estimate(spec),/工作区/)
+  assert.equal(s.downloads,0)
+  assert.equal(calls.length,2)
+})
 
 async function fixture(t,type='image'){
   const dir=await mkdtemp(path.join(os.tmpdir(),'cloud-assets-'))
@@ -42,6 +66,16 @@ test('HD preview wraps the original, preserves the thumbnail and never imports a
   assert.equal(row.hdPreview,'https://images.higgs.ai/?default=1&output=webp&url=https%3A%2F%2Ftest.cloudfront.net%2Fa&w=1920&q=85')
   assert.equal(s.downloads,0)
   assert.equal(s.assets.length,0)
+})
+for(const type of ['image','video'])test(type+' offline copy survives restart without network or account lookup',async t=>{
+  const s=await fixture(t,type)
+  const id='12345678-1234-1234-1234-123456789abc'
+  s.rows[0].id=id
+  await s.list()
+  const saved=await s.import(id)
+  const offline=new CloudAssets({},s.cloud.store,{jobs:[]},()=>assert.fail('offline'))
+  assert.equal((await offline.import(type,id)).url,saved.url)
+  assert.equal(s.downloads,1)
 })
 for(const type of ['image','video'])test(type+' imports retain prompt, coalesce requests, reuse and recover missing files',async t=>{
   const s=await fixture(t,type)
@@ -102,12 +136,14 @@ test('history survives service restarts and concurrent readers share one query',
   const s=await fixture(t)
   const {hf,store,queue}=s.cloud
   store.dataDir=s.dir
-  await Promise.all([s.list(),s.list(),s.list()])
+  const initial=await Promise.all([s.list(),s.list(),s.list()])
+  assert.ok(initial.every(r=>!r.cached))
   assert.equal(s.lists,1)
   s.cloud=new CloudAssets(hf,store,queue)
+  assert.equal((await s.list()).cached,true)
   assert.equal((await s.list()).items[0].id,'job1')
   assert.equal(s.lists,1)
-  await s.cloud.list('image',24,true)
+  assert.equal((await s.cloud.list('image',24,true)).cached,false)
   assert.equal(s.lists,2)
   s.id='account2'
   s.rows=[]

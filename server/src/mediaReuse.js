@@ -110,14 +110,23 @@ export class MediaReuse {
   async submit(args,refs,timeout){
     const scope=await this.scope()
     const bound=[...args]
-    await Promise.all(refs.map(async r=>{bound[r.index]=await this.resolve(scope,r.file)}))
+    await Promise.all(refs.map(async r=>{
+      if(typeof r.file==='object'){
+        const {job,type,file}=r.file
+        const row=uuid.test(job)&&await this.hf.cloudAssets.findJob(scope,type,job).catch(()=>null)
+        r.file=file
+        if(row){bound[r.index]=job;return}
+        if(!file)throw Error('当前工作区找不到这份云端素材，请检查账号或刷新 Hig 云端')
+      }
+      bound[r.index]=await this.resolve(scope,r.file)
+    }))
     try{return await this.hf.run(bound,timeout)}catch(err){
       // Never retry a possibly accepted paid job on timeout or ambiguous failure.
       const msg=String(err.message)
       if(!/\b(?:upload|media|asset|reference)(?:[_ -]id)?[ _:-]+(?:not[ _]found|expired|deleted|does not exist)\b/i.test(msg))throw err
       const stale=refs.filter(r=>msg.includes(bound[r.index]))
       if(!stale.length&&refs.length===1)stale.push(refs[0])
-      if(!stale.length)throw err
+      if(!stale.length||stale.some(r=>!r.file))throw err
       await Promise.all(stale.map(async r=>{bound[r.index]=await this.resolve(scope,r.file,bound[r.index])}))
       return this.hf.run(bound,timeout)
     }

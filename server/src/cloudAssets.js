@@ -13,6 +13,8 @@ function trusted(value){
       /^(?:[a-z0-9-]+\.)+(?:cloudfront\.net|higgsfield\.ai|higgsfield\.me)$/i.test(u.hostname)
   }catch{return false}
 }
+const jobId=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i
+const hd=url=>'https://images.higgs.ai/?default=1&output=webp&url='+encodeURIComponent(url)+'&w=1920&q=85'
 function item(job,type){
   if(job.status!=='completed'||!trusted(job.result_url)||!/^[-\w]{1,128}$/.test(job.id))return
   const p=job.params||{}
@@ -236,8 +238,10 @@ export class CloudAssets{
   }
   async list(type,count,refresh){
     return this.scoped(async scope=>{
-      const entry=await this.history(scope+type,type,count,refresh)
-      return {items:await this.describe(entry.items),more:entry.more&&entry.count<200,count:entry.count}
+      const key=scope+type
+      const previous=!refresh&&await this.cached(key)
+      const entry=await this.history(key,type,count,refresh)
+      return {cached:entry===previous,items:await this.describe(entry.items),more:entry.more&&entry.count<200,count:entry.count}
     })
   }
   async describe(rows){
@@ -250,15 +254,38 @@ export class CloudAssets{
         const a=local.get(row.id)
         const saved=!!a&&!!await sizeOf(this.store.resolveMediaPath(a.url))
         const hdPreview=!saved&&row.type==='image'&&trusted(url)
-          ? 'https://images.higgs.ai/?default=1&output=webp&url='+encodeURIComponent(url)+'&w=1920&q=85'
+          ? hd(url)
           : undefined
-        return {...row,saved,hdPreview,preview:saved?a.url:row.preview===url&&hdPreview?hdPreview:row.preview,resolution:row.resolution||a?.resolution}
+        const reference=jobId.test(row.id)?'/media/hf-job-'+row.id+(row.type==='image'?'.webp':'.mp4'):undefined
+        return {...row,saved,reference,hdPreview,preview:saved?a.url:row.preview===url&&hdPreview?hdPreview:row.preview,resolution:row.resolution||a?.resolution}
       }))
   }
+  async findJob(scope,type,id){
+    if(!jobId.test(id))return
+    for(const kind of [type,'likes']){
+      const known=(await this.cached(scope+kind))?.items.find(r=>r.id===id&&r.type===type)
+      if(known)return known
+    }
+    // Older canvas references can outlive the recent history window.
+    const job=await this.hf.run(['generate','get',id,'--json'])
+    if(job?.id!==id||(/\.(mp4|webm|mov)(\?|$)/i.test(job.result_url)?'video':'image')!==type)return
+    return item(job,type)
+  }
+  async localCopy(type,id){
+    for(const a of this.store.listAssets()){
+      if(a.type===type&&(a.hfJobId===id||a.cloudAliases?.includes(id))&&await sizeOf(this.store.resolveMediaPath(a.url)))return a
+    }
+  }
   async import(type,id){
+    // A refresh may have interrupted the client after the server saved the file.
+    // Recover by job ID even when account/workspace lookups are offline.
+    if(jobId.test(id)){
+      const local=await this.localCopy(type,id)
+      if(local)return local
+    }
     return this.scoped(async scope=>{
       const match=r=>r.id===id&&r.type===type
-      const row=(await this.cached(scope+type))?.items.find(match)||(await this.cached(scope+'likes'))?.items.find(match)
+      const row=(await this.cached(scope+type))?.items.find(match)||(await this.cached(scope+'likes'))?.items.find(match)||await this.findJob(scope,type,id)
       if(!row)throw Error('请刷新当前工作区的生成记录后重试')
       const key=scope+type+id
       if(this.pending.has(key))return this.pending.get(key)
@@ -359,6 +386,26 @@ export class CloudAssets{
 
 export function installCloudAssets(app,hf,store,queue){
   const cloud=new CloudAssets(hf,store,queue)
+  hf.cloudAssets=cloud
+  app.get(/^\/media\/hf-job-([a-f0-9-]{36})\.(webp|mp4)$/i,async(req,res)=>{
+    const id=req.params[0],type=req.params[1]==='webp'?'image':'video'
+    if(!jobId.test(id))return res.sendStatus(404)
+    res.set('Cache-Control','private, no-store')
+    try{
+      const local=await cloud.localCopy(type,id)
+      if(local){
+        const file=store.resolveMediaPath(local.url)
+        return req.query.original==='1'?res.download(file):res.sendFile(file)
+      }
+      if(req.query.original==='1'){
+        const asset=await cloud.import(type,id)
+        return res.download(store.resolveMediaPath(asset.url))
+      }
+      const row=await cloud.scoped(scope=>cloud.findJob(scope,type,id))
+      if(!row)return res.sendStatus(404)
+      return res.redirect(302,type==='image'?hd(row.url):row.url)
+    }catch{res.sendStatus(404)}
+  })
   app.post('/api/higgsfield/likes',async(req,res)=>{
     if(req.get('X-Hig-Assets')!=='1'||!req.is('application/json'))return res.sendStatus(403)
     if(!['read','set','sync'].includes(req.body?.action))return res.sendStatus(400)

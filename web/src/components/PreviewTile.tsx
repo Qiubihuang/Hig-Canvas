@@ -1,6 +1,11 @@
 import { useState } from 'react';
 
+export function originalUrl(url:string){
+  return url.startsWith('/media/hf-job-')?url+'?original=1':url
+}
+
 export function previewUrl(url: string, large = false) {
+  if(url.startsWith('/media/hf-job-'))return url.endsWith('.webp')?url:undefined
   return /^\/(media|exports)\/[^/]+\.(png|jpe?g|webp|avif|gif|mp4|webm|mov|mkv|m4v)$/i.test(url)
     ? '/api/v2/preview?url=' + encodeURIComponent(url) + (large ? '&large=1' : '')
     : undefined;

@@ -1,9 +1,9 @@
-import {ImportSurface} from './CloudAssets'
+import {ImportSurface,OfflineCopy,useCloudImage} from './CloudAssets'
 import {ExpandableText} from './ExpandableText'
 import {SkillNode} from './SkillNode'
 import {MaterialCard,MaterialIcon} from './MaterialCard'
 import {emptyMediaSize,mediaSize,sourceSize,videoSize} from '../videoSize'
-import {previewUrl} from './PreviewTile'
+import {previewUrl,originalUrl} from './PreviewTile'
 import { PreviewFrame } from './LocalStudio';
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -94,6 +94,7 @@ export const NodeCard = React.memo(function NodeCard({
   const selectNodes = useStudioStore((s) => s.selectNodes);
   const setExpandedPanelNode = useStudioStore((s) => s.setExpandedPanelNode);
   const openCompareModal = useStudioStore((s) => s.openCompareModal);
+  const cloudImage=useCloudImage(node.mediaUrl)
   const openImagePreviewModal = useStudioStore((s) => s.openImagePreviewModal);
   const openVideoToolsModal = useStudioStore((s) => s.openVideoToolsModal);
   const comfyLoras = useStudioStore(s => node.kind === 'lora' ? s.comfy.availableModels?.loras : undefined);
@@ -388,7 +389,7 @@ export const NodeCard = React.memo(function NodeCard({
                     <Scissors className="h-2.5 w-2.5" /> 拉片/裁切
                   </button>
                   <a
-                    href={node.mediaUrl}
+                    href={originalUrl(node.mediaUrl)}
                     download
                     onClick={(e) => e.stopPropagation()}
                     title="直接下载该视频 MP4"
@@ -513,7 +514,7 @@ export const NodeCard = React.memo(function NodeCard({
           >
             {node.mediaUrl ? (
               <>
-                <img loading="eager" decoding="async" src={previewUrl(node.mediaUrl,true)||node.mediaUrl} onError={e=>{if(e.currentTarget.getAttribute("src")!==node.mediaUrl)e.currentTarget.src=node.mediaUrl!}} alt={node.title} className="h-full w-full object-contain" draggable={false}
+                <img loading="eager" decoding="async" src={cloudImage||previewUrl(node.mediaUrl,true)||node.mediaUrl} onError={e=>{if(e.currentTarget.getAttribute("src")!==node.mediaUrl)e.currentTarget.src=node.mediaUrl!}} alt={node.title} className="h-full w-full object-contain" draggable={false}
                   onLoad={e=>{
                     const {naturalWidth:w,naturalHeight:h}=e.currentTarget;
                     if(!w || !h) return;
@@ -554,7 +555,7 @@ export const NodeCard = React.memo(function NodeCard({
                   </button>
 
                   <a
-                    href={node.mediaUrl}
+                    href={originalUrl(node.mediaUrl)}
                     download
                     onClick={(e) => e.stopPropagation()}
                     title="直接下载高清图片"
@@ -1173,6 +1174,7 @@ export const NodeCard = React.memo(function NodeCard({
         })()}
 
         {node.cloudImport&&!node.mediaUrl&&<ImportSurface node={node}/>}
+        {node.mediaUrl?.startsWith('/media/hf-job-')&&<OfflineCopy node={node}/>}
         {(node.status === 'running' || node.status === 'queued') && (
           <div className="generation-surface">
             {node.status === 'running' && node.progress !== 90 && <PreviewFrame id={node.id}/>}

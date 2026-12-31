@@ -1,3 +1,4 @@
+import {originalUrl} from './PreviewTile'
 import {layouts,skin,recipes,currentRecipe} from '../data/imageRecipes'
 import {recipeDefaults} from '../data/nodeDefaults'
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react'
@@ -143,7 +144,7 @@ export function ImageActions({node,x,y}:{node:CanvasNode,x:number,y:number}){
    <button aria-expanded={menu==='更多'} onClick={e=>locate(e.currentTarget,'更多')}>更多<ChevronDown/></button><b/>
    <button title="顺时针旋转" onClick={()=>run('旋转')}><RotateCw/></button>
    <button title="标注" onClick={()=>run('标注')}><PenLine/></button>
-   <a title="下载原图" href={url} download><Download/></a>
+   <a title="下载原图" href={originalUrl(url)} download><Download/></a>
    <button title="放大预览" onClick={()=>{show('');state().openImagePreviewModal({url,title:node.title})}}><Maximize2/></button>
   </div>
   {menu&&<div ref={popup} className="ia-pop" style={{left:pos.left,top:pos.top}}>

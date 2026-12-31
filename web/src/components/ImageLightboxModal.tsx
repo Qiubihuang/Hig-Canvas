@@ -1,3 +1,4 @@
+import {originalUrl} from './PreviewTile'
 import React, { useEffect, useRef, useState } from 'react';
 import { X, ZoomIn, ZoomOut, RotateCcw, Download } from 'lucide-react';
 import { useStudioStore } from '../store/studioStore';
@@ -129,7 +130,7 @@ export const ImageLightboxModal: React.FC = () => {
             <span>复位</span>
           </button>
           <a
-            href={modal.url}
+            href={originalUrl(modal.url)}
             download
             className="flex h-8 items-center gap-1 rounded-lg border border-ui-400/35 bg-ui-500/15 px-2.5 text-[11.5px] text-ui-200 hover:bg-ui-500/25"
           >
