@@ -1,4 +1,4 @@
-import {useImageProvider,guidedPrompt} from './imageProvider'
+import {useImageProvider,useChatImageOptions,guidedPrompt} from './imageProvider'
 import {observeIdle} from './idle'
 import {rememberSettings,readSettings} from '../data/nodeDefaults'
 import {emptyMediaSize} from '../videoSize'
@@ -1539,6 +1539,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         mode: isVideo ? node.videoMode || 't2v' : node.imageMode?.startsWith('upscale_') ? node.imageMode : firstFrameUrl || lastFrameUrl || refImageUrls.length ? 'edit' : 't2i',
         refVideoUrl:upNodes.find(n=>n.kind==='video'&&n.mediaUrl)?.mediaUrl,
         ...generationSettings(node,preset,defaultSteps),
+        ...(!isVideo&&provider==='chatgpt'&&!node.imageMode?.startsWith('upscale_')?{resolution:useChatImageOptions.getState().resolution}:{}),
         sourceMediaUrl: !isVideo && node.imageMode?.startsWith('upscale_')
           ? refImageUrls[0] || firstFrameUrl || node.sourceMediaUrl || node.mediaUrl || undefined
           : node.mediaUrl || firstFrameUrl,

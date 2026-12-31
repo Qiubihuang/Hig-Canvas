@@ -1,4 +1,4 @@
-import {useImageProvider,useImageDetail,guidedPrompt} from '../store/imageProvider'
+import {useImageProvider,useChatImageOptions,guidedPrompt} from '../store/imageProvider'
 import {previewUrl} from './PreviewTile'
 import {useFilmGuide} from '../store/filmGuide'
 import {library,saveLibrary,type Template} from '../data/imageRecipes'
@@ -261,7 +261,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
   const version=selectedVersion(activeModel,node.hfOptions?.[activeModel.id])
   const activeMode = isVideo ? (node.videoMode || 't2v') : (node.imageMode || 't2i');
   const isUpscaleMode = activeMode === 'upscale_relayvsr' || activeMode === 'upscale_seedvr2' || activeMode === 'upscale_kandinsky';
-  const {detail,background}=useImageDetail()
+  const {resolution:chatResolution,background}=useChatImageOptions()
   const provider=useImageProvider(s=>s.provider)
   const chatImage=provider==='chatgpt'&&!isVideo&&!isUpscaleMode
   const info=useHiggsFields(chatImage?'':activeModel.id,catalog)
@@ -837,6 +837,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
 
       const items = targets.map((t, i) => ({
         ...basePayload,
+        ...(chatImage?{resolution:chatResolution}:{}),
         prompt:chatImage?guidedPrompt(basePayload.prompt):basePayload.prompt,
         imageProvider:chatImage?'chatgpt':'hig',
         nodeId: t.nodeId,
@@ -932,7 +933,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
     {expanded&&<div className="fixed inset-0 expansion-shade" data-keep-agent=""
       onMouseDown={e=>e.stopPropagation()} onClick={editor.toggle}/>}
     <div data-keep-agent={expanded||undefined}
-      data-studio-editor="" data-recipe={node.imageRecipe?true:undefined} data-history-node={node.id} data-embedded={embedded||undefined}
+      data-studio-editor="" data-menu-open={!!(openMenu || openPresetCat || mentionQuery !== null) || undefined} data-recipe={node.imageRecipe?true:undefined} data-history-node={node.id} data-embedded={embedded||undefined}
       ref={editor.ref} data-open-editor={expanded||undefined} style={embedded&&!expanded?undefined:editor.style}
       className="fixed z-[39] flex flex-col gap-2"
       onMouseDown={(e) => e.stopPropagation()}
@@ -1764,7 +1765,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
                 ref={paramButton} aria-expanded={openMenu==='params'} onClick={() => toggleMenu('params')}
                 className="flex h-8 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/[0.08] bg-white/[0.04] px-2.5 text-[11.5px] text-zinc-200 hover:bg-white/[0.09]"
               >
-                <AspectGlyph ratio={node.aspect||'16:9'}/><span>{node.aspect || '16:9'}</span>{chatImage&&<span className="text-zinc-400">{detail}{background==='透明背景'?' · 透明':background==='保留背景'?' · 保留背景':''}</span>}{!chatImage&&quality&&<span>{qualityName(String(quality))}</span>}
+                <AspectGlyph ratio={node.aspect||'16:9'}/><span>{node.aspect || '16:9'}</span>{chatImage&&<span className="text-zinc-400">{chatResolution}{background==='透明背景'?' · 透明':background==='保留背景'?' · 保留背景':''}</span>}{!chatImage&&quality&&<span>{qualityName(String(quality))}</span>}
                 {!chatImage&&<><span className="text-zinc-600">·</span>
                 <span>{node.resolutionTier || (isVideo ? '720P' : '1K')}</span></>}
                 {isVideo && (
@@ -1790,8 +1791,8 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
                 <div className="hf-popup" style={{
                   left:Math.max(8,Math.min(anchor.left,viewport.w-348)),
                   ...(anchor.top>=viewport.h-anchor.bottom
-                    ?{bottom:viewport.h-anchor.top+6,maxHeight:anchor.top-12}
-                    :{top:anchor.bottom+6,maxHeight:viewport.h-anchor.bottom-12})
+                    ?{bottom:viewport.h-anchor.top+6,maxHeight:anchor.top-14}
+                    :{top:anchor.bottom+6,maxHeight:viewport.h-anchor.bottom-14})
                 }} onWheel={e=>e.stopPropagation()}>
                   <HiggsParams chatImage={chatImage} key={activeModel.id} node={node} model={activeModel.id} info={info} update={patch=>updateNode(node.id,patch)}/>
                 </div>

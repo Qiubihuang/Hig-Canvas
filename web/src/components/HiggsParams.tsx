@@ -1,4 +1,4 @@
-import {backgroundHints,detailHints,useImageDetail} from '../store/imageProvider'
+import {backgroundHints,useChatImageOptions} from '../store/imageProvider'
 import React,{useState,useEffect} from 'react'
 import type {CanvasNode} from '../types/canvas'
 
@@ -27,7 +27,7 @@ export function useHiggsFields(model:string,revision:unknown){
  return {fields:state.model===model?state.fields:undefined,error:state.model===model?state.error:'',retry:()=>setRetry(n=>n+1)}
 }
 export function HiggsParams({chatImage,node,model,info,update}:{chatImage?:boolean,node:CanvasNode,model:string,info:ReturnType<typeof useHiggsFields>,update:(patch:Partial<CanvasNode>)=>void}){
- const guidance=useImageDetail()
+ const guidance=useChatImageOptions()
  const [more,setMore]=useState(false)
  if(!chatImage&&!info.fields)return info.error?<button onClick={info.retry}>{info.error} · 点击重试</button>:<div>读取模型参数…</div>
  const list=info.fields||[]
@@ -77,8 +77,8 @@ export function HiggsParams({chatImage,node,model,info,update}:{chatImage?:boole
    return select(labels[key],f.enum,value,v=>change(key,v))
  }
  if(chatImage)return <>
-   {select('画质引导',Object.keys(detailHints),guidance.detail,guidance.select)}
-   <p className="text-[11px] leading-5 text-zinc-400">附加提示词 · {detailHints[guidance.detail]}</p>
+   {select('目标分辨率',['1K','2K'],guidance.resolution,guidance.select)}
+   <p className="text-[11px] leading-5 text-zinc-400">实际尺寸由 ChatGPT 决定</p>
    {select('比例',['Auto','1:1','16:9','9:16','3:4','4:3','3:2','2:3','5:4','21:9','27:16','16:27','9:8','8:9','4:5','9:21','2:1','1:2','3:1','1:3'],node.aspect||'16:9',aspect=>update({aspect}))}
    {select('背景',Object.keys(backgroundHints),guidance.background,guidance.setBackground)}
    {backgroundHints[guidance.background]&&<p className="text-[11px] leading-5 text-zinc-400">{backgroundHints[guidance.background]}</p>}
