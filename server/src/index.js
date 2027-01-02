@@ -35,6 +35,7 @@ import { getHardwareTelemetry, scanDuplicateModels, removeVerifiedDuplicates } f
 import { Higgsfield, advancedField } from './higgsfield.js';
 import { AssetStore } from './assetStore.js';
 import {uploadName} from './uploadNames.js'
+import {optimizeCanvasUpload} from './canvasPng.js'
 import {
   CustomWorkflowStore,
   analyzeComfyApiWorkflow,
@@ -739,6 +740,9 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
       peaks = await computeWaveformPeaks(req.file.path, 140);
     }
 
+    if (req.body?.canvasPng === '1' && mime === 'image/png' && ext === '.png') {
+      await optimizeCanvasUpload(req.file);
+    }
     const asset = await importOnce(assetStore,req.file,{
       name: uploadName(req.file.originalname),
       type,

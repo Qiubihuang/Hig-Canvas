@@ -38,7 +38,8 @@ const state=useStudioStore.getState
 
 export async function uploadCanvas(canvas:HTMLCanvasElement,index:number,projectName:string){
   const blob=await new Promise<Blob>((ok,no)=>canvas.toBlob(b=>b?ok(b):no(Error('图片导出失败')),'image/png'))
-  const {asset}=await api.uploadFile(new File([blob],'image-'+Date.now()+'-'+index+'.png',{type:'image/png'}),projectName)
+  const file=new File([blob],'image-'+Date.now()+'-'+index+'.png',{type:'image/png'})
+  const {asset}=await api.uploadFile(file,projectName,{canvasPng:true})
   return {mediaUrl:asset.url,modelPreset:'',resolution:canvas.width+'×'+canvas.height,...mediaSize(canvas.width,canvas.height)}
 }
 

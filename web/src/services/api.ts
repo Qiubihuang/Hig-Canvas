@@ -158,9 +158,10 @@ export const api = {
       body: JSON.stringify({ steps }),
     }),
 
-  uploadFile: async (file: File, projectName?: string) => {
+  uploadFile: async (file: File, projectName?: string, options?: { canvasPng?: boolean }) => {
     const form = new FormData();
     form.append('file', file);
+    if (options?.canvasPng) form.append('canvasPng', '1');
     if (projectName) form.append('projectName', projectName);
     const res = await fetch('/api/upload', { method: 'POST', body: form });
     const data = await res.json();
