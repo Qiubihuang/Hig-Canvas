@@ -1,5 +1,30 @@
 import type {QueueJobItem as Job} from './types/canvas'
 
+// Time from submission to an actual image signal, excluding queueing, upload,
+// manual collection, download and disk writes. Prefer like-for-like requests.
+export function doubaoDuration(jobs:Job[],current:Job){
+  const samples:number[]=[],same:number[]=[]
+  for(let i=jobs.length-1;i>=0 && same.length<12;i--){
+    const j=jobs[i],t=j.doubaoTiming
+    if(j.status!=='completed'||t?.submitted==null||j.id===current.id)continue
+    const end=t.cardReady??t.finished
+    if(end==null||end<=t.submitted||!Number.isFinite(end))continue
+    const duration=end-t.submitted
+    if(samples.length<12)samples.push(duration)
+    if((t.attach!=null)===(current.doubaoTiming?.attach!=null))same.push(duration)
+  }
+  const recent=same.length>=3?same:samples
+  if(!recent.length)return 40000
+  recent.sort((a,b)=>a-b)
+  const values=recent.length>=5?recent.slice(1,-1):recent
+  return values.reduce((a,b)=>a+b,0)/values.length
+}
+
+export function doubaoPercent(elapsedMs:number,meanMs:number){
+  const x=Math.max(0,elapsedMs)/Math.max(1,meanMs)
+  return Math.max(1,Math.min(95,Math.round(x<=1?85*x:85+10*(1-Math.exp(-3*(x-1))))))
+}
+
 function medianOf(sorted:number[]){
   if(!sorted.length)return 0
   const half=Math.floor(sorted.length/2)

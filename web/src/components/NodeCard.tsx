@@ -8,6 +8,7 @@ import {MaterialCard,MaterialIcon} from './MaterialCard'
 import {emptyMediaSize,mediaSize,sourceSize,videoSize} from '../videoSize'
 import {previewUrl,originalUrl} from './PreviewTile'
 import { PreviewFrame } from './LocalStudio';
+import {doubaoDuration,doubaoPercent} from '../queueEstimate'
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Play,
@@ -70,6 +71,38 @@ export function NodeSymbol({kind,className="h-3.5 w-3.5 shrink-0"}:{kind:CanvasN
   if(kind==='video')return <Play aria-hidden="true" className={className} fill="currentColor" strokeWidth={1}/>
   const Icon=TITLE_ICONS[kind]||Type
   return <Icon className={className}/>
+}
+
+const doubaoLabels: Record<string, string> = {
+  '检查最近回复': '检查中', '准备发送': '发送中', '等待回复': '等待回复',
+  '已回复，等待出图': '已回复', '正在生成图片': '生成中',
+  '已完成图片生成': '生成完成', '生成完成，正在取原图': '取原图中',
+  '正在取原图': '取原图中', '正在保存图片': '保存中',
+  '图片生成失败，触发内容安全限制': '生成失败 · 安全限制',
+  '无法按当前要求生成图片': '生成被拒', '图片生成失败': '生成失败',
+  '请到网页确认并回传': '请到豆包选图',
+}
+function shortDoubaoStatus(message: string) {
+  const text = message.replace(/^豆包 · /, '').replace(/…+$/, '')
+  return doubaoLabels[text] ?? text
+}
+
+// Keep estimated progress local to this label. Never mutate the queue or use
+// an estimate to switch tabs, start a download, or decide when a job is done.
+function DoubaoProgress({id,message}:{id:string;message:string}){
+  const jobs=useStudioStore(s=>s.queueJobs)
+  const job=jobs.find(j=>j.id===id)
+  const submitted=job?.doubaoTiming?.submitted
+  const start=Date.parse(job?.startedAt||'')+(submitted??0)
+  const mean=React.useMemo(()=>job?doubaoDuration(jobs,job):0,[jobs,job])
+  const [now,setNow]=useState(Date.now)
+  useEffect(()=>{
+    if(submitted==null||!Number.isFinite(start))return
+    const timer=setInterval(()=>setNow(Date.now()),1000)
+    return ()=>clearInterval(timer)
+  },[start,submitted])
+  if(submitted==null||!Number.isFinite(start))return shortDoubaoStatus(message)
+  return <span title="根据近期豆包生图耗时估算">生成中 ≈{doubaoPercent(now-start,mean)}%</span>
 }
 
 export const NodeCard = React.memo(function NodeCard({
@@ -1075,13 +1108,29 @@ export const NodeCard = React.memo(function NodeCard({
 
         {node.cloudImport&&!node.mediaUrl&&<ImportSurface node={node}/>}
         {node.mediaUrl?.startsWith('/media/hf-job-')&&<OfflineCopy node={node}/>}
+        {node.status === 'failed' && node.statusMessage?.startsWith('豆包 · ') && (
+          <div className={`pointer-events-none absolute inset-0 z-20 flex justify-center p-3 ${node.mediaUrl ? 'items-end' : 'items-center bg-[#292929]'}`}>
+            <span role="status" className="rounded-lg border border-white/10 bg-[#171717]/95 px-3 py-2 text-center text-xs leading-relaxed text-white/90">
+              {shortDoubaoStatus(node.statusMessage)}
+            </span>
+          </div>
+        )}
         {(node.status === 'running' || node.status === 'queued') && (
           <div className="generation-surface">
-            {node.status === 'running' && node.progress !== 90 && <PreviewFrame id={node.id}/>}
+            {node.status === 'running' && node.statusMessage?.startsWith('豆包 · ') ? (
+              node.activeJobId && (node.progress || 0) >= 72 &&
+              <img key={node.activeJobId} alt="" draggable={false} referrerPolicy="no-referrer"
+                className="pointer-events-none absolute inset-0 h-full w-full object-contain opacity-0"
+                src={'/api/doubao/preview/'+encodeURIComponent(node.activeJobId)}
+                onLoad={e=>{e.currentTarget.classList.add('doubao-preview-ready')}}/>
+            ) : node.status === 'running' && node.progress !== 90 && <PreviewFrame id={node.id}/>}
             <span className="generation-label" role="status">
-              {node.status === 'queued' ? '排队中' :
-                node.statusMessage === '已出图 · 正在保存原图' ? '保存中' :
-                `生成中 ${Math.max(0, Math.min(100, Math.round(node.progress || 0)))}%`}…
+              {node.status === 'queued' ? '排队中…' :
+                node.activeJobId && (node.statusMessage==='豆包 · 已回复，等待出图'||node.statusMessage==='豆包 · 正在生成图片') ?
+                  <DoubaoProgress key={node.activeJobId} id={node.activeJobId} message={node.statusMessage}/> :
+                node.statusMessage?.startsWith('豆包 · ')?shortDoubaoStatus(node.statusMessage):
+                node.statusMessage === '已出图 · 正在保存原图' ? '保存中…' :
+                `生成中 ${Math.max(0, Math.min(100, Math.round(node.progress || 0)))}%…`}
             </span>
             <button
               type="button"

@@ -160,7 +160,7 @@ export function StudioHome({enter}:{enter:()=>void}){
  onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(mode!=='assets')importFiles(Array.from(e.dataTransfer.files))}}>
  {busy&&<div className="absolute inset-0 z-50 grid place-items-center bg-black/60">正在处理…</div>}
  <aside className="flex w-16 shrink-0 flex-col gap-0.5 overflow-auto border-r border-white/[.07] p-2 md:w-[236px]">
- <div className="mb-4 flex h-10 items-center gap-2 px-2 text-base font-bold"><img alt="" src="/hig-icons/icon-libtv.svg" className="w-6"/><span className="hidden md:block">Hig画布</span></div>
+ <div className="mb-4 flex h-10 items-center gap-2 px-2 text-base font-bold"><img alt="" src="/hig-brand.svg" className="w-7"/><span className="hidden md:block">Hig画布</span></div>
  {([['项目',FolderClosed,'projects'],['资产',FolderOpen,'assets'],['全部功能',LayoutGrid,'tools']] as const).map(([name,Icon,id])=>
  <button key={id} title={name} onClick={()=>{if(id==='assets'||id==='projects'){setMode(id);setFolder('');setQuery('')}else navigate(id)}} className={'flex h-8 items-center gap-2 rounded-lg px-2.5 text-left font-medium hover:bg-white/5 '+(mode===id?'bg-[#202020]':'')}><Icon size={15}/><span className="hidden md:inline">{name}</span></button>)}
  <div className="mt-auto"/>

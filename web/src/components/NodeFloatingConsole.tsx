@@ -1,5 +1,5 @@
 import {bindParamPopup} from './paramPopup'
-import {useImageProvider,useChatImageOptions,guidedPrompt} from '../store/imageProvider'
+import {accountModels,imageProvider,useChatImageOptions,guidedPrompt} from '../store/imageProvider'
 import {previewUrl} from './PreviewTile'
 import {useFilmGuide} from '../store/filmGuide'
 import {library,saveLibrary,type Template} from '../data/imageRecipes'
@@ -246,14 +246,15 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
     [builtinModelList, customModelList]
   );
   const noModel=node.modelPreset===''
-  const activeModel = noModel?emptyModel:modelList.find((m) => m.id === node.modelPreset) ||
+  const activeModel = noModel?emptyModel:accountModels.find(m=>m.id===node.modelPreset)||modelList.find((m) => m.id === node.modelPreset) ||
     (node.modelPreset&&!/^(h3-|moss-)/.test(node.modelPreset) ? {...modelList[0],id:node.modelPreset,label:node.modelPreset} : modelList[0]);
 
   const activeMode = isVideo ? (node.videoMode || 't2v') : (node.imageMode || 't2i');
   const isUpscaleMode = activeMode === 'upscale_relayvsr' || activeMode === 'upscale_seedvr2' || activeMode === 'upscale_kandinsky';
   const {resolution:chatResolution,background}=useChatImageOptions()
-  const provider=useImageProvider(s=>s.provider)
-  const chatImage=!noModel&&provider==='chatgpt'&&!isVideo&&!isUpscaleMode
+  const provider=imageProvider(node)
+  const doubao=provider==='doubao'
+  const chatImage=!noModel&&provider!=='hig'&&!isVideo&&!isUpscaleMode
   const info=useHiggsFields(chatImage?'':activeModel.id,catalog)
   const submitting=useRef(false)
   const qualityField=info.fields?.find(f=>f.name==='quality')
@@ -714,29 +715,32 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
     await forceStopJobs({ nodeId: node.id });
   };
 
-  const handleGenerate = async () => {
+  const handleGenerate = async (collectOnly=false) => {
     if(node.modelPreset==='')return
     if(!hasInput)return
     if(submitting.current)return
     const current=useStudioStore.getState().nodes.find(n=>n.id===node.id)
     if(!current||current.cloudImport||current.status==='running'||current.status==='queued')return
     submitting.current=true
-    try{await submitGeneration()}finally{submitting.current=false}
+    try{await submitGeneration(collectOnly)}finally{submitting.current=false}
   }
-  const submitGeneration = async () => {
+  const submitGeneration = async (collectOnly:boolean) => {
+    if(collectOnly&&(!chatImage||!doubao))return
     if(node.lockedGeneration)return pushToast('生成已锁定，请在创作台解锁','info');
 
     if(upstreamNodes.some(up=>up.kind==='image'&&!up.mediaUrl))return pushToast('参考图尚未就绪，请先生成图片或移除空连线','info')
     const basePayload = collectGenPayload();
-    const batchCount = !isVideo&&isUpscaleMode ? 1 : Math.max(1, Math.min(4, Number(node.batchCount || 1)));
+    const batchCount = collectOnly||(!isVideo&&isUpscaleMode) ? 1 : Math.max(1, Math.min(4, Number(node.batchCount || 1)));
     if(!basePayload.prompt.trim())return pushToast('请输入提示词','error')
+    if(chatImage&&doubao&&!document.documentElement.dataset.higDoubao)return pushToast('请在 Hig 扩展中绑定豆包对话','error')
     if(!chatImage&&!comfy.connected&&!await ensureComfyConnected())return
     if(isUpscaleMode&&!basePayload.sourceMediaUrl){pushToast('请先连入或上传超分源素材','error');return}
     const request = {
       ...basePayload,
-      ...(chatImage?{resolution:chatResolution}:{}),
-      prompt:chatImage?guidedPrompt(basePayload.prompt):basePayload.prompt,
-      imageProvider:chatImage?'chatgpt':'hig',
+      ...(chatImage&&!doubao?{resolution:chatResolution}:{}),
+      prompt:chatImage&&!doubao?guidedPrompt(basePayload.prompt):basePayload.prompt,
+      imageProvider:chatImage?provider:'hig',
+      ...(chatImage&&doubao?{modelPreset:'doubao-web',doubaoCollectOnly:collectOnly}:{}),
     };
     const targets = useStudioStore.getState().prepareGeneration([request],batchCount);
     if(!targets.length)return;
@@ -1607,8 +1611,8 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
           {/* Left: Model Dropdown + Mode Dropdown + Aggregated Param Capsule */}
           <div className="flex items-center gap-1.5 shrink-0">
             {/* Model selector */}
-            {chatImage&&<span className="px-1 text-xs text-zinc-200">ChatGPT</span>}
-            {!chatImage&&(isVideo||!isUpscaleMode)&&<ModelPicker key={node.id} id={node.id} kind={node.kind}
+
+            {(isVideo||!isUpscaleMode)&&<ModelPicker key={node.id} id={node.id} kind={node.kind}
               hfOptions={node.hfOptions} resolutionTier={node.resolutionTier} clipDuration={node.clipDuration}
               active={activeModel} models={builtinModelList} syncing={syncing} reload={loadModels}/>}
 
@@ -1655,7 +1659,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
                 ref={paramButton} disabled={noModel} title={noModel?'选择模型后可设置生成参数':undefined} aria-controls={popupId} aria-haspopup="dialog"
                 className="flex h-8 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/[0.08] bg-white/[0.04] px-2.5 text-[11.5px] text-zinc-200 hover:bg-white/[0.09]"
               >
-                <AspectGlyph ratio={node.aspect||'16:9'}/><span>{node.aspect || '16:9'}</span>{chatImage&&<span className="text-zinc-400">{chatResolution}{background==='透明背景'?' · 透明':background==='保留背景'?' · 保留背景':''}</span>}{!chatImage&&quality&&<span>{qualityName(String(quality))}</span>}
+                <AspectGlyph ratio={node.aspect||'16:9'}/><span>{node.aspect || '16:9'}</span>{chatImage&&!doubao&&<span className="text-zinc-400">{chatResolution}{background==='透明背景'?' · 透明':background==='保留背景'?' · 保留背景':''}</span>}{!chatImage&&quality&&<span>{qualityName(String(quality))}</span>}
                 {!chatImage&&<><span className="text-zinc-600">·</span>
                 <span>{node.resolutionTier || (isVideo ? '720P' : '1K')}</span></>}
                 {isVideo && (
@@ -1679,7 +1683,10 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
               </button>
               <div ref={paramPanel} id={popupId} hidden role="dialog" aria-label="生成参数"
                 className="hf-param-panel" onWheel={e=>e.stopPropagation()}>
-                  {!noModel&&<HiggsParams chatImage={chatImage} key={activeModel.id} node={node} model={activeModel.id} info={info} update={patch=>updateNode(node.id,patch)}/>}
+                  {!noModel&&<HiggsParams doubao={doubao&&chatImage} chatImage={chatImage} key={activeModel.id} node={node} model={activeModel.id} info={info} update={patch=>updateNode(node.id,patch)}/>}
+                  {chatImage&&doubao&&node.generation?.request?.imageProvider==='doubao'&&
+                    <button type="button" className="mt-2 text-xs text-zinc-300 hover:text-white" disabled={isBusy}
+                      onClick={()=>{paramButton.current?.click();void handleGenerate(true)}}>取回最近同提示词成图 · 不重新生成</button>}
               </div>
             </div>
           </div>
@@ -1731,9 +1738,9 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
             ) : (
               <button
                 type="button"
-                onClick={handleGenerate} disabled={node.modelPreset===''||!hasInput||!!node.cloudImport} aria-label="生成"
+                onClick={()=>void handleGenerate()} disabled={node.modelPreset===''||!hasInput||!!node.cloudImport} aria-label="生成"
                 title={noModel?"请先选择模型":node.cloudImport?"请先完成素材导入":!hasInput?"请输入提示词或添加参考素材":
-                  chatImage?'通过 ChatGPT 生成，使用本机 Codex 额度':comfy.connected
+                  chatImage&&doubao?'将提示词和参考图发送到已绑定的豆包对话，使用豆包额度':chatImage?'通过 ChatGPT 生成，使用本机 Codex 额度':comfy.connected
                     ? quote.error||((quote.reference?'参考素材按实际扣费 · ':'')+(quote.total!=null?'预计 '+quote.total+' 积分 · ':'')+'等待 '+queueJobs.filter(j=>j.status==='queued').length+' 项 · '+(median?'同工作流与模式历史中位耗时 '+Math.round(median)+' 秒':'正在收集耗时数据'))
                     : comfy.mode === 'cloud'
                       ? '云端 Higgsfield 未连通，点击重新检测或前往配置'
@@ -1742,7 +1749,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
                 className="editor-generate"
               >
                 <Zap size={13} fill="currentColor" strokeWidth={1.7}/>
-                {noModel||chatImage?'生成':quote.total!=null?(quote.reference?'≈':'')+quote.total:comfy.connected?'生成':'连接'}
+                {chatImage&&doubao?'豆包生成':noModel||chatImage?'生成':quote.total!=null?(quote.reference?'≈':'')+quote.total:comfy.connected?'生成':'连接'}
               </button>
             )}
           </div>

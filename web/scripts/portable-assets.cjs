@@ -19,7 +19,6 @@ const names = {
   "icon-flux.svg": "Zap",
   "icon-gift.svg": "Gift",
   "icon-kling.svg": "Video",
-  "icon-libtv.svg": "PanelsTopLeft",
   "icon-list-bullets.svg": "List",
   "icon-man-half.svg": "UserRound",
   "icon-model.svg": "Boxes",
@@ -40,15 +39,20 @@ const names = {
   "toolbar-q4-layers.svg": "Layers"
 }
 const plaza = ['char-chen.webp','char-lin.webp','linxia-courier.png']
-const mark = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="512" height="512"><rect width="64" height="64" rx="15" fill="#171821"/><path fill="#85e7fe" d="M17 12h9v16h14V12h9v40h-9V36H26v16h-9z"/></svg>'
 async function build(){
   process.chdir(__dirname+'/../dist')
   for(const dir of ['hig-icons','direction','plaza']) fs.mkdirSync(dir,{recursive:true})
-  if(!fs.existsSync('hig-mark.png')) await sharp(Buffer.from(mark)).png().toFile('hig-mark.png')
+  // Keep legacy URLs in existing bookmarks and installed apps on the current mark.
+  for(const name of ['hig-mark.png','app-icon-512.png']) fs.copyFileSync('hig-brand.png',name)
+  fs.copyFileSync('hig-brand.svg','hig-icons/icon-libtv.svg')
+  const png=await sharp('hig-brand.svg').resize(48).png().toBuffer()
+  const ico=Buffer.from([0,0,1,0,1,0,48,48,0,0,1,0,32,0,0,0,0,0,22,0,0,0])
+  ico.writeUInt32LE(png.length,14)
+  fs.writeFileSync('favicon.ico',Buffer.concat([ico,png]))
   fs.copyFileSync('../node_modules/lucide-react/LICENSE','hig-icons/LICENSE.txt')
   for(const [file,name] of Object.entries(names)){
     if(fs.existsSync('hig-icons/'+file)) continue
-    fs.writeFileSync('hig-icons/'+file,name==='PanelsTopLeft'?mark:renderToStaticMarkup(createElement(icons[name],{color:'white'})))
+    fs.writeFileSync('hig-icons/'+file,renderToStaticMarkup(createElement(icons[name],{color:'white'})))
   }
   const previews = ['direction/view.webp',...plaza.map(f=>'plaza/'+f)]
   for(const [key,count] of Object.entries({camera:22,composition:12,style:17,'still-style':17,rhythm:9,'still-rhythm':9,palette:18,icon:5}))

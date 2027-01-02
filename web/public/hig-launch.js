@@ -11,16 +11,18 @@ self.addEventListener('fetch',event=>{
   })))
 })
 
+// The launch page must also work with the local server stopped.
+const mark='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128"><rect x="2" y="2" width="124" height="124" rx="30" fill="#171915"/><path transform="translate(13 13) scale(4.25)" fill="#c5ff37" d="M5.51 15.16h11.13l-.95 3.34H.81l2.77-9.67h3.75zm12.95-6.32H7.33l.95-3.34h14.9l-2.79 9.67h-3.75z"/></svg>')
 const page=`<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Hig 画布</title>
+<title>Hig 画布</title><link rel="icon" href="${mark}">
 <style>
 *{box-sizing:border-box}body{margin:0;display:grid;place-items:center;min-height:100vh;background:radial-gradient(#ffffff0b 1px,transparent 1px) center/22px 22px,#151515;color:#eee;font:14px/1.7 system-ui,sans-serif;text-align:center}
-main{max-width:420px;padding:24px}svg{color:#50d6e8}h1{font-size:24px;letter-spacing:.02em;margin:12px 0 4px}p{color:#aaa;margin:0 0 24px}
+main{max-width:420px;padding:24px}h1{font-size:24px;letter-spacing:.02em;margin:12px 0 4px}p{color:#aaa;margin:0 0 24px}
 a{display:inline-block;padding:10px 32px;border-radius:12px;background:#eee;color:#151515;font-weight:600;text-decoration:none}a:hover{background:white}a[aria-disabled=true]{opacity:.55;pointer-events:none}
 small{display:block;margin-top:20px;color:#999}
 </style><main>
-<svg width="44" height="44" viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="14" height="14" rx="4"/><rect x="27" y="26" width="14" height="14" rx="4"/><path d="M17 11C36 11 8 33 27 33"/></svg>
+<img src="${mark}" width="52" height="52" alt="">
 <h1>Hig 画布</h1><p role="status">本地服务尚未启动</p>
 <a href="higcanvas://start">启动画布</a>
 <small>首次使用请允许浏览器打开本地程序</small>

@@ -1,5 +1,5 @@
 import {tidyCanvas} from '../tidyCanvas'
-import {useImageProvider,useChatImageOptions,guidedPrompt} from './imageProvider'
+import {imageProvider,useChatImageOptions,guidedPrompt} from './imageProvider'
 import {observeIdle} from './idle'
 import {navigationPan,stopNavigationPan} from './navigationPan'
 import {rememberSettings,readSettings} from '../data/nodeDefaults'
@@ -238,6 +238,12 @@ interface StudioState {
 
 // Preserve old node IDs, wiring and exported frames without the retired renderer.
 function migrateFrame(node:CanvasNode):CanvasNode{
+ const gen=node.generation,req=gen?.request
+ const preset=req?.imageProvider==='doubao'?'doubao-web':req?.imageProvider==='chatgpt'?'chatgpt':undefined
+ if(node.kind==='image'&&preset&&gen&&req&&gen.settings.modelPreset!==preset){
+   return {...node,modelPreset:node.modelPreset===gen.settings.modelPreset?preset:node.modelPreset,
+     generation:{...gen,settings:{...gen.settings,modelPreset:preset},request:{...req,modelPreset:preset}}}
+ }
  if(String(node.kind)!=='director')return node
  const {directorData,...rest}=node as CanvasNode & {directorData?:{snapshotUrl?:string}}
  const mediaUrl=directorData?.snapshotUrl||node.mediaUrl
@@ -1181,7 +1187,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
             get().pushToast(`已停止「${job.title}」的本地渲染`, 'info');
           } else if (msg.type === 'job_completed' && msg.job) {
             if(localStorage.getItem('desk.notify')==='yes'&&typeof Notification!=='undefined'&&Notification.permission==='granted'&&Array.isArray(msg.jobs)&&!msg.jobs.some((j:QueueJobItem)=>['queued','running','paused_recovery'].includes(j.status))){
-              try{new Notification('Hig画布',{body:'生成队列已结束，请查看结果',tag:'studio-done'})}catch{}
+              try{new Notification('Hig画布',{body:'生成队列已结束，请查看结果',tag:'studio-done',icon:'/hig-brand.png'})}catch{}
             }
             const job = msg.job as QueueJobItem;
             set((s) => {
@@ -1597,8 +1603,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       return;
     }
 
-    const provider=useImageProvider.getState().provider
-    if(renderNodes.some(n=>n.kind==='video'||n.imageMode?.startsWith('upscale_')||provider==='hig')&&!await get().ensureComfyConnected())return
+    if(renderNodes.some(n=>imageProvider(n)==='doubao')&&!document.documentElement.dataset.higDoubao)return get().pushToast('请在 Hig 扩展中绑定豆包对话','error')
+    if(renderNodes.some(n=>n.modelPreset!==''&&imageProvider(n)==='hig')&&!await get().ensureComfyConnected())return
 
     // Topological sort respecting directed edges among selected render nodes (tie-break left-to-right)
     const idSet = new Set(renderNodes.map((n) => n.id));
@@ -1642,6 +1648,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       return
     }
     const steps = ordered.map((node) => {
+      const provider=imageProvider(node)
       const isVideo = node.kind === 'video';
       const upIds: string[] = [];
       const upNodes: CanvasNode[] = [];

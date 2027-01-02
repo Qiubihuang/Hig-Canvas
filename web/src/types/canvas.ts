@@ -215,6 +215,7 @@ export interface QueueJobResult {
 }
 
 export interface QueueJobItem {
+  doubaoTiming?: {reserve?:number; submitted?:number; attach?:number; cardReady?:number; finished?:number}
   workload?: string;
   peakMB?:number;attempts?:number;retryable?:boolean;modelPreset?:string;renderMode?:string;
   id: string;

@@ -39,7 +39,7 @@ export async function saveThreadImage(thread,mediaDir,home=process.env.CODEX_HOM
   return {files:[{itemType:'output',mediaType:'image',url:'/media/'+filename,fullPath,width,height}]}
 }
 
-async function prepare(url,bridge,target,signal){
+export async function prepare(url,bridge,target,signal){
   if(!/^\/media\/[^/\\?]+\.(png|jpe?g|webp|avif)$/i.test(url))throw Error('请使用本地图片或 Hig 图片作为参考')
   const source=bridge.media(url)
   let file=source.file||source
@@ -54,7 +54,8 @@ async function prepare(url,bridge,target,signal){
     if(!r.ok)throw Error('无法下载 Hig 参考图')
     file=Buffer.from(await r.arrayBuffer())
   }
-  await sharp(file).rotate().resize(2048,2048,{fit:'inside',withoutEnlargement:true}).png().toFile(target)
+  const png=sharp(file).rotate().resize(2048,2048,{fit:'inside',withoutEnlargement:true}).png()
+  return target?png.toFile(target):png.toBuffer()
 }
 
 export async function runChatImage(id,spec,bridge,store){

@@ -122,7 +122,9 @@ process.on('uncaughtException', (err) => {
 });
 
 const ALLOWED_LOCAL_ORIGIN_RE = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i;
+import {registerDoubao} from './doubao.js'
 const app = express();
+registerDoubao(app,express,client=>queueManager.jobs.some(j=>j.spec?.doubaoClient===client&&['queued','running'].includes(j.status)))
 // Only the bundled extension may use this narrow, credential-free loopback route.
 app.post('/api/hig-like-bridge',(req,res,next)=>{
   if(req.get('host')!=='127.0.0.1:3196'||req.get('origin')!=='chrome-extension://mkplfnegdjhdjmiikhdapigdccihjcdc'||
@@ -665,33 +667,41 @@ async function localPreflight(specs,res){
    const chats=specs.filter(s=>s.imageProvider==='chatgpt')
    if(res.req.path.startsWith('/api/chatgpt/')&&!chats.length)throw Error('请指定 ChatGPT 图片任务')
    if(chats.some(s=>s.kind!=='image'||s.mode?.startsWith('upscale_')))throw Error('ChatGPT 仅支持图片生成')
-   if(specs.some(s=>s.imageProvider!=null&&!['hig','chatgpt'].includes(s.imageProvider)))throw Error('未知生成账号')
+   if(specs.some(s=>s.imageProvider!=null&&!['hig','chatgpt','doubao'].includes(s.imageProvider)))throw Error('未知生成账号')
    if(chats.length){
      for(const spec of chats)spec.modelPreset='chatgpt'
      const status=await chatImageStatus()
      if(!status.connected)throw Error(status.message)
    }
-   if(chats.length<specs.length&&!await ensureComfyConnectedForRender(res))return false
-   for(const spec of specs)if(spec.imageProvider!=='chatgpt')await comfyBridge.parameters(comfyBridge.compile(spec).prompt)
+   const doubao=specs.filter(s=>s.imageProvider==='doubao')
+   if(res.req.path.startsWith('/api/doubao/')&&!doubao.length)throw Error('请指定豆包任务')
+   for(const spec of doubao){
+     if(spec.kind!=='image'||spec.mode?.startsWith('upscale_'))throw Error('豆包仅支持图片生成')
+     if(!/^[a-f0-9-]{36}$/.test(spec.doubaoClient))throw Error('请先加载豆包扩展并刷新画布')
+     spec.modelPreset='doubao-web'
+   }
+   if(chats.length+doubao.length<specs.length&&!await ensureComfyConnectedForRender(res))return false
+   for(const spec of specs)if(!spec.imageProvider||spec.imageProvider==='hig')await comfyBridge.parameters(comfyBridge.compile(spec).prompt)
    return true
  }
  catch(e){res.status(400).json({error:e.message});return false}
 }
-app.post(['/api/generate','/api/chatgpt/generate'], async (req, res) => {
+app.post(['/api/generate','/api/chatgpt/generate','/api/doubao/generate','/api/doubao/collect'], async (req, res) => {
   const spec = req.body || {};
+  if(req.path==='/api/doubao/collect')spec.doubaoCollectOnly=true
   if(!await localPreflight([spec],res))return;
   const job = queueManager.enqueue(spec);
   res.json({ job, estimatedVramGB: estimateVramGB(spec) });
 });
 
-app.post(['/api/generate/batch','/api/chatgpt/generate/batch'], async (req, res) => {
+app.post(['/api/generate/batch','/api/chatgpt/generate/batch','/api/doubao/generate/batch'], async (req, res) => {
   const items = Array.isArray(req.body?.items) ? req.body.items : [];
   if(!await localPreflight(items,res))return;
   const jobs = items.map((item) => queueManager.enqueue(item));
   res.json({ jobs, count: jobs.length });
 });
 
-app.post(['/api/generate/chain','/api/chatgpt/generate/chain'], async (req, res) => {
+app.post(['/api/generate/chain','/api/chatgpt/generate/chain','/api/doubao/generate/chain'], async (req, res) => {
   const steps = Array.isArray(req.body?.steps) ? req.body.steps : [];
   if (!steps.length) return res.status(400).json({ error: '串行链路为空，请至少选中 1 个图片或视频节点' });
   if(!await localPreflight(steps,res))return;

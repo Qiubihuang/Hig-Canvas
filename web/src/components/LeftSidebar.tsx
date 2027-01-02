@@ -620,7 +620,7 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
           <button type="button" title="回到主页" aria-label="回到主页"
             className="grid h-8 w-8 shrink-0 place-items-center rounded-lg hover:bg-white/[.07]"
             onClick={()=>window.dispatchEvent(new Event('studio-home'))}>
-            <img alt="" src="/hig-icons/icon-libtv.svg" className="h-[22px] w-[22px]"/>
+            <img alt="" src="/hig-brand.svg" className="h-7 w-7"/>
           </button>
           <div className="flex min-w-0 items-center">
           <ProjectMenu />

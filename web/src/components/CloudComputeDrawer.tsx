@@ -1,7 +1,7 @@
 import {Component,useEffect,useState,useRef} from 'react'
 import {Cloud,ArrowUpRight,X} from 'lucide-react'
 import {useStudioStore} from '../store/studioStore'
-import {useImageProvider} from '../store/imageProvider'
+
 import {clearPrices} from './useCreditQuote'
 
 type Workspace={id:string,name:string,selected:boolean}
@@ -17,8 +17,28 @@ export class CloudComputeDrawer extends Component<{embedded?:boolean}> {
  }
 }
 
+function DoubaoConnection(){
+ const state=()=>document.documentElement.dataset.higDoubaoVersion!=='2'?'missing':document.documentElement.dataset.higDoubao?'ready':'unbound'
+ const [connection,setConnection]=useState(state)
+ useEffect(()=>{
+   const refresh=()=>setConnection(state())
+   refresh()
+   window.addEventListener('hig-doubao-status',refresh)
+   return ()=>window.removeEventListener('hig-doubao-status',refresh)
+ },[])
+ return <>
+   <div className="flex items-center justify-between"><b>豆包网页版</b>
+     <span className="client-state" role="status" data-state={connection==='ready'?'verified':'unknown'}>
+       {connection==='ready'?'已绑定对话':connection==='unbound'?'待绑定':'扩展未连接'}
+     </span>
+   </div>
+   <p className="text-xs leading-5 text-zinc-400">{connection==='missing'?'请加载或更新 extension/hig-likes 扩展，刷新画布和豆包页面。':connection==='unbound'?'在豆包打开专用对话，点击浏览器里的 Hig 扩展，选择「绑定当前对话」。':'点「豆包生成」会在绑定的对话中自动发送提示词和参考图，使用豆包额度。请保持登录，模型和图片尺寸以网页为准。'}</p>
+   {connection==='unbound'&&<a className="text-xs" href="https://www.doubao.com/chat/" target="_blank" rel="noreferrer">打开豆包 ↗</a>}
+ </>
+}
+
 function GenerationAccounts(){
- const {provider,select}=useImageProvider()
+
  const [status,setStatus]=useState({connected:false,message:'正在检测…'})
  const [busy,setBusy]=useState(false)
  useEffect(()=>{
@@ -45,19 +65,14 @@ function GenerationAccounts(){
    finally{setBusy(false)}
  }
  return <div className="space-y-3">
-   <div className="flex items-center justify-between gap-2">
-     <b>图片生成</b>
-     <div role="radiogroup" aria-label="图片生成账号" className="flex rounded-xl bg-black/20 p-1">
-       {(['hig','chatgpt'] as const).map(id=><button key={id} role="radio" aria-checked={provider===id} onClick={()=>select(id)}
-         className={'rounded-lg px-3 py-1.5 text-xs '+(provider===id?'bg-white/10 text-white':'text-zinc-400 hover:text-white')}>{id==='hig'?'Higgsfield':'ChatGPT'}</button>)}
-     </div>
-   </div>
-   <p className="text-xs text-zinc-400">视频、超分和 Hig 专用工具始终使用 Higgsfield。</p>
+   <p className="text-xs text-zinc-400">在图片节点选择模型。视频和超分使用 Higgsfield。</p>
    <div className="rounded-2xl border border-white/10 bg-white/[.035] p-4 space-y-2">
      <div className="flex items-center justify-between"><b>ChatGPT</b>
        {!status.connected&&<button disabled={busy} className="rounded-lg bg-white/10 px-3 py-1 text-xs" onClick={login}>登录 Codex</button>}</div>
      <span role="status" className="client-state" data-state={status.connected?'verified':'unknown'}>{status.message}</span>
      <p className="text-xs leading-5 text-zinc-400">通过本机 Codex 发送提示词和参考图，使用 ChatGPT 账号额度。可用性取决于账号权限。生成失败不会切换账号。</p>
+   </div>
+   <div className="rounded-2xl border border-white/10 bg-white/[.035] p-4 space-y-2"><DoubaoConnection/>
    </div>
  </div>
 }

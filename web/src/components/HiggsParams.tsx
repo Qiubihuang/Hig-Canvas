@@ -50,7 +50,7 @@ export function useHiggsFields(model:string,revision:unknown){
  },[model,revision,retry])
  return {fields:state.model===model?state.fields:undefined,error:state.model===model?state.error:'',retry:()=>{set({model});setRetry(n=>n+1)}}
 }
-export function HiggsParams({chatImage,node,model,info,update}:{chatImage?:boolean,node:CanvasNode,model:string,info:ReturnType<typeof useHiggsFields>,update:(patch:Partial<CanvasNode>)=>void}){
+export function HiggsParams({doubao,chatImage,node,model,info,update}:{doubao?:boolean,chatImage?:boolean,node:CanvasNode,model:string,info:ReturnType<typeof useHiggsFields>,update:(patch:Partial<CanvasNode>)=>void}){
  const guidance=useChatImageOptions()
  const [more,setMore]=useState(false)
  if(!chatImage&&!info.fields)return info.error?<button onClick={info.retry}>{info.error} · 点击重试</button>:<div>读取模型参数…</div>
@@ -100,6 +100,12 @@ export function HiggsParams({chatImage,node,model,info,update}:{chatImage?:boole
    const value=options[key]??f.default??(f.enum.includes('auto')?'auto':'')
    return select(labels[key],f.enum,value,v=>change(key,v))
  }
+ if(doubao)return <>
+   {select('模型提示',['跟随网页','Seedream 5.5'],options.followWeb?'跟随网页':'Seedream 5.5',v=>change('followWeb',v==='跟随网页'))}
+   {select('比例',['Auto','1:1','16:9','9:16','3:4','4:3','3:2','2:3','4:5','5:4','21:9'],node.aspect||'16:9',aspect=>update({aspect}))}
+   {select('生成数量',['1','2','3','4'],node.batchCount||1,v=>update({batchCount:Number(v)}))}
+   <p className="text-[11px] text-zinc-400">模型提示仅写入提示词，实际模型以豆包网页为准。</p>
+ </>
  if(chatImage)return <>
    {select('目标分辨率',['1K','2K'],guidance.resolution,guidance.select)}
    <p className="text-[11px] leading-5 text-zinc-400">实际尺寸由 ChatGPT 决定</p>

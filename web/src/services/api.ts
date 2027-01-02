@@ -63,6 +63,24 @@ export interface AgentTaskSnapshot {
   finishedAt: number | null;
 }
 
+function notifyDoubao(items:Record<string,unknown>[]){
+  return <T>(result:T)=>{
+    if(items.some(i=>i.imageProvider==='doubao'))window.dispatchEvent(new Event('hig-doubao-start'))
+    return result
+  }
+}
+function generationRoute(items:Record<string,unknown>[]){
+  if(items.some(i=>i.imageProvider==='doubao')){
+    const client=document.documentElement.dataset.higDoubao
+    if(!client||document.documentElement.dataset.higDoubaoVersion!=='2')throw Error('请更新 Hig 扩展并绑定豆包对话')
+    if(window.dispatchEvent(new Event('hig-doubao-probe',{cancelable:true})))throw Error('豆包扩展未响应，请刷新画布和豆包页面，无需重新绑定')
+    for(const item of items)if(item.imageProvider==='doubao')item.doubaoClient=client
+
+    return items.length===1&&items[0].doubaoCollectOnly===true?'/api/doubao/collect':'/api/doubao/generate'
+  }
+  return items.some(i=>i.imageProvider==='chatgpt')?'/api/chatgpt/generate':'/api/generate'
+}
+
 export const api = {
   getHardware: async () => {
     const hw = await jsonReq<HardwareInfo>('/api/hardware');
@@ -141,22 +159,22 @@ export const api = {
     }),
 
   generate: (payload: Record<string, unknown>) =>
-    jsonReq<{ job: QueueJobItem; estimatedVramGB: number }>(payload.imageProvider==='chatgpt'?'/api/chatgpt/generate':'/api/generate', {
+    jsonReq<{ job: QueueJobItem; estimatedVramGB: number }>(generationRoute([payload]), {
       method: 'POST',
       body: JSON.stringify(payload),
-    }),
+    }).then(notifyDoubao([payload])),
 
   generateBatch: (items: Array<Record<string, unknown>>) =>
-    jsonReq<{ jobs: QueueJobItem[]; count: number }>(items.some(i=>i.imageProvider==='chatgpt')?'/api/chatgpt/generate/batch':'/api/generate/batch', {
+    jsonReq<{ jobs: QueueJobItem[]; count: number }>(generationRoute(items)+'/batch', {
       method: 'POST',
       body: JSON.stringify({ items }),
-    }),
+    }).then(notifyDoubao(items)),
 
   generateChain: (steps: Array<Record<string, unknown>>) =>
-    jsonReq<{ chainId: string; jobs: QueueJobItem[]; count: number }>(steps.some(i=>i.imageProvider==='chatgpt')?'/api/chatgpt/generate/chain':'/api/generate/chain', {
+    jsonReq<{ chainId: string; jobs: QueueJobItem[]; count: number }>(generationRoute(steps)+'/chain', {
       method: 'POST',
       body: JSON.stringify({ steps }),
-    }),
+    }).then(notifyDoubao(steps)),
 
   uploadFile: async (file: File, projectName?: string, options?: { canvasPng?: boolean }) => {
     const form = new FormData();

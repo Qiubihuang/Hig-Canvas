@@ -612,6 +612,21 @@ body:not(.canvas-panning) [data-hand] [data-canvas-world] *{cursor:grab!importan
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+.generation-surface > .doubao-preview-ready { opacity: 1 }
+.generation-surface > .doubao-preview-ready ~ .generation-label {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 3px 7px;
+  transform: none;
+  font-size: 11px;
+  border-color: transparent;
+}
+.generation-surface > .doubao-preview-ready ~ .generation-cancel {
+  color: white;
+  background: #171717bf;
+  border-radius: 7px;
+}
 .generation-cancel {
   position: absolute;
   bottom: clamp(4px, 3%, 16px);

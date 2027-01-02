@@ -1,4 +1,4 @@
-importScripts('match.js')
+importScripts('match.js','doubao/worker.js')
 let queue=Promise.resolve()
 const latestClicks=new Map()
 chrome.runtime.onMessage.addListener((msg,sender,reply)=>{

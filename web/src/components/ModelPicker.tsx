@@ -1,5 +1,6 @@
 import {memo,useId,useLayoutEffect,useMemo,useRef,useState} from 'react'
-import {Check,ChevronDown} from 'lucide-react'
+import {accountModels} from '../store/imageProvider'
+import {Check,ChevronDown,ImageOff} from 'lucide-react'
 import {filterModels,modelVersions,orderedModels,rememberModel,selectedVersion} from '../data/modelOrder'
 import {useStudioStore} from '../store/studioStore'
 import type {CanvasNode} from '../types/canvas'
@@ -10,7 +11,8 @@ type Option=ReturnType<typeof modelVersions>[number]
 export const emptyModel={id:'',label:'无模型/后期',steps:0}
 
 function ModelMark({id,video}:{id:string;video:boolean}){
-  const mark=id.includes('banana')?'banana':/gpt|openai|sora/.test(id)?'icon-openai':/seed(ream|ance)/.test(id)?'icon-seed-filled':
+  if(!id)return <ImageOff className="model-mark" aria-hidden="true"/>
+  const mark=id==='doubao-web'?'icon-seed-filled':id.includes('banana')?'banana':/gpt|openai|sora/.test(id)?'icon-openai':/seed(ream|ance)/.test(id)?'icon-seed-filled':
     id.includes('flux')?'icon-flux':id.includes('kling')?'icon-kling':id.includes('qwen')?'icon-qwen':video?'model-tag-video':'model-tag-image'
   return <img src={'/hig-icons/'+mark+'.svg'} alt="" className="model-mark"/>
 }
@@ -60,7 +62,7 @@ export const ModelPicker=memo(function ModelPicker({active,models,syncing,reload
   return <div className="relative" data-console-pop="model">
     <button type="button" ref={button} aria-controls={id} aria-haspopup="dialog"
       className="flex h-8 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/[0.08] bg-white/[0.04] px-2.5 text-[12px] text-zinc-100 hover:bg-white/[0.09]">
-      {active.id&&<ModelMark id={active.id} video={video}/>}
+      <ModelMark id={active.id} video={video}/>
       <span className="max-w-[114px] truncate" title={version.label}>{label}</span>
       {active.id.startsWith('custom:')&&<span title="尺寸、时长、音轨及提示词以工作流实际映射为准，右键检查和绑定" className="text-[10px] text-ui-300">右键查映射</span>}
       <ChevronDown className="h-3.5 w-3.5 text-zinc-400 shrink-0"/>
@@ -72,9 +74,13 @@ export const ModelPicker=memo(function ModelPicker({active,models,syncing,reload
       </div>
       <div className="model-rows">
         {emptyModel.label.includes(query.trim())&&<button type="button" aria-pressed={!active.id} onClick={()=>pick()}>
-          <span>{emptyModel.label}</span>
+          <ModelMark id="" video={video}/><span>{emptyModel.label}</span>
           {!active.id&&<Check size={12}/>}
         </button>}
+        {!video&&accountModels.filter(m=>(m.label+' '+m.id+(m.id==='doubao-web'?' seedream':'' )).toLowerCase().includes(query.trim().toLowerCase())).map(m=>
+          <button type="button" key={m.id} aria-pressed={active.id===m.id} onClick={()=>pick(selectedVersion(m))}>
+            <ModelMark id={m.id} video={false}/><span>{m.label}</span>{active.id===m.id&&<Check size={12}/>}
+          </button>)}
         {rows.map(({model:m,family},i)=>{
           const checked=active.id===m.id&&version.value===m.value
           return <button type="button" key={m.id+':'+m.value} title={m.label} aria-pressed={checked}

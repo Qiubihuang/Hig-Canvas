@@ -1,3 +1,4 @@
+import {runDoubao,cancelDoubao} from './doubao.js'
 import {runChatImage,cancelChatImage} from './chatImage.js'
 import {callConfiguredLLM} from './scriptEngine.js';
 import { resolveChainInputs } from './chainInputs.js';
@@ -119,6 +120,7 @@ export class QueueManager {
       workload:j.spec ? JSON.stringify([j.spec.resolution,j.spec.aspect,j.spec.steps,j.spec.duration,
         j.spec.batchSize,j.spec.upscaleScale,j.spec.latentUpscale,j.spec.nativeAudio]) : j.workload,
       peakMB:j.peakMB,attempts:j.attempts,retryable:Boolean(j.spec),modelPreset:j.spec?.modelPreset||j.modelPreset,renderMode:j.spec?.mode||j.renderMode,
+      ...(j.doubaoTiming?{doubaoTiming:j.doubaoTiming}:{}),
       id: j.id,
       chainId: j.chainId,
       chainIndex: j.chainIndex,
@@ -232,7 +234,7 @@ export class QueueManager {
       title: jobSpec.title || '未命名任务',
       status: 'queued',
       progress: 0,
-      message: jobSpec.imageProvider==='chatgpt'?'等待 ChatGPT 生成…':`排队等待${this.getRenderTargetLabel()}渲染…`,
+      message: jobSpec.imageProvider==='doubao'?'等待豆包网页…':jobSpec.imageProvider==='chatgpt'?'等待 ChatGPT 生成…':`排队等待${this.getRenderTargetLabel()}渲染…`,
       createdAt: new Date().toISOString(),
       startedAt: null,
       finishedAt: null,
@@ -292,7 +294,7 @@ export class QueueManager {
         if (jobId && j.id !== jobId) continue;
         if (!jobId && nodeId && j.nodeId !== nodeId) continue;
       }
-      if(j.status==='running')cancelChatImage(j.id);
+      if(j.status==='running'){cancelChatImage(j.id);cancelDoubao(j.id)}
       if(j.promptId&&['queued','running','paused_recovery'].includes(j.status))stopped.push(j);
       if (j.status === 'queued' || j.status === 'paused_recovery') {
         j.status = 'cancelled';
@@ -366,7 +368,8 @@ export class QueueManager {
     }
     next.progress = 5;
     const chat=next.kind==='image'&&next.spec.imageProvider==='chatgpt';
-    next.message = chat?'正在准备 ChatGPT 任务…':'正在准备 Higgsfield 任务…';
+    const doubao=next.kind==='image'&&next.spec.imageProvider==='doubao'
+    next.message = doubao?'正在准备豆包任务…':chat?'正在准备 ChatGPT 任务…':'正在准备 Higgsfield 任务…';
     this.saveState();
     this.broadcastQueue('queue_update', { activeJob: next });
 
@@ -423,17 +426,22 @@ export class QueueManager {
           });
           spec.prompt=skill.prompt;
         }
-        compiled=chat?{meta:{engine:'ChatGPT'}}:this.comfyBridge.compile(spec);
+        compiled=doubao?{meta:{engine:'豆包网页版'}}:chat?{meta:{engine:'ChatGPT'}}:this.comfyBridge.compile(spec);
         fs.writeFileSync(recipe+'.tmp',JSON.stringify({spec,compiled}));
         fs.renameSync(recipe+'.tmp',recipe);
         this.assetStore.vault?.indexRecipe(next.id,{spec,compiled})
       }
       next.progress=12;
-      next.message=chat?'ChatGPT · 正在生成':'Higgsfield · '+compiled.meta.engine+' · 正在生成';
+      next.message=doubao?'豆包 · 准备发送…':chat?'ChatGPT · 正在生成':'Higgsfield · '+compiled.meta.engine+' · 正在生成';
       this.broadcastQueue('queue_update',{activeJob:next});
       if(next.status==='cancelled') return;
       submitted=true;
-      const execRes = chat ? await runChatImage(next.id,spec,this.comfyBridge,this.assetStore) : await this.comfyBridge.queueAndWait(compiled.prompt, {
+      const execRes = doubao ? await runDoubao(next.id,spec,this.comfyBridge,this.assetStore,(progress,message,timings)=>{
+        if(next.status!=='running')return
+        if(timings)next.doubaoTiming=timings
+        Object.assign(next,{progress,message})
+        this.broadcastQueue('queue_update',{activeJob:next})
+      }) : chat ? await runChatImage(next.id,spec,this.comfyBridge,this.assetStore) : await this.comfyBridge.queueAndWait(compiled.prompt, {
         timeoutMs: 0,resumeId:next.promptId,
         onDownload:(preview)=>{
           if(next.status!=='running')return;
@@ -455,6 +463,7 @@ export class QueueManager {
       });
       if (next.status === 'cancelled') return;
 
+      if(doubao&&execRes.previewOnly)compiled.meta.engine='豆包网页版 · 预览图'
       const outputs=execRes.files.filter(f=>f.itemType==='output');
       const files=outputs.length?outputs:execRes.files;
       const primary = files.find(f=>f.nodeId===(spec.workflowControls?.values?.$output||spec.outputNode))||files.find(f=>f.mediaType===next.kind)||files[0];
@@ -490,6 +499,7 @@ export class QueueManager {
         this.assetStore.addAsset({projectId:spec.projectId,recipeId:next.id,outputNode:f.nodeId,projectName:spec.projectName,name:next.title+' · #'+f.nodeId+' '+f.originalFilename,type:f.mediaType,url:f.url,source:compiled.meta.engine,prompt:spec.prompt});
       }
       const savedAsset = this.assetStore.addAsset({
+        ...(doubao&&execRes.doubaoImageUrl?{doubaoImageUrl:execRes.doubaoImageUrl}:{}),
         projectId:spec.projectId,recipeId:next.id,outputNode:primary.nodeId,
         hfJobId:next.promptId,
         projectName: spec.projectName,
@@ -514,7 +524,7 @@ export class QueueManager {
         typeof next.estimatedSec === 'number' && typeof next.elapsedSec === 'number'
           ? Number((next.elapsedSec - next.estimatedSec).toFixed(1))
           : null;
-      const cacheSuffix = '';
+      const cacheSuffix = doubao&&execRes.previewOnly?' · 已保存预览图':'';
       next.message = next.elapsedSec
         ? `生成完成 · 耗时 ${formatElapsedZh(next.elapsedSec)}${cacheSuffix}`
         : `生成完成${cacheSuffix}`;

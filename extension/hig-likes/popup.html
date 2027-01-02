@@ -1,12 +1,48 @@
 <!doctype html>
-<html lang="zh-CN"><meta charset="utf-8"><title>Hig 画布 · 喜爱同步</title>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Hig 画布</title>
 <style>
-body{background:#1c1c1c;color:#eee;width:285px;padding:16px;margin:0;font:13px/1.65 system-ui}
-h1{font-size:15px;margin:0 0 10px}p{color:#aaa;margin:8px 0}label{display:flex;justify-content:space-between;padding:12px 0;border-block:1px solid #363636}input{accent-color:#42d9e6}a{color:#ddd}#status{white-space:pre-line}
+:root{color-scheme:light dark;--bg:light-dark(#f3f4f7,#202124);--card:light-dark(#fff,#2c2d31);--line:light-dark(#0001,#fff1);--muted:light-dark(#6b707a,#aeafb6);--hover:light-dark(#00000007,#ffffff0a);--blue:light-dark(#0069d9,#70b5ff)}
+body{width:310px;padding:16px;margin:0;background:var(--bg);font:13px/1.4 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:light-dark(#191a1d,#f5f5f7)}
+header,.row,.end,summary{display:flex;align-items:center;gap:10px}
+header{margin:1px 2px 17px;font-size:16px;font-weight:600}
+#health{margin-left:auto;font-size:12px;font-weight:400;color:var(--muted)}
+#health:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#999;margin-right:6px;vertical-align:1px}
+#health.online:before{background:#32c66e}
+section{border-radius:13px;background:var(--card);box-shadow:0 0 0 1px var(--line),0 1px 3px #00000005;overflow:hidden;margin-bottom:12px}
+.row,summary{padding:0 13px;min-height:43px;position:relative}
+.row+.row:before,.row+summary:before{content:"";position:absolute;top:0;right:0;left:40px;height:1px;background:var(--line)}
+a,button{font:inherit;color:inherit;text-decoration:none}
+a,button,label,summary,input{cursor:pointer}
+a:hover,label:hover,summary:hover{background:var(--hover)}
+button{background:transparent;padding:4px 0;color:var(--blue);border:0;font-size:12px}
+button:hover{text-decoration:underline}
+svg{width:17px;height:17px;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;fill:none}
+.end{margin-left:auto;color:var(--muted);font-size:12px;gap:5px}
+.end svg{width:14px;height:14px}
+input{appearance:none;margin:0;background:#89899188;border-radius:20px;width:34px;height:20px;padding:2px}
+input:checked{background:#1681fa}
+input:before{content:"";display:block;background:white;width:16px;height:16px;border-radius:50%;box-shadow:0 1px 3px #0003;transition:transform .15s}
+input:checked:before{transform:translateX(14px)}
+summary{min-height:28px;color:var(--muted);font-size:12px;padding:0 3px;border-radius:6px;list-style:none}
+summary svg{margin-left:auto;width:13px;height:13px}
+details[open] summary svg{transform:rotate(90deg)}
+#info{padding:7px 5px;color:var(--muted);font-size:12px;line-height:1.85}
+[hidden]{display:none}
 </style>
-<h1>Hig 画布 · 喜爱同步</h1>
-<p id="status">等待官网素材页</p>
-<label>双向同步官网喜爱<input id="auto" type="checkbox" checked></label>
-<p>默认开启。点赞和取消以最近一次手动操作为准。关闭后只读取官网喜爱。请核对两端账号和工作区一致。</p>
-<a href="https://higgsfield.ai/zh/asset/favorite" target="_blank">导入官网收藏页 ↗</a>
-<p><a href="http://127.0.0.1:3196/jimeng.html" target="_blank" rel="noopener">即梦画布 → 导入本地项目 ↗</a></p><script src="popup.js"></script></html>
+</head>
+<body>
+<header><img src="icons/hig128.png" width="34" height="34" alt="">Hig 画布<span id="health" role="status">检查中</span></header>
+<section>
+<label class="row"><svg viewBox="0 0 24 24"><path d="M12 21 3.7 12A5.6 5.6 0 0 1 12 4.7 5.6 5.6 0 0 1 20.3 12Z"/></svg>双向同步喜爱<span class="end"><input id="auto" role="switch" type="checkbox"></span></label>
+<a class="row" href="https://higgsfield.ai/zh/asset/favorite" target="_blank"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="1.5"/><path d="m4 18 5-5 3 3 5-6 4 4"/></svg>Higgsfield 收藏<span class="end"><span id="pending"></span><svg viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></svg></span></a>
+</section>
+<section>
+<div class="row"><svg viewBox="0 0 24 24"><path d="M21 11a9 9 0 0 1-12 9l-6 1 1-6A9 9 0 1 1 21 11Z"/><path d="M8 10h8m-8 4h5"/></svg>豆包生图<span class="end"><span id="binding" role="status"></span><button id="bind" hidden>绑定</button><a id="open" hidden href="https://www.doubao.com/chat/" target="_blank">打开豆包 ↗</a></span></div>
+<a class="row" href="http://127.0.0.1:3196/jimeng.html" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>导入即梦画布<span class="end"><svg viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></svg></span></a>
+</section>
+<details><summary>连接详情<svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></summary><div id="info"><div id="status"></div><div id="chat"></div><div id="check"></div><button id="unlink" hidden>解除绑定</button></div></details>
+<script src="popup.js"></script>
+</body></html>

@@ -21,9 +21,11 @@ export function guidedPrompt(prompt:string){
   return prompt.trim()?prompt+'\n\n目标分辨率：'+resolution+'，保持所选比例，长边尽量达到'+(resolution==='1K'?1024:2048)+'像素。'+(hint?'\n背景要求：'+hint:''):prompt
 }
 
-type Provider = 'hig' | 'chatgpt'
-const key = 'hig.imageProvider'
-export const useImageProvider = create<{provider:Provider, select:(provider:Provider)=>void}>(set=>({
-  provider:localStorage.getItem(key)==='chatgpt'?'chatgpt':'hig',
-  select(provider){localStorage.setItem(key,provider);set({provider})}
-}))
+export const accountModels=[
+  {id:'chatgpt',label:'ChatGPT',steps:0},
+  {id:'doubao-web',label:'豆包',steps:0}
+]
+export function imageProvider(node:{kind:string;modelPreset?:string;imageMode?:string}){
+  if(node.kind!=='image'||node.imageMode?.startsWith('upscale_'))return 'hig'
+  return node.modelPreset==='doubao-web'?'doubao':node.modelPreset==='chatgpt'?'chatgpt':'hig'
+}
