@@ -19,9 +19,9 @@ const direct:Record<string,string>={
  '高清':'bytedance_image_upscale','多角度':'3d_jutsu_angles','图层分离':'nano_banana_3_layer_separation',
  '扩图':'flux_2_pro_outpaint','打光':'nano_banana_2_relight','抠图':'image_background_remover'
 }
-const main=[['元素编辑',WandSparkles],['高清',BadgeHd],['多角度',Orbit],['宫格切分',Grid2X2]] as const
+const main=[['本地编辑',SlidersHorizontal],['高清',BadgeHd],['多角度',Orbit],['宫格切分',Grid2X2]] as const
 const more=[['图层分离',Layers],['720度全景图',Panorama],['人像质感调节',ScanFace],['扩图',Expand],['九宫格',Grid3X3],['打光',Sun],['抠图',ScanLine],['擦除',Eraser],['重绘',Brush],['提示词反推',TextSearch]] as const
-const tools=[['本地编辑',SlidersHorizontal] as const,...main,...more]
+const tools=[['元素编辑',WandSparkles] as const,...main,...more]
 const defaults=main.map(([name])=>String(name))
 const storage='hig.picture.tools.v1'
 function readTools():string[]{
