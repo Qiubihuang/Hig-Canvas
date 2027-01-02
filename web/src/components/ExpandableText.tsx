@@ -3,9 +3,9 @@ import {createPortal} from 'react-dom'
 import {Maximize2, Minimize2} from 'lucide-react'
 
 type Field = React.TextareaHTMLAttributes<HTMLTextAreaElement>
-type Props = Field & {caption:string, historyNode?:string, grow?:boolean, emptyView?:React.ReactNode, onExpand?:()=>void, onCollapse?:()=>void}
+type Props = Field & {caption:string, historyNode?:string, grow?:boolean, expandSlot?:HTMLElement|null, onExpand?:()=>void, onCollapse?:()=>void}
 
-export function ExpandableText({caption,historyNode,grow,emptyView,onExpand,onCollapse,...field}:Props){
+export function ExpandableText({caption,historyNode,grow,expandSlot,onExpand,onCollapse,...field}:Props){
   const [open,setOpen]=useState(false)
   const small=useRef<HTMLTextAreaElement>(null)
   const large=useRef<HTMLTextAreaElement>(null)
@@ -44,16 +44,19 @@ export function ExpandableText({caption,historyNode,grow,emptyView,onExpand,onCo
     restore(small.current,selection.current.scroll===initialScroll.current)
     onCollapse?.()
   }
-  return <div className="writing-field" data-grow={grow||undefined}>
-    {emptyView??<textarea data-history-node={historyNode} {...field} ref={small} aria-label={field['aria-label']||caption}/>}
-    {!field.disabled&&<button type="button" className="writing-expand" title="展开" aria-label={'展开'+caption}
+  const expandButton=!field.disabled&&(
+    <button type="button" className="writing-expand" title="展开" aria-label={'展开'+caption}
       aria-expanded={open} aria-haspopup="dialog" onMouseDown={e=>{e.preventDefault();e.stopPropagation()}}
       onDoubleClick={e=>e.stopPropagation()} onClick={e=>{
         e.stopPropagation()
         remember(small.current)
         onExpand?.()
         setOpen(true)
-      }}><Maximize2 size={14}/></button>}
+      }}><Maximize2 size={14}/></button>
+  )
+  return <div className="writing-field" data-grow={grow||undefined}>
+    <textarea data-history-node={historyNode} {...field} ref={small} aria-label={field['aria-label']||caption}/>
+    {expandSlot===undefined?expandButton:expandSlot&&createPortal(expandButton,expandSlot)}
     {open&&createPortal(<dialog data-history-node={historyNode} ref={dialog} className="writing-dialog" aria-label={caption}
       onCancel={e=>{e.preventDefault();collapse()}}
       onMouseDown={e=>{e.stopPropagation();pressedOutside.current=outside(e)}} onDoubleClick={e=>e.stopPropagation()}

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 export function originalUrl(url:string){
   return url.startsWith('/media/hf-job-')?url+'?original=1':url
@@ -15,10 +15,19 @@ export function PreviewTile({ url, name, video }: { url: string; name?: string; 
   const [hover, play] = useState(false),
     [failed, fail] = useState(false);
   const thumb = previewUrl(url);
+  const progress=useRef({url,time:0})
   return (
-    <span className="block h-full w-full" onMouseEnter={() => play(true)} onMouseLeave={() => play(false)}>
+    <span className="block h-full w-full" onMouseEnter={() => play(true)} onMouseLeave={e=>{
+      const player=e.currentTarget.querySelector('video')
+      if(player)progress.current={url,time:player.currentTime}
+      play(false)
+    }}>
       {video && (hover || !thumb || failed) ? (
         <video
+          disablePictureInPicture
+          onLoadedMetadata={e=>{
+            if(progress.current.url===url&&progress.current.time>0)e.currentTarget.currentTime=progress.current.time
+          }}
           muted
           loop
           playsInline

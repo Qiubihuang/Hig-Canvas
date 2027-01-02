@@ -1,8 +1,8 @@
-import {CacheSettings} from './CacheSettings'
+import {StorageSettings} from './StorageSettings'
 import {createPortal} from 'react-dom'
 import {CanvasUpdate} from './CanvasUpdate'
 import {CloudComputeDrawer} from './CloudComputeDrawer'
-import {Locations} from './StudioExtras'
+import {HardDrive} from 'lucide-react'
 import React, { useEffect, useState } from 'react';
 import {
   X,
@@ -29,7 +29,7 @@ import {
 } from 'lucide-react';
 import { useStudioStore } from '../store/studioStore';
 import { api } from '../services/api';
-export type SettingsModalTab='cloud'|'autosave'|'canvas'|'update'
+export type SettingsModalTab='cloud'|'autosave'|'storage'|'canvas'|'update'
 interface SettingsModalProps {
   open: boolean;
   initialTab?: SettingsModalTab;
@@ -109,7 +109,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const navItems: Array<{ id: SettingsModalTab; label: string; Icon: React.ComponentType<{ className?: string }> }> = [
     {id:'cloud',label:'生成账号',Icon:Cloud},
-    {id:'autosave',label:'保存与缓存',Icon:Clock},
+    {id:'storage',label:'存储管理',Icon:HardDrive},
+    {id:'autosave',label:'保存与备份',Icon:Clock},
     { id: 'canvas', label: '画布与快捷键', Icon: SlidersHorizontal },
     {id:'update',label:'软件更新',Icon:Download},
   ];
@@ -166,15 +167,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {/* TAB 1: AUTOSAVE & PATHS */}
             {tab==='update'&&<CanvasUpdate save={()=>saveToServer(true)}/>}
             {tab==='cloud'&&<CloudComputeDrawer embedded/>}
+            {tab==='storage'&&<StorageSettings/>}
             {tab === 'autosave' && (
               <>
                 <div className="rounded-2xl border border-white/10 bg-white/[.035] p-4">
                   <div className="text-sm font-semibold">智能自动保存 <span className="ml-2 text-xs text-ui-300">已启用</span></div>
                   <p className="mt-2 leading-5 text-zinc-400">编辑停顿约 0.8 秒后保存当前项目。拖动时暂缓写入，切换浏览器标签时尝试立即保存。Ctrl + S 可随时手动保存。</p>
                 </div>
-                <CacheSettings/>
                 <IdleSetting/>
-                <Locations/>
                 <div className="rounded-2xl border border-white/[0.08] bg-black/30 p-4 space-y-3.5">
                   <div className="flex items-center justify-between gap-3">
                     <div>

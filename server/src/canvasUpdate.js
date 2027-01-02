@@ -40,6 +40,7 @@ export function canvasUpdate(app,root,queue,agent){
       error='无法快进更新，请检查本地版本。'
       await git('merge-base','--is-ancestor',head,target)
       if(busy())return res.status(409).json({error:'请等待生成和创作任务完成后再试。'})
+      if(process.platform==='darwin')return res.status(409).json({error:'请先关闭服务，再双击「update.command」完成更新。'})
       error='更新窗口启动失败，请关闭服务后双击 update.cmd。'
       queue.saveState()
       const child=spawn('cmd.exe',['/d','/c','update.cmd'],{

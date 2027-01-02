@@ -130,7 +130,8 @@ export function ChatSkills({embedded=false,action,refresh,items,selected,choose,
         {!online&&list.map((s)=>{
           const active=selected.includes(s.id),fav=stars.includes(s.id)
           return <article key={s.id} className="relative">
-            <button title={action ? s.name + " · " + action : s.name} aria-pressed={active} onClick={()=>choose(s.id)} className="flex h-[118px] w-full items-stretch gap-3 rounded-[20px] border border-white/10 p-1 text-left transition-colors hover:bg-white/[.055] aria-pressed:border-white/50">
+            <button title={action ? s.name + " · 双击" + action : s.name} aria-pressed={active} onClick={e=>{if(!embedded||!e.detail)choose(s.id)}}
+              onDoubleClick={()=>{if(embedded)choose(s.id)}} className="flex h-[118px] w-full items-stretch gap-3 rounded-[20px] border border-white/10 p-1 text-left transition-colors hover:bg-white/[.055] aria-pressed:border-white/50">
               <SkillCover id={s.id}/>
               <span className="flex min-w-0 flex-1 flex-col py-2 pr-2">
                 <strong className="truncate text-sm">{s.name}</strong>

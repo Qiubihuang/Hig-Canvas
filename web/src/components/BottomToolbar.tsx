@@ -27,29 +27,18 @@ export function BottomToolbar({onFitView}:{onFitView:()=>void}){
     window.dispatchEvent(new Event('desk-display'))
     setMenu('')
   }
-  const previous=useRef<{panX:number,panY:number,zoom:number}|null>(null)
-  function finish(keep:boolean){
-    if(!keep&&previous.current){
-      state().undo()
-      useStudioStore.setState(previous.current)
-    }
-    previous.current=null
-    setMenu('')
-  }
   function tidy(){
-    const {nodes,panX,panY,zoom,autoLayout}=state()
-    if(!nodes.length||previous.current||board)return
-    previous.current={panX,panY,zoom}
+    const {nodes,autoLayout}=state()
+    if(!nodes.length||board)return
+    setMenu('')
     autoLayout()
     onFitView()
-    setMenu('tidy')
   }
-  useEffect(()=>{previous.current=null;setMenu('')},[canvasId])
+  useEffect(()=>setMenu(''),[canvasId])
   useEffect(()=>{
-    function outside(e:MouseEvent){if(!previous.current&&!bar.current?.contains(e.target as Node))setMenu('')}
+    function outside(e:MouseEvent){if(!bar.current?.contains(e.target as Node))setMenu('')}
     function key(e:KeyboardEvent){
-      if(previous.current&&e.key==='Enter'){e.preventDefault();finish(true);return}
-      if(e.key==='Escape'){if(board&&document.querySelector('.sb-detail'))return;if(menu)finish(false);else if(!state().agentPickMode&&!((e.target as Element)?.closest?.(".libtv-glass[data-board]")))setBoard(false)}
+      if(e.key==='Escape'){if(board&&document.querySelector('.sb-detail'))return;if(menu)setMenu('');else if(!state().agentPickMode&&!((e.target as Element)?.closest?.(".libtv-glass[data-board]")))setBoard(false)}
     }
     window.addEventListener('mousedown',outside,true)
     window.addEventListener('keydown',key,true)
@@ -67,8 +56,7 @@ export function BottomToolbar({onFitView}:{onFitView:()=>void}){
   if(board)return <Storyboard close={()=>setBoard(false)}/>
   return <>
 
-    {menu==='tidy'&&<div className="fixed inset-0 z-[39]" onMouseDown={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()}/>}
-    <div ref={bar} className="canvas-tools" data-tidying={menu==='tidy'||undefined} onMouseDown={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()}
+    <div ref={bar} className="canvas-tools" onMouseDown={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()}
       style={{left:board||!tab?68:'min(calc(100vw - 342px), '+(expanded&&tab==='assets'?736:390)+'px)',bottom:dock&&!board?178:14}}>
       {!board&&<>
         <button title={hand?'抓手工具 (H)':'移动 (V)'} onClick={()=>toggle('tool')}>{icon(hand?'hand':'cursor')}</button>
@@ -91,10 +79,6 @@ export function BottomToolbar({onFitView}:{onFitView:()=>void}){
           <p>切换视图</p>
           <button onClick={()=>{setBoard(false);setMenu('')}}><Waypoints/>节点画布{!board&&<Check/>}</button>
           <button onClick={()=>{setBoard(true);setMenu('')}}><GalleryHorizontal/>故事板{board&&<Check/>}</button>
-        </>}
-        {menu==='tidy'&&<>
-          <p>是否保留此次整理结果？</p>
-          <div className="flex gap-2"><button onClick={()=>finish(false)}>还原</button><button className="bg-white text-black" onClick={()=>finish(true)}>保留</button></div>
         </>}
         {menu==='zoom'&&<>
           <button onClick={()=>scale(zoom*1.18)}>放大<small>Ctrl +</small></button>

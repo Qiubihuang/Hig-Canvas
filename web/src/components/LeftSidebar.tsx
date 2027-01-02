@@ -1,9 +1,10 @@
-import { AssetGrid, AssetCaption, assetFrame } from './AssetGrid'
 import {ChatSkills} from './ChatSkills'
 import {materialCard,linkedMaterials} from '../data/material'
 import {Gallery} from './Gallery'
 import {CanvasTabs} from './CanvasTabs'
-import {PreviewTile,previewUrl} from './PreviewTile'
+import {FilmControls} from './production/FilmControls'
+import {useFilm} from './production/layout'
+import {PreviewTile} from './PreviewTile'
 import {Shortcuts} from './Shortcuts';
 import {DownloadHistory} from './DownloadHistory';
 import {RecipeActions} from './LocalStudio';
@@ -12,7 +13,6 @@ import { PlazaLooks } from './PlazaLooks'
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ShotLibrary } from './ShotLibrary';
 import {
-  Layers,
   Shapes,
   FolderClosed,
   Share2,
@@ -74,7 +74,7 @@ import { PROMPT_TEMPLATES, VIDEO_PRESET_CATEGORIES, stripPresetTokenFromPrompt }
 import { SettingsModal, SettingsBoundary, type SettingsModalTab } from './SettingsModal';
 const CustomWorkflowsDrawer = React.lazy(() => import('./CustomWorkflowsDrawer').then(({ CustomWorkflowsDrawer }) => ({ default: CustomWorkflowsDrawer })));
 import {useAssetView} from './useAssetView'
-import { CloudAssets,cloudPatch } from './CloudAssets';
+import { LocalAssetGrid,CloudAssets,cloudPatch } from './CloudAssets';
 import { CloudComputeDrawer } from './CloudComputeDrawer';
 
 import { FolderPickerModal } from './FolderPickerModal';
@@ -84,30 +84,13 @@ interface Props {
   onTriggerUpload: () => void;
 }
 
-const NODE_ICON_MAP: Record<NodeKind, React.ComponentType<{ className?: string }>> = {
-  video: Play,
-  image: ImageIcon,
-  text: Type,
-  script: FileText,
-  script_legacy: FileText,
-  director: Clapperboard,
-  editor: Scissors,
-  audio: AudioLines,
-  skill: ScrollText,
-  lora: Sliders,
-};
-
-/**
- * Exact LibTV Left Vertical Navigation Rail + Slide-out Glass Drawer + Minimal Top Project Header
- * Faithfully implements all 6 sections shown in the user's LibTV reference screen recording:
- *   1. 节点列表  2. 素材广场 (角色/风格/配色/构图/节奏/相机/我的Skill)  3. 资产库 (生成历史/我保存的/画布上的)
- *   4. 添加节点  5. 全部功能 (SeedVR2 / Kandinsky SR / FFmpeg / H3 / MOSS / 3D骨骼导演台)  6. 剪辑器
- */
 export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
   const assetProjectId=useStudioStore(s=>s.projectId);
   const projectName = useStudioStore((s) => s.projectName);
   const setProjectName = useStudioStore((s) => s.setProjectName);
-  const [toolsVisible,toggleTools]=useState(false);
+  const managed=useFilm(s=>s.enabled)
+  const [showTools,toggleTools]=useState(false);
+  const toolsVisible=showTools&&!managed
   const [batch,setBatch]=useState<string[]|null>(null);
   const historyPastLength = useStudioStore((s) => s.historyPast.length);
   const historyFutureLength = useStudioStore((s) => s.historyFuture.length);
@@ -139,11 +122,13 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
   const comfy = useStudioStore((s) => s.comfy);
   const hardware = useStudioStore((s) => s.hardware);
   const [pinned,setPinned]=useState(()=>localStorage.getItem('hig.sidebarPinned')==='1')
+  const characterTimer=useRef<number>()
   const [showAllTabs,setShowAllTabs]=useState(false)
-  const pinLabel=pinned?'取消固定侧栏':'固定侧栏'
+  const pinLabel=pinned?'取消固定并收起侧栏':'固定侧栏'
   const pinButton=<button type="button" title={pinLabel} aria-label={pinLabel} aria-pressed={pinned}
     className="drawer-pin rounded-lg p-1 text-zinc-400 hover:text-white aria-pressed:bg-white/10 aria-pressed:text-white"
     onClick={()=>{
+      if(pinned)setSidebarTab(null)
       setPinned(!pinned)
       localStorage.setItem('hig.sidebarPinned',pinned?'0':'1')
     }}><PanelLeftClose size={16}/></button>
@@ -163,7 +148,6 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
   const setSidebarExpanded = useStudioStore((s) => s.setSidebarExpanded);
   const setEditorDockOpen = useStudioStore((s) => s.setEditorDockOpen);
   const attachAssetToAgent = useStudioStore((s) => s.attachAssetToAgent);
-  const focusNode = useStudioStore((s) => s.focusNode);
   const addNode = useStudioStore((s) => s.addNode);
   const addEdge = useStudioStore((s) => s.addEdge);
   const updateNode = useStudioStore((s) => s.updateNode);
@@ -208,7 +192,6 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
   }, [autosavesDir, autosaveSettings.customDir]);
 
 
-  const [nodeSearch, setNodeSearch] = useState('');
   const [plazaSpawnKind, setPlazaSpawnKind] = useState<'image' | 'video'>(() => {
     try {
       return localStorage.getItem('qiyu.plaza.spawnKind') === 'video' ? 'video' : 'image';
@@ -222,6 +205,7 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
       localStorage.setItem('qiyu.plaza.spawnKind', k);
     } catch {}
   };
+  useEffect(()=>()=>window.clearTimeout(characterTimer.current),[activeSidebarTab])
   const [plazaTab, setPlazaTab] = useState<'character' | 'style' | 'palette' | 'composition' | 'rhythm' | 'camera' | 'prompt' | 'skill'>('style');
   const [assetTab, setAssetTab] = useAssetView('assetTab',['all', 'history', 'saved', 'uploaded', 'cloud'] as const,'history');
   const [assetScope, setAssetScope] = useAssetView('assetScope',['project', 'all'] as const,'all');
@@ -405,10 +389,6 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
     } else if (toolId === 'image_h3_edit') {
       spawnAtCenter('image', { title: 'Higgsfield 多图重绘', imageMode: 'edit' });
       if(!pinned) setSidebarTab(null);
-    } else if (toolId === 'tool_director') {
-      const dn = spawnAtCenter('director', { title: '3D 骨骼导演台' });
-      setExpandedPanelNode(dn.id);
-      if(!pinned) setSidebarTab(null);
     } else if (toolId === 'tool_script') {
       const sn = spawnAtCenter('script', { title: 'AI 剧本拆镜头' });
       setExpandedPanelNode(sn.id);
@@ -436,7 +416,7 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
         toolId==='audio_trim' && audioNodes.length===1?audioNodes[0]:
         spawnAtCenter('audio',{title:toolId==='audio_tts'?'AI 神经配音':'音频剪辑'});
       if(toolId==='audio_tts' && selectedNode?.kind==='text')addEdge(selectedNode.id,an.id,'context','配音文本');
-      setExpandedPanelNode(an.id);
+      useStudioStore.getState().selectNodes([an.id]);
       if(!pinned) setSidebarTab(null);
     }
   };
@@ -539,18 +519,15 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
     }
   };
 
-  const railItems: Array<{ id: SidebarTab | 'editor_dock' | 'director3d'; label: string; Icon: React.ComponentType<{ className?: string }> }> = [
-    { id: 'nodes', label: '节点列表', Icon: Layers },
+  const railItems: Array<{ id: SidebarTab | 'editor_dock'; label: string; Icon: React.ComponentType<{ className?: string }> }> = [
     { id: 'plaza', label: '素材广场', Icon: Shapes },
     { id: 'assets', label: '资产库', Icon: FolderClosed },
     { id: 'add', label: '添加节点', Icon: Share2 },
     { id: 'tools', label: '全部功能', Icon: Grid },
-    { id: 'director3d', label:'3D-BOX', Icon:Clapperboard },
     { id: 'editor_dock', label: '剪辑器', Icon: Clapperboard },
     { id: 'cloud', label: '生成账号', Icon: Cloud },
   ];
 
-  const filteredNodes = nodes.filter((n) => !nodeSearch.trim() || n.title.toLowerCase().includes(nodeSearch.toLowerCase()));
 
   const displayedAssets = useMemo(() => {
     let list = assets;
@@ -620,7 +597,6 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
     {
       title: '创作小工具',
       items: [
-        { id: 'tool_director', label: '3D 骨骼导演台 (3ds Max)', badge: 'NEW', Icon: Clapperboard, desc: '19关节可动骨骼摆姿 + Q/W/E/R 操控' },
         { id: 'tool_characters', label: '角色造型库', Icon: UserPlus, desc: '管理主角定妆照与 参考图 绑定' },
         { id: 'tool_script', label: 'AI 剧本拆镜头', badge: 'NEW', Icon: FileText, desc: '一键拆解长剧本并批量建节点' },
       ],
@@ -641,6 +617,12 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
         className="hig-header fixed left-0 right-0 top-0 z-[48] flex h-[42px] items-center justify-between border-b border-white/[0.06] bg-[#101010] px-3"
       >
         <div className="flex min-w-0 items-center gap-2">
+          <button type="button" title="回到主页" aria-label="回到主页"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg hover:bg-white/[.07]"
+            onClick={()=>window.dispatchEvent(new Event('studio-home'))}>
+            <img alt="" src="/hig-icons/icon-libtv.svg" className="h-[22px] w-[22px]"/>
+          </button>
+          <div className="flex min-w-0 items-center">
           <ProjectMenu />
           {editingTitle ? (
             <input
@@ -657,14 +639,15 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
               title={"项目名称 · "+projectName+"（点击重命名）"} onClick={() => setEditingTitle(true)}
               className="flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[12.5px] font-medium text-zinc-200 hover:bg-white/[0.07]"
             >
-              <FolderClosed aria-hidden="true" size={14} strokeWidth={1.6} className="shrink-0 text-zinc-400" />
               <span className="truncate">{projectName}</span>
             </button>
           )}
+          </div>
 
           <div className="h-3.5 w-px shrink-0 bg-white/10" />
 
-          <CanvasTabs key={assetProjectId}/>
+          <div className={managed?'fm-tabs min-w-0':'contents'}><CanvasTabs key={assetProjectId}/></div>
+          {!managed&&<>
           <div className="h-3.5 w-px shrink-0 bg-white/10" />
 
           <button title="保存、下载与队列" aria-expanded={toolsVisible} className="rounded-lg px-2 text-zinc-400 hover:bg-white/10" onClick={()=>toggleTools(v=>!v)}>•••</button>
@@ -720,10 +703,12 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
             </button>
           </div>
         </>}
+          </>}
         </div>
 
         {/* Right: Live Local CPU/RAM/GPU Telemetry + Auto/Manual Cache Clear + Queue + Engine Status */}
         <div className="flex shrink-0 items-center gap-1.5">
+          <FilmControls/>
           {toolsVisible&&<>
           <DownloadHistory/>
           <button
@@ -763,12 +748,12 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
         </div>
       </header>
 
-      {/* ===== Left Vertical 56px Icon Rail (exact match to user's video) ===== */}
       <aside
         data-sidebar-rail="true"
+        data-panel-open={Boolean(activeSidebarTab || showHotkeys || settingsOpen)}
         onMouseDown={(e) => e.stopPropagation()}
         onDoubleClick={(e) => e.stopPropagation()}
-        className="hig-rail fixed bottom-0 left-0 z-[46] flex flex-col items-center justify-between border-r border-[#232323] bg-[#121212] py-2.5"
+        className="hig-rail fixed z-[46] flex flex-col items-center"
       >
         <div className="flex w-full flex-col items-center gap-1 px-1">
           {railItems.map(({ id, label, Icon }) => {
@@ -776,10 +761,11 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
             return (
               <button
                 key={label}
+                aria-label={label}
                 aria-pressed={active}
                 type="button"
                 onClick={() => {
-                  if(id==='director3d'){void launchLocalTool('tool_director')}else if (id === 'editor_dock') {
+                  if (id === 'editor_dock') {
                     setEditorDockOpen(!editorDockOpen);
                   } else {
                     setSidebarTab(id);
@@ -791,8 +777,8 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
                     : 'text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100'
                 }`}
               >
-                {id==='cloud'?<Icon className="h-[17px] w-[17px] stroke-[1.5]"/>:<img alt="" width="17" src={'/hig-icons/'+({nodes:'toolbar-q4-layers',plaza:'icon-assets-shape',assets:'icon-assets-new',add:'icon-node',tools:'icon-gift',director3d:'icon-man-half',editor_dock:'icon-editor-studio'} as Record<string,string>)[String(id)]+'.svg'}/>}
-                <span className="text-[10px] leading-none">{label}</span>
+                <Icon className="h-[18px] w-[18px]" />
+                <span>{label}</span>
               </button>
             );
           })}
@@ -806,23 +792,23 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
               setSettingsTab('cloud');
               setSettingsOpen(true);
             }}
-            title="系统设置 · 生成账号、保存与画布"
+            aria-label="系统设置"
             className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
               settingsOpen
                 ? 'bg-ui-500/20 text-ui-300'
                 : 'text-zinc-500 hover:bg-white/[0.07] hover:text-zinc-200'
             }`}
           >
-            <Settings className="h-4 w-4" />
+            <Settings className="h-4 w-4" /><span>系统设置</span>
           </button>
           <button
             type="button"
             data-hotkeys-trigger="true"
             onClick={() => setShowHotkeys((v) => !v)}
-            title="快捷键说明"
+            aria-label="快捷键说明"
             className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 hover:bg-white/[0.07] hover:text-zinc-200"
           >
-            <Keyboard className="h-4 w-4" />
+            <Keyboard className="h-4 w-4" /><span>快捷键</span>
           </button>
 
         </div>
@@ -833,7 +819,7 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
         onMouseDown={e=>e.stopPropagation()} onClick={()=>setSidebarExpanded(false)}/>}
       {activeSidebarTab && (
         <div data-expanded={activeSidebarTab==='assets'&&sidebarExpanded||undefined}
-          style={{maxWidth:'calc(100vw - 70px)',width:pinned&&drawerWidth&&!sidebarExpanded?drawerWidth:undefined}}
+          style={{maxWidth:'calc(100vw - 70px)',width:drawerWidth&&!sidebarExpanded?drawerWidth:undefined}}
           data-sidebar-drawer="true" data-drawer={activeSidebarTab}
           onMouseDown={(e) => e.stopPropagation()}
           onDoubleClick={(e) => e.stopPropagation()}
@@ -845,7 +831,7 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
                 : 'w-[312px]'
           }`}
         >
-          {pinned&&<div className="drawer-resize" role="separator" aria-orientation="vertical" aria-label="调整侧栏宽度"
+          <div className="drawer-resize" role="separator" aria-orientation="vertical" aria-label="调整侧栏宽度"
             title="拖动调整宽度，双击恢复默认"
             onPointerDown={e=>{e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId)}}
             onPointerMove={e=>{
@@ -856,81 +842,7 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
             }}
             onPointerUp={()=>localStorage.setItem('hig.sidebarWidth',String(drawerWidth))}
             onDoubleClick={()=>{setDrawerWidth(0);setSidebarExpanded(false);localStorage.removeItem('hig.sidebarWidth')}}
-          />}
-          {/* TAB 1: 节点列表 */}
-          {activeSidebarTab === 'nodes' && (
-            <>
-              <div className="flex items-center justify-between border-b border-white/[0.06] px-4 py-3">
-                <span className="text-[13.5px] font-medium text-white">节点列表 ({nodes.length})</span>
-                {pinButton}
-              </div>
-              <div className="px-3 pt-2.5">
-                <div className="flex items-center gap-2 rounded-xl border border-white/[0.07] bg-black/30 px-2.5 py-1.5">
-                  <Search className="h-3.5 w-3.5 text-zinc-500" />
-                  <input
-                    value={nodeSearch}
-                    onChange={(e) => setNodeSearch(e.target.value)}
-                    placeholder="搜索画布节点..."
-                    className="w-full bg-transparent text-[12px] text-zinc-100 placeholder-zinc-500 outline-none select-text"
-                  />
-                </div>
-              </div>
-              <div className="flex-1 space-y-1 overflow-y-auto p-3">
-                {filteredNodes.length === 0 ? (
-                  <div className="py-12 text-center text-[12px] text-zinc-500">画布暂无节点，双击画布或点击左侧「添加节点」创建</div>
-                ) : (
-                  filteredNodes.map((n) => {
-                    const Icon = NODE_ICON_MAP[n.kind] || Play;
-                    const isSel = selectedNodeIds.includes(n.id);
-                    return (
-                      <div
-                        key={n.id}
-                        onClick={() => focusNode(n.id)}
-                        className={`group flex cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 transition-colors ${
-                          isSel ? 'bg-white/[0.11] text-white' : 'text-zinc-300 hover:bg-white/[0.06]'
-                        }`}
-                      >
-                        <div className="flex min-w-0 items-center gap-2.5">
-                          {n.mediaUrl && n.kind === 'image' ? (
-                            <img loading="lazy" decoding="async" src={previewUrl(n.mediaUrl)||n.mediaUrl} alt="" className="h-7 w-7 rounded-lg object-cover border border-white/10" />
-                          ) : (
-                            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/[0.08] bg-white/[0.04]">
-                              <Icon className="h-3.5 w-3.5 text-zinc-300" />
-                            </div>
-                          )}
-                          <div className="min-w-0">
-                            <div className="truncate text-[12.5px]">{n.title}</div>
-                            <div className="text-[10px] text-zinc-500">
-                              {n.status === 'running' ? `渲染中 ${n.progress || 0}%` : n.resolution || n.kind.toUpperCase()}
-                            </div>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
-                          <button
-                            type="button"
-                            title="复制节点"
-                            onClick={(e) => { e.stopPropagation(); duplicateNodes([n.id]); }}
-                            className="rounded-md p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
-                          >
-                            <Copy className="h-3 w-3" />
-                          </button>
-                          <button
-                            type="button"
-                            title="删除节点"
-                            onClick={(e) => { e.stopPropagation(); deleteNodeById(n.id); }}
-                            className="rounded-md p-1 text-zinc-400 hover:bg-rose-500/20 hover:text-rose-300"
-                          >
-                            <Trash2 className="h-3 w-3" />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </>
-          )}
-
+          />
           {/* TAB 2: 素材广场 (角色 / 风格 / 配色 / 构图 / 节奏 / 相机 / 我的Skill) */}
           {activeSidebarTab === 'plaza' && (
             <>
@@ -952,12 +864,11 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
                 </div>
               </div>
               <nav className="material-tabs" data-expanded={showAllTabs} onWheel={e=>{e.currentTarget.scrollLeft+=e.deltaY}}>
-                {(['character','3d','style','palette','composition','rhythm','camera','prompt','skill'] as const).map((k,i)=>
+                {(['character','style','palette','composition','rhythm','camera','prompt','skill'] as const).map((k,i)=>
                   <button key={k} aria-pressed={plazaTab===k} onClick={e=>{
-                    if(k==='3d')return void launchLocalTool('tool_director')
                     setPlazaTab(k)
                     e.currentTarget.scrollIntoView({block:'nearest',inline:'center',behavior:'smooth'})
-                  }}>{['角色','3D-BOX','风格','配色','构图','节奏','相机','提示词','Skill'][i]}</button>)}
+                  }}>{['角色','风格','配色','构图','节奏','相机','提示词','Skill'][i]}</button>)}
               </nav>
               <div key={plazaTab} className="flex-1 overflow-y-auto p-3">
                 {plazaTab==='prompt' && <ShotLibrary target={presetTarget?.title} apply={(title, text) => {
@@ -967,17 +878,17 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
                     updateNode(presetTarget.id, {prompt: [presetTarget.prompt, text].filter(Boolean).join('\n')});
                   }
                 }} />}
-                {plazaTab==='prompt'&&PROMPT_TEMPLATES.map(tpl=>
+                {plazaTab==='prompt'&&<div className="library-grid library-grid-wide">{PROMPT_TEMPLATES.map(tpl=>
                   <button key={tpl.title} className="mb-2 w-full rounded-xl bg-white/5 p-3 text-left text-xs" onClick={()=>{
                     if(!presetTarget)spawnAtCenter('text',{title:tpl.title,text:tpl.prompt})
                     else {
                       useStudioStore.getState().pushHistory()
                       updateNode(presetTarget.id,{prompt:[presetTarget.prompt,tpl.prompt].filter(Boolean).join('\n')})
                     }
-                  }}>{tpl.title}<span className="mt-2 line-clamp-3 text-zinc-400">{tpl.prompt}</span></button>)}
+                  }}>{tpl.title}<span className="mt-2 line-clamp-3 text-zinc-400">{tpl.prompt}</span></button>)}</div>}
                 {plazaTab === 'character' && <div className="mb-4 mt-1 text-[13px] font-semibold">我的角色</div>}
                 {plazaTab === 'character' && (
-                  <div className="grid grid-cols-2 gap-2.5">
+                  <div className="library-grid">
                     <button
                       type="button"
                       onClick={() => openAssetModal('characters')}
@@ -1007,10 +918,13 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
                       <button
                         key={c.id}
                         type="button"
-                        title="点击加入画布 · 右键管理角色"
+                        title="点击预览 · 双击加入画布 · 右键管理角色"
                         onContextMenu={e=>{e.preventDefault();e.stopPropagation();openCharacterMenu({id:c.id,name:c.name,x:Math.min(innerWidth-166,e.clientX),y:Math.min(innerHeight-64,e.clientY)})}}
-                        onClick={() => {
-                          spawnAtCenter('image', { title: `角色 · ${c.name}`, prompt: c.prompt, mediaUrl: c.imageUrl || undefined });
+                        onClick={e=>{
+                          window.clearTimeout(characterTimer.current)
+                          const url=e.currentTarget.querySelector('img')?.getAttribute('src')
+                          if(url&&e.detail===1)characterTimer.current=window.setTimeout(()=>useStudioStore.getState().openImagePreviewModal({url,title:c.name}),240)
+                          if(!e.detail||e.detail===2)spawnAtCenter('image',{title:'角色 · '+c.name,prompt:c.prompt,mediaUrl:url||undefined})
                         }}
                         className="relative flex flex-col overflow-hidden rounded-xl border border-white/10 bg-zinc-900 text-left hover:border-ui-400/50"
                       >
@@ -1119,6 +1033,11 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
                 )}
 
                 {activePlazaCategory && <PlazaLooks category={activePlazaCategory} value={plazaPresets}
+                  addMaterial={label=>{
+                    const key=activePlazaCategory.key
+                    if(key==='camera'||key==='vfx')applyPresetFromPlaza(key,label)
+                    else spawnAtCenter('text',materialCard({key,label}))
+                  }}
                   apply={label=>applyPresetFromPlaza(activePlazaCategory.key,label)}
                   spawn={!presetTarget&&!videoOnly?plazaSpawnKind:undefined} choose={choosePlazaSpawnKind}/>}
 
@@ -1235,7 +1154,7 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
                             </button>
                           ))}
                         </div>
-                        <div className="my-2 border-t border-white/[0.07]" />
+                        <div className="col-span-full my-2 border-t border-white/[0.07]" />
                         <div className="mb-1.5 text-[11px] text-zinc-500">时间排序</div>
                         <div className="grid grid-cols-2 gap-1">
                           <button
@@ -1304,56 +1223,8 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
                     </button>
                   </div>
                 ) : (
-                  groupedAssetsByDate.map(([dateStr, items]) => (
-                    <div key={dateStr}>
-                      <div className="mb-2 text-[12px] font-medium tabular-nums text-zinc-400">{dateStr}</div>
-                      <AssetGrid>
-                        {items.map((a) => (
-                          <div
-                            key={a.id}
-                            title={a.name}
-                            onClick={()=>batch?setBatch(batch.includes(a.id)?batch.filter(id=>id!==a.id):[...batch,a.id]):insertAssetToCanvas(a)}
-                            className="min-w-0 cursor-pointer text-left"
-                          >
-                            <div className={'group '+assetFrame} aria-selected={batch?.includes(a.id)}
-                            data-asset-select={batch ? (batch.includes(a.id)?'✓':'○'):undefined}
-
-                          >
-                            {a.type === "image"||a.type === "video" ? (
- <PreviewTile url={a.url} name={a.name} video={a.type==="video"}/>
- ) : (
-                              <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-gradient-to-br from-[#191d28] to-[#131317] px-2 text-center">
-                                <AudioLines className="h-6 w-6 text-ui-400" />
-                                <span className="line-clamp-2 text-[10.5px] text-zinc-300">{a.name}</span>
-                              </div>
-                            )}
-
-                            {/* Saved asset */}
-                            {a.saved && (
-                              <span className="pointer-events-none absolute right-2 top-2 flex h-5 w-5 items-center justify-center rounded-full asset-saved backdrop-blur-sm">
-                                <Star className="h-2.5 w-2.5 fill-current" />
-                              </span>
-                            )}
-
-                            {/* Bottom-left duration / resolution pill (exact match to screenshot) */}
-                            {a.duration && a.duration > 0 ? (
-                              <span className="pointer-events-none absolute bottom-2 left-2 rounded-md bg-black/[0.72] px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-white backdrop-blur-sm">
-                                {a.duration.toFixed(1)}s
-                              </span>
-                            ) : a.resolution ? (
-                              <span className="pointer-events-none absolute bottom-2 left-2 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-medium text-zinc-200 backdrop-blur-sm">
-                                {a.resolution}
-                              </span>
-                            ) : null}
-
-                            {/* Bottom-right circular `···` menu trigger (exact match to screenshot) */}
-                            <button
-                              type="button"
-                              title="更多操作"
-                              onMouseDown={(e) => e.stopPropagation()}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                const cardRect = e.currentTarget.closest('.group')?.getBoundingClientRect() || e.currentTarget.getBoundingClientRect();
+                  <LocalAssetGrid key={assetTab+assetScope+assetTypeFilter} groups={groupedAssetsByDate} batch={batch} setBatch={setBatch} menu={(a,e)=>{
+                    const cardRect = e.currentTarget.closest('.group')?.getBoundingClientRect() || e.currentTarget.getBoundingClientRect();
                                 const menuW = 192;
                                 const menuH = 228;
                                 const x = Math.max(12, Math.min(cardRect.left - 24, window.innerWidth - menuW - 14));
@@ -1361,20 +1232,8 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
                                   ? Math.max(58, cardRect.top - menuH - 6)
                                   : cardRect.bottom + 6;
                                 setAssetMenu((cur) => (cur?.asset.id === a.id ? null : { asset: a, x, y }));
-                              }}
-                              className={`absolute bottom-2 right-2 flex h-7 w-7 items-center justify-center rounded-full bg-black/65 text-zinc-100 backdrop-blur-md transition-all hover:bg-black/90 ${
-                                assetMenu?.asset.id === a.id ? 'bg-black/90 ring-1 ring-white/40' : ''
-                              }`}
-                            >
-                              <MoreHorizontal className="h-4 w-4" />
-                            </button>
-                          </div>
-                            <AssetCaption title={a.prompt || a.name} subtitle={a.cloudModel || (a.prompt ? a.name : a.resolution || a.projectName || a.source)}/>
-                          </div>
-                        ))}
-                      </AssetGrid>
-                    </div>
-                  ))
+
+                  }}/>
                 )}
               </div>
               </>}
@@ -1388,13 +1247,12 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
                 <span className="text-[13.5px] font-medium text-white">添加节点</span>
                 {pinButton}
               </div>
-              <div className="flex-1 space-y-1 overflow-y-auto p-3 text-[13px]">
+              <div className="flex-1 library-grid library-grid-row overflow-y-auto p-3 text-[13px]">
                 {[
                   { kind: 'text' as NodeKind, label: '文本', Icon: Type },
                   { kind: 'script' as NodeKind, label: '脚本生成器', Icon: FileText, isNew: true },
                   { kind: 'image' as NodeKind, label: '图片', Icon: ImageIcon },
                   { kind: 'video' as NodeKind, label: '视频', Icon: Play },
-                  { kind: 'director' as NodeKind, label: '导演台', Icon: Clapperboard, isNew: true },
                   { kind: 'editor' as NodeKind, label: '剪辑器', Icon: Scissors },
                   { kind: 'audio' as NodeKind, label: '音频', Icon: AudioLines },
                   { kind: 'skill' as NodeKind, label: 'Skill 技能', Icon: ScrollText, isNew: true },
@@ -1403,8 +1261,7 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
                     key={item.kind}
                     type="button"
                     onClick={() => {
-                      const n = spawnAtCenter(item.kind);
-                      if (item.kind === 'director') setExpandedPanelNode(n.id);
+                      spawnAtCenter(item.kind);
                       if(!pinned) setSidebarTab(null);
                     }}
                     className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-zinc-200 transition-colors hover:bg-white/[0.08]"
@@ -1417,7 +1274,7 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
                 ))}
 
                 <div className="my-2 border-t border-white/[0.07]" />
-                <div className="px-2 py-1 text-[11px] text-zinc-500">添加资源</div>
+                <div className="col-span-full px-2 py-1 text-[11px] text-zinc-500">添加资源</div>
                 <button
                   type="button"
                   onClick={() => { onTriggerUpload(); if(!pinned) setSidebarTab(null); }}
@@ -1451,7 +1308,7 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
                   <input
                     value={toolSearch}
                     onChange={(e) => setToolSearch(e.target.value)}
-                    placeholder="搜索视频、图片、导演台功能..."
+                    placeholder="搜索视频、图片功能..."
                     className="w-full bg-transparent text-[12px] text-zinc-100 placeholder-zinc-500 outline-none select-text"
                   />
                 </div>
@@ -1468,7 +1325,7 @@ export const LeftSidebar: React.FC<Props> = ({ onTriggerUpload }) => {
                   return (
                     <div key={grp.title}>
                       <div className="mb-1.5 px-1.5 text-[11px] font-medium text-zinc-500">{grp.title}</div>
-                      <div className="space-y-1">
+                      <div className="library-grid library-grid-row">
                         {items.map((it) => (
                           <button
                             key={it.id}

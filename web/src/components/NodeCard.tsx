@@ -1,3 +1,6 @@
+import {RevealFile} from './RevealFile'
+import {AudioCard,clock as audioClock} from './AudioCard'
+import {useFilm} from './production/layout'
 import {ImportSurface,OfflineCopy,useCloudImage,cloudAssetChanged} from './CloudAssets'
 import {ExpandableText} from './ExpandableText'
 import {SkillNode} from './SkillNode'
@@ -17,8 +20,6 @@ import {
   Type,
   Plus,
   Loader2,
-  Volume2,
-  VolumeX,
   Maximize2,
   CheckCircle2,
   AlertCircle,
@@ -56,7 +57,6 @@ const TITLE_ICONS: Record<string, React.ComponentType<{ className?: string }>> =
   text: Type,
   script: FileText,
   script_legacy: FileText,
-  director: Clapperboard,
   editor: Scissors,
   audio: AudioLines,
   skill: ScrollText,
@@ -86,17 +86,15 @@ export const NodeCard = React.memo(function NodeCard({
   const updateNode = useStudioStore((s) => s.updateNode);
   useEffect(()=>{
     if(node.mediaUrl||(node.kind!=='image'&&node.kind!=='video'))return
+    if(node.generation&&(!node.aspect||/^auto$/i.test(node.aspect)))return
     const size=emptyMediaSize(node.aspect)
     if(size.width!==node.width||size.height!==node.height)updateNode(node.id,size)
   },[node.id,node.kind,node.aspect,node.mediaUrl,node.width,node.height,updateNode])
-  const addNode = useStudioStore((s) => s.addNode);
-  const addEdge = useStudioStore((s) => s.addEdge);
   const selectNodes = useStudioStore((s) => s.selectNodes);
   const setExpandedPanelNode = useStudioStore((s) => s.setExpandedPanelNode);
   const openCompareModal = useStudioStore((s) => s.openCompareModal);
   const cloudImage=useCloudImage(node.kind==='image'?node.mediaUrl:undefined,Math.max(node.width,node.height))
   const openImagePreviewModal = useStudioStore((s) => s.openImagePreviewModal);
-  const openVideoToolsModal = useStudioStore((s) => s.openVideoToolsModal);
   const comfyLoras = useStudioStore(s => node.kind === 'lora' ? s.comfy.availableModels?.loras : undefined);
   const forceStopJobs = useStudioStore((s) => s.forceStopJobs);
   const agentPickMode = useStudioStore((s) => s.agentPickMode);
@@ -108,7 +106,7 @@ export const NodeCard = React.memo(function NodeCard({
   const [hovered, setHovered] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(node.title);
-  const [textEditActive, setTextEditActive] = useState(false);
+  const [expandSlot, setExpandSlot] = useState<HTMLSpanElement | null>(null);
   const [videoPlaying, setVideoPlaying] = useState(false);
   const [videoMuted, setVideoMuted] = useState(false);
   const manualMute=useRef(false)
@@ -180,6 +178,24 @@ export const NodeCard = React.memo(function NodeCard({
     setVideoPlaying(false)
     setVideoTime(0)
   },[playbackUrl])
+
+  // A navigation click may also mount a previously offscreen card.
+  const request=useFilm(s=>s.playNode?.nodeId===node.id?s.playNode:undefined)
+  const hiddenByPreview=useFilm(s=>s.enabled&&s.mode!=='canvas')
+  useEffect(()=>{
+    const v=videoRef.current
+    if(!v)return
+    if(hiddenByPreview){
+      pinned.current=false
+      v.pause()
+      return
+    }
+    if(!request||!selected||request.canvasId!==useStudioStore.getState().activeCanvasId||
+      useFilm.getState().playNode!==request)return
+    useFilm.setState({playNode:undefined})
+    pinned.current=true
+    if(v.paused)playVideo(v)
+  },[request,selected,hiddenByPreview,playbackUrl])
 
 
   useEffect(() => {
@@ -290,6 +306,13 @@ export const NodeCard = React.memo(function NodeCard({
           )}
         </div>
 
+        {node.kind==='text'&&!node.material&&(
+          <span className="media-meta text-node-meta">
+            <span ref={setExpandSlot}/>
+            <span>{node.text?.length || 0} 字</span>
+          </span>
+        )}
+        {node.kind==='audio'&&<span className="media-meta">{audioClock(node.audioData?.duration||node.duration||0)}</span>}
         {node.mediaUrl&&['image','video'].includes(node.kind)&&
           <span className="media-meta">
             {!!node.lastElapsedSec&&<span>{Math.round(node.lastElapsedSec)}s</span>}
@@ -308,11 +331,11 @@ export const NodeCard = React.memo(function NodeCard({
         onMouseDown={(e) => onMouseDownCard(e, node)}
         onDoubleClick={(e) => {
           e.stopPropagation();
-          if (['script', 'script_legacy', 'director', 'editor', 'audio', 'skill'].includes(node.kind)) {
+          if (['script', 'script_legacy', 'editor', 'skill'].includes(node.kind)) {
             setExpandedPanelNode(node.id);
           }
         }}
-        className={`studio-card relative w-full overflow-hidden rounded-[10px] bg-[#202020] transition-colors ${
+        className={`studio-card relative w-full overflow-hidden ${node.kind==='audio'?'rounded-[18px]':'rounded-[10px]'} bg-[#202020] transition-colors ${
           agentPickMode && isPickedForAgent
             ? 'cursor-pointer border-2 border-ui-400 shadow-[0_0_28px_rgba(210,210,210,0.35)]'
             : agentPickMode
@@ -333,11 +356,14 @@ export const NodeCard = React.memo(function NodeCard({
             className="relative flex h-full w-full cursor-grab flex-col items-center justify-center bg-[#202020] active:cursor-grabbing"
             onMouseEnter={()=>{
               const v=videoRef.current
-              if(compact||!v||pinned.current||document.body.classList.contains('studio-moving'))return
-              v.currentTime=0
+              if(compact||!v||!v.paused||document.body.classList.contains('studio-moving'))return
               playVideo(v)
             }}
-            onMouseLeave={()=>{if(!pinned.current&&!videoFullscreen)rewind()}}
+            onMouseLeave={()=>{
+              if(pinned.current||videoFullscreen)return
+              if(useFilm.getState().enabled)videoRef.current?.pause()
+              else rewind()
+            }}
             onClick={e=>{
               if(!videoRef.current||agentPickMode||(e.target as HTMLElement).closest('button,input,a'))return
               pinPlayback()
@@ -349,6 +375,7 @@ export const NodeCard = React.memo(function NodeCard({
                 <video
                   ref={videoRef}
                   data-canvas-video="true"
+                  disablePictureInPicture
                   data-node-id={node.id}
                   poster={playbackUrl?previewUrl(playbackUrl,true):undefined}
                   preload={videoPlaying || videoFullscreen || (!compact && hovered) ? "auto" : compact && playbackUrl && previewUrl(playbackUrl, true) ? "none" : "metadata"}
@@ -405,17 +432,7 @@ export const NodeCard = React.memo(function NodeCard({
                       <Columns2 className="h-2.5 w-2.5" /> 对比原片
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      openVideoToolsModal('keyframes', node.mediaUrl);
-                    }}
-                    title="打开 FFmpeg 逐帧拉片 / 截取 / 9:16 裁切工具箱"
-                    className="flex items-center gap-1 rounded-md border border-white/15 bg-black/65 px-2 py-0.5 text-[10px] text-zinc-200 backdrop-blur hover:border-ui-400/50 hover:text-ui-200"
-                  >
-                    <Scissors className="h-2.5 w-2.5" /> 拉片/裁切
-                  </button>
+                  <RevealFile nodeId={node.id} url={node.mediaUrl} className="grid h-5 w-5 place-items-center rounded-md border border-white/15 bg-black/65 text-zinc-200 hover:bg-neutral-700"/>
                   <a
                     href={originalUrl(node.mediaUrl)}
                     download
@@ -580,7 +597,7 @@ export const NodeCard = React.memo(function NodeCard({
                       <Columns2 className="h-2.5 w-2.5" /> 对比原图
                     </button>
                   )}
-                  {!selected&&<><button type="button" title="最大化查看原图" aria-label="最大化查看原图"
+                  {!selected&&<><RevealFile nodeId={node.id} url={node.mediaUrl} className="grid h-5 w-5 place-items-center rounded-md border border-white/15 bg-black/65 text-zinc-200 hover:bg-neutral-700"/><button type="button" title="最大化查看原图" aria-label="最大化查看原图"
                     className="flex h-5 w-5 items-center justify-center rounded-md border border-white/15 bg-black/70 text-zinc-200 hover:bg-neutral-700"
                     onClick={e=>{e.stopPropagation();openImagePreviewModal({url:node.mediaUrl!,title:node.title,resolution:node.resolution||node.resolutionTier})}}>
                     <Maximize2 size={11}/>
@@ -604,102 +621,21 @@ export const NodeCard = React.memo(function NodeCard({
           </div>
         )}
 
-        {/* TEXT NODE CONTENT (Exact LibTV minimal card + inline editor, always selectable & connectable) */}
         {node.material&&<MaterialCard value={node.material}/>}
         {node.kind === 'text' && !node.material && (
-          <div className="flex h-full w-full flex-col justify-between p-4">
-                <ExpandableText historyNode={node.id} caption={node.title||'文本'} grow
-                  onExpand={()=>{selectNodes([node.id]);setTextEditActive(true)}}
-                  emptyView={textEditActive||node.text?.trim()?undefined:(
-              <div className="flex h-full flex-col justify-between px-1">
-                <div className="flex flex-1 items-center justify-center">
-                  <AlignLeft className="h-9 w-9 text-zinc-600/80 stroke-[1.7]" />
-                </div>
-                <div className="space-y-1">
-                  <div className="mb-1.5 text-[11px] text-zinc-500">尝试：</div>
-                  <button
-                    type="button"
-                    onMouseDown={(e) => e.stopPropagation()}
-                    onClick={() => {
-                      selectNodes([node.id]);
-                      setTextEditActive(true);
-                    }}
-                    className="flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left text-[12px] text-zinc-200 transition-colors hover:bg-white/[0.07] hover:text-white"
-                  >
-                    <FileText className="h-3.5 w-3.5 text-zinc-400" />
-                    <span>自己编写内容</span>
-                  </button>
-                  <button
-                    type="button"
-                    onMouseDown={(e) => e.stopPropagation()}
-                    onClick={() => {
-                      const dst = addNode('video', node.x + node.width + 110, node.y, { prompt: node.text || '' });
-                      addEdge(node.id, dst.id, 'context', '提示词');
-                      selectNodes([node.id]);
-                      setTextEditActive(true);
-                    }}
-                    className="flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left text-[12px] text-zinc-200 transition-colors hover:bg-white/[0.07] hover:text-white"
-                  >
-                    <Play className="h-3.5 w-3.5 text-zinc-400" />
-                    <span>文生视频</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onMouseDown={(e) => e.stopPropagation()}
-                    onClick={() => {
-                      const dst = addNode('audio', node.x + node.width + 110, node.y);
-                      addEdge(node.id, dst.id, 'context', '音频提示');
-                    }}
-                    className="flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left text-[12px] text-zinc-200 transition-colors hover:bg-white/[0.07] hover:text-white"
-                  >
-                    <Volume2 className="h-3.5 w-3.5 text-zinc-400" />
-                    <span>文字生音频</span>
-                  </button>
-                </div>
-              </div>
-                  )}
-                  autoFocus={textEditActive && !node.text}
-                  value={node.text || ''}
-                  onChange={(e) => updateNode(node.id, { text: e.target.value })}
-                  onFocus={() => {setTextEditActive(true);selectNodes([node.id])}}
-                  onMouseDown={(e) => {
-                    e.stopPropagation();
-                    selectNodes([node.id]);
-                  }}
-                  placeholder="输入剧情、镜头描述、对白或风格提示词，连线右侧 + 到图片/视频节点自动注入上下文..."
-                  className="h-full w-full resize-none bg-transparent text-[11.5px] leading-[1.9] text-zinc-200 placeholder-zinc-600 outline-none select-text"
-                />
-            {(textEditActive || !!node.text?.trim()) && (
-                <div className="mt-2 flex items-center justify-between border-t border-white/[0.06] pt-2 text-[10.5px] text-zinc-500">
-                  <span>{node.text?.length || 0} 字 · 右侧 + 连线注入</span>
-                  <div className="flex items-center gap-1">
-
-                    <button
-                      type="button"
-                      onMouseDown={(e) => e.stopPropagation()}
-                      onClick={() => {
-                        const dst = addNode('video', node.x + node.width + 110, node.y, { prompt: node.text || '' });
-                        addEdge(node.id, dst.id, 'context', '提示词');
-                      }}
-                      className="rounded-md bg-white/[0.07] px-2 py-0.5 text-zinc-200 hover:bg-white/[0.15]"
-                    >
-                      文生视频 →
-                    </button>
-                    <button
-                      type="button"
-                      onMouseDown={(e) => e.stopPropagation()}
-                      onClick={() => {
-                        const dst = addNode('image', node.x + node.width + 110, node.y, { prompt: node.text || '' });
-                        addEdge(node.id, dst.id, 'context', '提示词');
-                      }}
-                      className="rounded-md bg-white/[0.07] px-2 py-0.5 text-zinc-200 hover:bg-white/[0.15]"
-                    >
-                      文生图 →
-                    </button>
-                  </div>
-                </div>
-            )}
+          <div className="flex h-full w-full flex-col p-4">
+            <ExpandableText historyNode={node.id} caption={node.title||'文本'} grow expandSlot={expandSlot}
+              onExpand={()=>selectNodes([node.id])}
+              value={node.text || ''}
+              onChange={(e) => updateNode(node.id, { text: e.target.value })}
+              onFocus={() => selectNodes([node.id])}
+              onMouseDown={(e) => {
+                e.stopPropagation();
+                selectNodes([node.id]);
+              }}
+              placeholder="输入文字…"
+              className="h-full w-full resize-none bg-transparent text-[11.5px] leading-[1.9] text-zinc-200 placeholder-zinc-600 outline-none select-text"
+            />
           </div>
         )}
 
@@ -874,38 +810,6 @@ export const NodeCard = React.memo(function NodeCard({
           </div>
         )}
 
-        {/* DIRECTOR 3D CARD PREVIEW */}
-        {node.kind === 'director' && (
-          <div className="relative flex h-full w-full flex-col justify-between bg-gradient-to-br from-[#161820] via-[#19191B] to-[#12161E] p-3.5">
-            {node.directorData?.snapshotUrl ? (
-              <img
-                src={node.directorData.snapshotUrl}
-                alt="3D机位快照"
-                className="absolute inset-0 h-full w-full object-cover opacity-85"
-                draggable={false}
-              />
-            ) : (
-              <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_60%,rgba(210,210,210,0.12),transparent_65%)]" />
-            )}
-            <div className="relative z-10 flex items-center justify-between gap-2">
-              <span className="truncate rounded-md bg-black/65 px-2 py-0.5 text-[10.5px] text-ui-300 backdrop-blur">
-                3D · {node.directorData?.fov || 38}mm
-              </span>
-              <button
-                type="button"
-                onMouseDown={(e) => e.stopPropagation()}
-                onClick={() => setExpandedPanelNode(node.id)}
-                className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-black/70 px-2.5 py-1 text-[11px] text-white backdrop-blur hover:bg-ui-500/35"
-              >
-                <Clapperboard className="h-3 w-3" /> 进入3D导演台
-              </button>
-            </div>
-            <div className="relative z-10 flex items-center justify-between rounded-xl bg-black/55 px-3 py-2 text-[11px] text-zinc-300 backdrop-blur">
-              <span>角色站位：{node.directorData?.actors.length || 2} 人</span>
-              <span>{node.directorData?.snapshotUrl ? '已锁定构图参考' : '点击导出机位参考图'}</span>
-            </div>
-          </div>
-        )}
 
         {/* EDITOR MULTI-TRACK CARD PREVIEW */}
         {node.kind === 'editor' && (
@@ -957,7 +861,7 @@ export const NodeCard = React.memo(function NodeCard({
               </span>
               {node.editorData?.exportedUrl ? (
                 <span className="text-ui-400">
-                  已导出 ({Math.round(node.editorData.exportedDuration || 0)}s MP4)
+                  <RevealFile nodeId={node.id} url={node.editorData.exportedUrl}/> 已导出 ({Math.round(node.editorData.exportedDuration || 0)}s MP4)
                 </span>
               ) : (
                 <span className="text-zinc-500">双击进入多轨剪辑</span>
@@ -966,41 +870,7 @@ export const NodeCard = React.memo(function NodeCard({
           </div>
         )}
 
-        {/* AUDIO NODE CARD PREVIEW */}
-        {node.kind === 'audio' && (
-          <div className="flex h-full w-full flex-col justify-between p-3.5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5 text-[12px] text-zinc-200 truncate">
-                <AudioLines className="h-3.5 w-3.5 text-ui-400 shrink-0" />
-                <span className="truncate">{node.audioData?.name || '原生 32kHz 立体声音轨'}</span>
-              </div>
-              <button
-                type="button"
-                onMouseDown={(e) => e.stopPropagation()}
-                onClick={() => setExpandedPanelNode(node.id)}
-                className="shrink-0 rounded-md bg-white/[0.07] px-2 py-0.5 text-[10.5px] text-zinc-200 hover:bg-white/[0.14]"
-              >
-                波形/裁剪
-              </button>
-            </div>
-
-            {/* Mini waveform */}
-            <div className="my-2 flex h-12 items-end gap-[2px] rounded-lg bg-black/30 px-2 py-1.5">
-              {(node.audioData?.peaks?.length ? node.audioData.peaks.slice(0, 48) : Array.from({ length: 48 }, (_, i) => 0.16 + 0.45 * Math.abs(Math.sin(i * 0.35)))).map((p, idx) => (
-                <div
-                  key={idx}
-                  style={{ height: `${Math.max(12, Math.round(p * 100))}%` }}
-                  className={`flex-1 rounded-full ${node.audioData?.url ? 'bg-ui-400/80' : 'bg-zinc-700/70'}`}
-                />
-              ))}
-            </div>
-
-            <div className="flex items-center justify-between text-[10.5px] text-zinc-500">
-              <span>{node.audioData?.sampleRate || 32000} Hz · Stereo</span>
-              <span>{node.audioData?.duration ? `${node.audioData.duration.toFixed(1)}s` : '支持 视频提取 / 上传'}</span>
-            </div>
-          </div>
-        )}
+        {node.kind==='audio'&&<AudioCard key={node.audioData?.url||node.mediaUrl} node={node} edit={()=>selectNodes([node.id])}/>}
 
         {/* SKILL INJECTION NODE CONTENT */}
         {node.kind === 'skill' && <SkillNode node={node}

@@ -14,11 +14,13 @@ import {
 } from 'lucide-react';
 import type { CanvasNode, NodeKind } from '../types/canvas';
 import { CONTEXT_MENU_ITEMS, getAllowedContextTypes } from '../data/presets';
+import {downstreamInputs} from '../groupLayout'
 
 interface Props {
   x: number;
   y: number;
   anchorNode: CanvasNode;
+  inputs?: CanvasNode[];
   direction: 'upstream' | 'downstream';
   existingNodes: CanvasNode[];
   onCreateAndConnect: (kind: NodeKind) => void;
@@ -35,7 +37,6 @@ const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   lora: Sliders,
   reference: Link2,
   script: FileText,
-  director: Clapperboard,
   editor: Scissors,
 };
 
@@ -43,6 +44,7 @@ export const AddContextMenu: React.FC<Props> = ({
   x,
   y,
   anchorNode,
+  inputs,
   direction,
   existingNodes,
   onCreateAndConnect,
@@ -103,13 +105,14 @@ export const AddContextMenu: React.FC<Props> = ({
           {direction === 'upstream' ? '添加上下文' : '连接到下游节点'}
         </span>
         <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-zinc-400">
-          {anchorNode.title.slice(0, 8)}
+          {inputs?inputs.length+' 个节点':anchorNode.title.slice(0, 8)}
         </span>
       </div>
 
       <div className="px-1.5 space-y-0.5">
         {CONTEXT_MENU_ITEMS.map((item) => {
-          const enabled = allowed.has(item.id);
+          const count=inputs&&item.id!=='reference'?downstreamInputs(inputs,item.id).length:undefined
+          const enabled = count===undefined?allowed.has(item.id):count>0;
           const Icon = ICONS[item.id] || Link2;
 
           if (item.id === 'reference') {
@@ -193,7 +196,7 @@ export const AddContextMenu: React.FC<Props> = ({
                 <Icon className="h-4 w-4 stroke-[1.6]" />
                 <span>{item.label}</span>
               </span>
-              {!enabled ? (
+              {enabled&&count!==undefined?<span className="text-[11px] text-zinc-400">{count} 个输入</span>:!enabled ? (
                 <span className="rounded bg-white/[0.05] px-1.5 py-0.5 text-[10px] text-zinc-500">不兼容</span>
               ) : null}
             </button>

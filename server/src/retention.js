@@ -8,6 +8,7 @@ import {randomUUID} from 'node:crypto'
 import sharp from 'sharp'
 import {STUDIO_CONFIG} from './config.js'
 import {createPreviewCache} from './mediaPreview.js'
+import {bucketFile} from './storageLayout.js'
 
 const day=86400000
 const allowed=[0,30,60,90]
@@ -18,8 +19,8 @@ async function size(file){
  return s?.isFile()?s.size:0
 }
 export function protectedFile(store,queue,a){
- if(!managed(a)||a.saved||a.recipeId||a.cloudAliases?.length||!store.listAssets().includes(a))return true
- const {assets,...projects}=store.db
+ if(!managed(a)||a.saved||a.recipeId||a.cloudAliases?.length||!store.listAssets().includes(a)||store.vault?.protected(a.url))return true
+ const {assets,hfTrash,...projects}=store.db
  const used=data=>{const json=JSON.stringify(data);return [a.url,a.id,a.hfJobId].some(k=>k&&json.includes(k))}
  return assets.some(other=>other!==a&&other.url===a.url)||used(projects)||used(queue.jobs||[])
 }
@@ -27,8 +28,12 @@ export function protectedFile(store,queue,a){
 export function installRetention(app,cloud,verify){
  const {store,queue}=cloud
  const dir=path.join(store.dataDir,'hf-previews')
- const file=(id,kind)=>path.join(dir,id+'-'+kind+(kind==='video'?'.mp4':'.webp'))
- const preview=createPreviewCache(store.dataDir,STUDIO_CONFIG)
+ const file=(id,kind)=>{
+   const name=id+'-'+kind+(kind==='video'?'.mp4':'.webp')
+   const flat=path.join(dir,name)
+   return store.vault&&/^[0-9a-f]{4}/i.test(id)&&valid(id)?bucketFile(dir,id,name,{flat:true,write:true}):flat
+ }
+ const preview=createPreviewCache(store.dataDir,{...STUDIO_CONFIG,shardPreviews:!!store.vault})
  const days=()=>allowed.includes(store.db.hfRetention)?store.db.hfRetention:60
  const jobs=new Map()
  let tail=Promise.resolve(),busy=false,dirty
@@ -45,6 +50,7 @@ export function installRetention(app,cloud,verify){
  if(changed)store.save()
  async function build(id,type,source){
    await fs.mkdir(dir,{recursive:true})
+   for(const kind of ['thumb','hd','video'])await fs.mkdir(path.dirname(file(id,kind)),{recursive:true})
    const tmp=path.join(dir,randomUUID())
    try{
      if(type==='video'&&!await size(file(id,'video'))){
@@ -111,16 +117,47 @@ export function installRetention(app,cloud,verify){
  async function stats(){
    let originals=0,previews=0
    for(const a of store.listAssets())if(managed(a))originals+=await size(store.resolveMediaPath(a.url))
-   for(const name of await fs.readdir(dir).catch(()=>[]))previews+=await size(path.join(dir,name))
+   for(const name of await fs.readdir(dir,{recursive:true}).catch(()=>[]))previews+=await size(path.join(dir,name))
    return {days:days(),originals,previews,busy}
  }
+ const trash=store.db.hfTrash??={}
+ app.post('/api/higgsfield/trash',(req,res)=>{
+   if(req.get('X-Hig-Assets')!=='1'||!req.is('application/json'))return res.sendStatus(403)
+   const {add=[],restore=[]}=req.body||{}
+   if(![add,restore].every(ids=>Array.isArray(ids)&&ids.length<=20000&&ids.every(id=>typeof id==='string'&&valid(id))))return res.sendStatus(400)
+   const now=Date.now()
+   let changed=false
+   for(const id of add)if(!trash[id]){trash[id]=now;changed=true}
+   for(const id of restore)if(trash[id]&&now-trash[id]<10*day){delete trash[id];changed=true}
+   if(changed)store.save()
+   res.json({trash:Object.keys(trash),expired:Object.keys(trash).filter(id=>now-trash[id]>=10*day)})
+ })
  async function clean(){
-   if(busy||!days())return 0
+   if(busy)return 0
    busy=true
    let removed=0
    try{
+     for(const [id,at] of Object.entries(trash)){
+       if(!valid(id)||Date.now()-at<10*day||jobs.has(id)||cloud.pending.size)continue
+       const a=lookup(id)
+       if(a&&protectedFile(store,queue,a))continue
+       try{
+         if(a){
+           const source=store.resolveMediaPath(a.url)
+           const bytes=await size(source)
+           if(!trash[id]||cloud.pending.size||jobs.has(id)||protectedFile(store,queue,a)||bytes&&bytes!==a.byteSize)continue
+           if(bytes){unlinkSync(source);removed+=bytes}
+           store.db.assets=store.db.assets.filter(row=>row!==a)
+           store.save()
+         }
+         for(const kind of ['thumb','hd','video']){
+           try{unlinkSync(file(id,kind))}catch(err){if(err.code!=='ENOENT')throw err}
+         }
+       }catch{/* Retry locked files on the next sweep. */}
+     }
+     if(!days())return removed
      for(const a of store.listAssets()){
-       const eligible=()=>days()&&!a.hfEvicted&&Date.now()-(a.hfLastUsed||Date.parse(a.createdAt))>=days()*day&&!cloud.pending.size&&!protectedFile(store,queue,a)
+       const eligible=()=>!trash[a.hfJobId]&&days()&&!a.hfEvicted&&Date.now()-(a.hfLastUsed||Date.parse(a.createdAt))>=days()*day&&!cloud.pending.size&&!protectedFile(store,queue,a)
        if(!eligible())continue
        try{
          const f=store.resolveMediaPath(a.url)

@@ -1,6 +1,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import express from 'express';
+import {mediaFile} from './storageLayout.js'
 import { callConfiguredLLM } from './scriptEngine.js';
 
 // Compare in chunks so switching folders never loads an entire video into RAM.
@@ -62,8 +63,24 @@ export function studioTools(app, store, bridge, queue) {
       const dest = library ? path.join(library, 'Qiyu-Media') : original;
       if (path.relative(store.mediaDir, dest)) {
         if (queue.running) throw Error('渲染完成后再切换资产目录');
+        const contains=(parent,child)=>{
+          const rel=path.relative(parent,child)
+          return !path.isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+path.sep)
+        }
+        if(contains(store.mediaDir,dest)||contains(dest,store.mediaDir))throw Error('请选择与当前素材库互不嵌套的目录');
         fs.mkdirSync(dest, { recursive: true });
         for (const item of fs.readdirSync(store.mediaDir, { withFileTypes: true })) {
+          if(item.isDirectory()&&item.name==='managed'){
+            const objects=path.join(store.mediaDir,item.name)
+            for(const entry of fs.readdirSync(objects,{recursive:true,withFileTypes:true})){
+              if(!entry.isFile()||!/^([a-f0-9]{64})\.[a-z0-9]+$/.test(entry.name))continue
+              const src=path.join(entry.parentPath||entry.path,entry.name)
+              const out=mediaFile(dest,entry.name.slice(0,64),path.extname(entry.name),true)
+              fs.mkdirSync(path.dirname(out),{recursive:true})
+              if(!fs.existsSync(out))fs.copyFileSync(src,out,fs.constants.COPYFILE_EXCL)
+              if(!sameFileContents(src,out))throw Error('托管原件不一致 · '+entry.name)
+            }
+          }
           if (!item.isFile()) continue;
           const src = path.join(store.mediaDir, item.name),
             out = path.join(dest, item.name);

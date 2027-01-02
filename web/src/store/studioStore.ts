@@ -1,10 +1,13 @@
+import {tidyCanvas} from '../tidyCanvas'
 import {useImageProvider,useChatImageOptions,guidedPrompt} from './imageProvider'
 import {observeIdle} from './idle'
+import {navigationPan,stopNavigationPan} from './navigationPan'
 import {rememberSettings,readSettings} from '../data/nodeDefaults'
 import {emptyMediaSize} from '../videoSize'
 import {lastModel} from '../data/modelOrder'
 import {editLive} from './liveEdit'
-import {regroup,exactGroup,arrangeMembers} from '../groupLayout'
+import {approve,liveRecord,mergeArchive,projectItems,readProduction,takesOf,takePatch,type Production} from './production'
+import {regroup,exactGroup,arrangeMembers,downstreamInputs,readingOrder} from '../groupLayout'
 import {linkedMaterials} from '../data/material'
 import {mediaSize,sourceSize,videoSize} from '../videoSize'
 
@@ -38,12 +41,12 @@ let idSeq = 1;
 const uid = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${idSeq++}`;
 
 export type ToolMode = 'select' | 'connect' | 'hand';
-export type SidebarTab = null | 'nodes' | 'plaza' | 'assets' | 'add' | 'tools' | 'workflows' | 'cloud';
+export type SidebarTab = null | 'plaza' | 'assets' | 'add' | 'tools' | 'workflows' | 'cloud';
 function pinnedTab():SidebarTab {
   try {
     if(localStorage.getItem('hig.sidebarPinned')==='1'){
       const tab=localStorage.getItem('hig.pinnedTab')??(localStorage.getItem('hig.assets.assetTab')==='cloud'?'assets':null)
-      return (['nodes','plaza','assets','add','tools'] as const).find(t=>t===tab)??null
+      return (['plaza','assets','add','tools'] as const).find(t=>t===tab)??null
     }
   } catch {}
   return null
@@ -62,7 +65,11 @@ interface NodeEdit {
   fields:NodeField[]
   time:number
 }
+function viewport({panX,panY,zoom}:StudioState) {
+  return {panX,panY,zoom}
+}
 interface HistorySnapshot {
+  view?:ReturnType<typeof viewport>
   edit?:NodeEdit
   nodes: CanvasNode[];
   edges: CanvasEdge[];
@@ -70,7 +77,9 @@ interface HistorySnapshot {
 }
 
 interface StudioState {
+  production:Production;
   projectId: string;
+  restoreId?: string;
   projectName: string;
   canvases: CanvasTabPage[];
   activeCanvasId: string;
@@ -135,7 +144,7 @@ interface StudioState {
 
   // Actions
   pushToast: (text: string, tone?: 'info' | 'success' | 'error') => void;
-  bootstrap: (replaceProject?: boolean) => Promise<void>;
+  bootstrap: (replaceProject?: boolean, restoredProject?: Record<string,unknown>) => Promise<void>;
   refreshHardware: () => Promise<void>;
   refreshComfy: () => Promise<void>;
   refreshAssets: () => Promise<void>;
@@ -150,7 +159,7 @@ interface StudioState {
   switchCanvas: (canvasId: string) => void;
   createCanvas: (copyId?:string) => void;
   deleteCanvas: (canvasId: string) => void;
-  pushHistory: () => void;
+  pushHistory: (reason?:'layout') => void;
   batchEdit: (edit: () => void) => void;
   undo: () => void;
   redo: () => void;
@@ -166,17 +175,20 @@ interface StudioState {
   openImagePreviewModal: (payload: { url: string; title: string; resolution?: string }) => void;
   closeImagePreviewModal: () => void;
   runSelectedChain: (ids: string[]) => Promise<void>;
+  prepareGeneration: (requests: GenerationRequest[], count?:number) => {nodeId:string;title:string;seed:number}[];
   setViewport: (panX: number, panY: number, zoom: number) => void;
   setZoom: (zoom: number, centerX?: number, centerY?: number) => void;
   fitView: (vw: number, vh: number) => void;
-  focusNode: (id: string) => void;
+  focusNode: (id: string, preservedZoom?:number, animate?:boolean) => void;
   setToolMode: (mode: ToolMode) => void;
   toggleSnapGrid: () => void;
 
   addNodes: (items: {kind:NodeKind,x:number,y:number,overrides?:Partial<CanvasNode>}[]) => CanvasNode[];
   addNode: (kind: NodeKind, x: number, y: number, overrides?: Partial<CanvasNode>) => CanvasNode;
+  addDownstream: (kind:NodeKind,x:number,y:number,ids:string[])=>CanvasNode|undefined;
   unlinkMaterial: (id:string,key:string)=>void;
   updateNode: (id: string, patch: Partial<CanvasNode>) => void;
+  openImageEdit: (nodeId:string,source:string,working:string)=>void;
   moveNodes: (ids: string[], dx: number, dy: number) => void;
   duplicateNodes: (ids: string[], options?: {
     offset?: {x:number;y:number};
@@ -222,6 +234,19 @@ interface StudioState {
   triggerAutosaveSnapshot: (reason?: 'auto' | 'manual') => Promise<void>;
   restoreAutosaveSnapshot: (filename: string) => Promise<void>;
   deleteAutosaveSnapshot: (filename: string) => Promise<void>;
+}
+
+// Preserve old node IDs, wiring and exported frames without the retired renderer.
+function migrateFrame(node:CanvasNode):CanvasNode{
+ if(String(node.kind)!=='director')return node
+ const {directorData,...rest}=node as CanvasNode & {directorData?:{snapshotUrl?:string}}
+ const mediaUrl=directorData?.snapshotUrl||node.mediaUrl
+ return {...rest,kind:'image',mediaUrl,status:mediaUrl?'completed':'idle'}
+}
+
+function assetModel(assets:AssetItem[],url:string){
+  const a=assets.find(item=>item.url===url)
+  return a?.cloudModel||a?.modelPreset||(a?.recipeId||a?.hfJobId?undefined:'')
 }
 
 function createInitialNode(
@@ -312,23 +337,6 @@ function createInitialNode(
     };
   } else if (kind === 'script_legacy') {
     base.text = '场景 1 · 雨夜旧城天台\n主角林夏站在霓虹广告牌前，收起胶片盒，回身望向远方来车。\n[声音] 细雨敲打铁皮棚，远处低沉雷声与电子合成器铺底。';
-  } else if (kind === 'director') {
-    base.directorData = {
-      cameraAzimuth: 28,
-      cameraElevation: 16,
-      cameraDistance: 5.2,
-      targetX: 0,
-      targetY: 1.05,
-      targetZ: 0,
-      fov: 38,
-      cameraMotion: 'push_in',
-      lightingPreset: 'noir_cyan',
-      renderStyle: 'studio',
-      actors: [
-        { id: 'a1', name: '骨骼角色 A (林夏)', color: '#38bdf8', x: -0.75, y: 0, z: 0.15, rotationY: 18, scale: 1.0, posePreset: 'hero_stand', boneRotations: {} },
-        { id: 'a2', name: '骨骼角色 B (陈默)', color: '#f59e0b', x: 0.85, y: 0, z: -0.35, rotationY: -28, scale: 1.02, posePreset: 'a_pose', boneRotations: {} },
-      ],
-    };
   } else if (kind === 'editor') {
     base.editorData = {
       projectTitle: 'Higgsfield_长视频成片',
@@ -373,7 +381,6 @@ function createInitialNode(
 function isVisualUpstreamNode(n: CanvasNode | undefined): boolean {
   if (!n) return false;
   if (n.kind === 'image') return true;
-  if (n.kind === 'director' && Boolean(n.directorData?.snapshotUrl)) return true;
   if (n.kind === 'video' && Boolean(n.lastFrameUrl || n.mediaUrl)) return true;
   return false;
 }
@@ -382,6 +389,13 @@ function isVisualUpstreamNode(n: CanvasNode | undefined): boolean {
  * Keeps incoming visual edges (<Picture 1>, <Picture 2>, <Picture 3>...) strictly
  * numbered in exact connection order (edges array order), never node creation order.
  */
+function multiReference(node:CanvasNode):CanvasNode{
+  if(node.kind!=='video'||(node.videoMode&&node.videoMode!=='t2v'&&node.videoMode!=='i2v'))return node
+  const upgrade=!node.modelPreset||node.modelPreset.startsWith('h3-fl2va')||node.modelPreset==='h3-singularity-pika'
+  return {...node,videoMode:'ref2va',modelPreset:upgrade?'seedance_2_5':node.modelPreset,
+    advanced:node.advanced?{...node.advanced,steps:upgrade?20:node.advanced.steps,loraName:''}:node.advanced}
+}
+
 function relabelIncomingVisualEdges(edges: CanvasEdge[], nodes: CanvasNode[], targetId: string): CanvasEdge[] {
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   const dstNode = nodeMap.get(targetId);
@@ -453,6 +467,8 @@ function buildCurrentProjectPayload(s: StudioState) {
     syncedCanvases,
     payload: {
       projectId:s.projectId,
+      restoreId:s.restoreId,
+      production:s.production,
       projectName: s.projectName,
       activeCanvasId: s.activeCanvasId,
       canvases: syncedCanvases,
@@ -486,6 +502,30 @@ export function setNodesSubmitting(ids: string[], submitting: boolean) {
   }
 }
 
+type GenerationRequest = NonNullable<CanvasNode['generation']>['request'] & {nodeId:string}
+const settingKeys = ['prompt','text','brief','imageRecipe','modelPreset','advanced','hfOptions','videoMode',
+  'imageMode','aspect','resolutionTier','clipDuration','batchCount','nativeAudio','presets','fixedInputs',
+  'pinnedRefUrls','depthMapUrl','controlImageUrl','annotations'] as const
+
+// Include absent keys so restoring a saved take also clears fields added by a later edit.
+function takeSettings(n:Partial<CanvasNode>):Partial<CanvasNode>{
+  return Object.fromEntries(settingKeys.map(k=>[k,n[k]]))
+}
+
+function nextTakePosition(n:CanvasNode, occupied:CanvasNode[],size:{width:number;height:number}=n){
+  let x=n.x+n.width+64, y=n.y
+  const overlaps=(o:CanvasNode)=>x<o.x+o.width+16 && x+size.width+16>o.x &&
+    y<o.y+o.height+48 && y+size.height+48>o.y
+  if(occupied.some(overlaps)){
+    x=n.x
+    y=n.y+n.height+72
+    for(const o of occupied.slice().sort((a,b)=>a.y-b.y)){
+      if(overlaps(o))y=o.y+o.height+72
+    }
+  }
+  return {x,y}
+}
+
 function applyCompletedJobToNode(n: CanvasNode, job: QueueJobItem): CanvasNode {
   const elapsedSec =
     typeof job.elapsedSec === 'number' && job.elapsedSec > 0
@@ -512,6 +552,9 @@ function applyCompletedJobToNode(n: CanvasNode, job: QueueJobItem): CanvasNode {
       ...(job.result?.url&&!n.versions?.some(v=>v.url===job.result?.url)?[{url:job.result.url,job:job.id,at:job.finishedAt||job.createdAt,frame:job.result.lastFrameUrl,duration:job.result.mediaMeta?.duration||job.result.meta?.durationSec,resolution:job.result.mediaMeta?.width?job.result.mediaMeta.width+'×'+job.result.mediaMeta.height:undefined}]:[])],
 
     mediaUrl: job.result?.url || n.mediaUrl,
+    generation: job.result?.url && (n.kind==='image'||n.kind==='video')
+      ? {...(!n.generation?.url && n.generation ? n.generation : {settings:takeSettings(n)}),url:job.result.url}
+      : n.generation,
     sourceMediaUrl: job.result?.sourceMediaUrl || n.sourceMediaUrl,
     lastFrameUrl: job.result?.lastFrameUrl || undefined,
     duration: job.result?.mediaMeta?.duration || job.result?.meta?.durationSec || n.duration,
@@ -714,9 +757,9 @@ const editableFields = new Set<NodeField>([
   'modelPreset','videoMode','imageMode','aspect','resolutionTier','clipDuration',
   'nativeAudio','batchCount','advanced','hfOptions','controlImageUrl','depthMapUrl',
   'lockedContent','lockedPosition','lockedGeneration','skillData','scriptData',
-  'directorData','editorData','audioData','loraData','material'
+  'editorData','audioData','loraData','material'
 ])
-const continuous = new Set<NodeField>(['text','brief','prompt','scriptData','directorData','advanced','editorData','audioData'])
+const continuous = new Set<NodeField>(['text','brief','prompt','scriptData','advanced','editorData','audioData'])
 // Group typing only within the same control, even in a multi-field script.
 const inputIds=new WeakMap<Element,number>()
 let nextInputId=0
@@ -767,6 +810,7 @@ const clampCanvasZoom = (scale: number) => Math.max(0.2, Math.min(10, scale));
 
 let skillsFetchedAt = 0;
 export const useStudioStore = create<StudioState>((set, get) => ({
+  production:readProduction(null),
   projectId:'legacy',
   projectName: '未命名项目',
   canvases: [{ id: 'canvas-1', name: '画布 1', nodes: [], edges: [], groups: [], panX: 0, panY: 0, zoom: 1 }],
@@ -840,16 +884,20 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }, 3600);
   },
 
-  bootstrap: async (replaceProject = false) => {
+  bootstrap: async (replaceProject = false, restoredProject) => {
     try {
       const load=++loadNumber
-      const [projRes,queueRes]=await Promise.all([api.getProject(),api.getQueue().catch(()=>({jobs:[]}))])
+      const [projRes,queueRes]=restoredProject
+        ? [{project:restoredProject},{jobs:get().queueJobs}] as const
+        : await Promise.all([api.getProject(),api.getQueue().catch(()=>({jobs:[]}))])
       if(load!==loadNumber)return
       const patch:Partial<StudioState>={queueJobs:queueRes.jobs||[]}
       // Restore auto-saved canvases & project cleanly on reload
       const savedProj = projRes?.project as Record<string, unknown> | null;
       if (savedProj && (replaceProject || get().nodes.length === 0)) {
         patch.projectId=String(savedProj.projectId||'legacy');
+        patch.restoreId=typeof savedProj.restoreId==='string'?savedProj.restoreId:undefined;
+        patch.production=readProduction(savedProj.production)
         patch.storyboardOpen=sessionStorage.getItem('hig.storyboard.'+patch.projectId)==='1'
         patch.projectName='未命名项目';
         if (replaceProject) Object.assign(patch, {activeSidebarTab:pinnedTab(),editorDockOpen:false,selectedNodeIds:[],selectedEdgeId:null,historyPast:[],historyFuture:[],canvasHistories:{},expandedPanelNodeId:null});
@@ -857,7 +905,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           patch.projectName = savedProj.projectName;
         }
         if (Array.isArray(savedProj.canvases) && savedProj.canvases.length > 0) {
-          const canvases = savedProj.canvases as CanvasTabPage[];
+          const canvases = (savedProj.canvases as CanvasTabPage[]).map(c=>({...c,nodes:(c.nodes||[]).map(migrateFrame)}));
           const recent=!replaceProject&&sessionStorage.getItem('hig.view')==='canvas'?sessionStorage.getItem('hig.page.'+patch.projectId):null
           const activeId=canvases.some(c=>c.id===recent)?recent:savedProj.activeCanvasId||canvases[0].id;
           const active = canvases.find((c) => c.id === activeId) || canvases[0];
@@ -870,7 +918,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           patch.panY = active.panY || 0;
           patch.zoom = active.zoom || 1;
         } else if (Array.isArray(savedProj.nodes)) {
-          const restoredNodes = savedProj.nodes as CanvasNode[];
+          const restoredNodes = (savedProj.nodes as CanvasNode[]).map(migrateFrame);
           const restoredEdges = (savedProj.edges as CanvasEdge[]) || [];
           const restoredGroups = (savedProj.groups as NodeGroup[]) || [];
           patch.nodes = restoredNodes;
@@ -920,7 +968,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       get().pushToast("工程读取失败，已暂停自动保存，请刷新重试","error");
     }
 
-    const connectWs = () => {
+    const connectWs = (eventReconnect?:Event|true) => {
       if (wsRef && (wsRef.readyState === WebSocket.OPEN || wsRef.readyState === WebSocket.CONNECTING)) return;
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const ws = new WebSocket(`${proto}//${window.location.host}/ws`);
@@ -930,6 +978,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       const session=crypto.randomUUID()
       const permission=()=>ws.readyState===1&&ws.send(JSON.stringify({type:'mcp-permission',allow:get().mcpEditing}))
       ws.addEventListener('open',permission)
+      if(eventReconnect)ws.addEventListener('open',()=>{window.dispatchEvent(new Event('hig-archive'));void syncArchive()})
       const unsubscribe=useStudioStore.subscribe((s,prev)=>{
         if(s.saveStatus!==prev.saveStatus||s.mcpEditing!==prev.mcpEditing)idle.changed()
         if(s.mcpEditing&&(s.projectId!==prev.projectId||s.activeCanvasId!==prev.activeCanvasId)){
@@ -943,13 +992,34 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           const s=get()
           if(!isBootstrapped||!s.mcpEditing||ws!==wsRef)throw Error('此页面未启用编辑')
           const version=session+'-'+revision
+          const a=msg.args
+          if(msg.name!=='hig_live_canvas'){
+            if(writing)throw Error('工程保存中，请稍后重读')
+            if(a?.projectId!==s.projectId||a?.canvasId!==s.activeCanvasId||a?.revision!==version)throw Error('画布已改变，请重新读取')
+          }
           if(msg.name==='hig_live_canvas'){
             respond({data:{projectId:s.projectId,canvasId:s.activeCanvasId,revision:version,
-              nodes:s.nodes.map(({id,title,x,y,kind,status,text,prompt,lockedContent,modelPreset,aspect,resolutionTier,clipDuration,videoMode})=>
-                ({id,title,x,y,kind,status,text,prompt,lockedContent,modelPreset,aspect,resolutionTier,clipDuration,videoMode})),
+              projectName:s.projectName,
+              finals:s.production.files.map(({canvasId,nodeId,title,folder,version})=>({canvasId,nodeId,title,folder,version})),
+              recent:s.production.entries.slice(-12).map(e=>({...e,text:e.text.slice(0,1200)})),
+              nodes:s.nodes.map(n=>{
+                const {id,title,x,y,kind,status,text,prompt,lockedContent,lockedGeneration,modelPreset,aspect,resolutionTier,clipDuration,videoMode}=n
+                return {id,title,x,y,kind,status,text,prompt,lockedContent,lockedGeneration,modelPreset,aspect,resolutionTier,clipDuration,videoMode,
+                  versions:takesOf(n).map((t,i)=>({version:i+1,job:t.job,at:t.at,current:t.url===(n.mediaUrl||n.audioData?.url||n.editorData?.exportedUrl)}))}
+              }),
               edges:s.edges.map(({sourceId,targetId,role})=>({sourceId,targetId,role}))}})
+          }else if(msg.name==='hig_record_project'||msg.name==='hig_approve_version'){
+            if(msg.name==='hig_record_project'){
+              set({production:liveRecord(s.production,s.activeCanvasId,s.nodes,a)})
+            }else{
+              const item=projectItems(s.canvases,s.activeCanvasId,s.nodes).find(i=>i.canvasId===s.activeCanvasId&&i.nodeId===a.nodeId)
+              const take=item?.takes[a.version-1]
+              if(!item||!Number.isInteger(a.version)||!take)throw Error('没有找到该节点版本')
+              set({production:approve(s.production,item,take.url,a.folder,a.title)})
+            }
+            const saved=await get().saveToServer(true)
+            respond({data:{applied:true,saved}})
           }else if(msg.name==='hig_edit_canvas'){
-            if(writing)throw Error('工程保存中，请稍后重读')
             const result=editLive(get,msg.args,version)
             const saved=await get().saveToServer(true)
             respond({data:{...result,saved,warning:saved?undefined:'已应用，保存待确认，请勿重复提交'}})
@@ -965,14 +1035,66 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           return
         }
         window.setTimeout(() => {
-          connectWs();
+          connectWs(true);
           get().refreshComfy();
           get().refreshQueue();
         }, 3000);
       };
+      async function syncArchive(){
+        const s=get()
+        try{
+          const {project}=await api.getProject()
+          const current=get()
+          if(!project||s.projectId!==current.projectId||s.restoreId!==current.restoreId||(project.projectId||'legacy')!==current.projectId)return
+          if(project.restoreId!==current.restoreId){
+            // Never merge a restored project's batch list into the old set of pages.
+            if(writing||applyingProject||current.saveStatus!=='saved'){
+              current.pushToast('项目已重新载入。请先导出本页未保存的修改，再刷新查看新画布','info')
+              return
+            }
+            await current.bootstrap(true,project)
+            return
+          }
+          const patch=mergeArchive(current.production,current.canvases,readProduction(project.production),(project.canvases||[]) as CanvasTabPage[])
+          if(patch)set(patch)
+        }catch{get().pushToast('归档同步失败，请检查本地服务','error')}
+      }
       ws.onmessage = (ev) => {
         try {
           const msg = JSON.parse(ev.data);
+          if(msg.type==='ps-save'){
+            if(msg.projectId!==get().projectId)return
+            const refresh=(nodes:CanvasNode[])=>nodes.map(n=>n.kind==='image'&&n.mediaUrl?.startsWith(msg.prefix)
+              ? {...n,mediaUrl:msg.url,resolution:msg.resolution}:n)
+            set(s=>({nodes:refresh(s.nodes),canvases:s.canvases.map(c=>({...c,nodes:refresh(c.nodes)}))}))
+            return
+          }
+          if(msg.type==='film-edit-error'||msg.type==='film-edit'){
+            const s=get()
+            if(msg.projectId!==s.projectId)return
+            if(msg.type==='film-edit-error'){s.pushToast(msg.message,'error');return}
+            if(msg.restoreId===s.restoreId)return
+            if(s.restoreId!==msg.previous||applyingProject){void syncArchive();return}
+            const canvases=s.canvases.map(c=>{
+              const nodes=c.id===s.activeCanvasId?s.nodes:c.nodes
+              const updates=new Map<string,string>(msg.changes.filter((x:any)=>x.canvasId===c.id).map((x:any)=>[x.nodeId,x.from]))
+              if(!updates.size)return c
+              return {...c,nodes:nodes.map(n=>updates.has(n.id)&&updates.get(n.id)===(n.audioData?.url||n.mediaUrl)&&
+                !n.lockedContent&&n.status!=='queued'&&n.status!=='running'?{...n,...takePatch(n,msg.take)}:n)}
+            })
+            const active=canvases.find(c=>c.id===s.activeCanvasId)
+            const archive=s.production.archive
+            set({restoreId:msg.restoreId,canvases,nodes:active&&msg.changes.some((x:any)=>x.canvasId===s.activeCanvasId)?active.nodes:s.nodes,
+              production:archive?{...s.production,archive:{...archive,storage:msg.storage}}:s.production})
+            window.dispatchEvent(new Event('hig-archive'))
+            if(!msg.changes.length)s.pushToast('已登记外部编辑版本，当前节点已切换或锁定','info')
+            return
+          }
+          if(msg.type==='archive-saved'||msg.type==='project-restored'){
+            window.dispatchEvent(new Event('hig-archive'))
+            if(msg.projectId===get().projectId&&(msg.type==='archive-saved'||msg.restoreId!==get().restoreId))void syncArchive()
+            return
+          }
           if(msg.type==='idle-check'){idle.check();return}
           if(msg.type==='mcp-command'){void liveCommand(msg);return}
           if (msg.type === 'hello' && Array.isArray(msg.jobs)) {
@@ -1216,11 +1338,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       throw error;
     } finally { batchingHistory=false; }
   },
-  pushHistory: () => {
+  pushHistory: (reason) => {
     if(batchingHistory)return;
     const { nodes, edges, groups, historyPast } = get();
     // Store actions replace changed objects, so history can share untouched data.
     const snap: HistorySnapshot = {nodes, edges, groups};
+    if(reason==='layout') snap.view=viewport(get())
     set({ historyPast: [...historyPast.slice(-39), snap], historyFuture: [] });
   },
 
@@ -1229,7 +1352,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (!historyPast.length) return;
     const prev = historyPast[historyPast.length - 1];
     const currentSnap: HistorySnapshot = {nodes, edges, groups,edit:prev.edit};
+    if(prev.view) currentSnap.view=viewport(get())
     set({
+      ...prev.view,
       nodes: restoreNodes(nodes,prev),
       edges: prev.edit?edges:prev.edges,
       groups: prev.edit?groups:prev.groups,
@@ -1245,7 +1370,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (!historyFuture.length) return;
     const next = historyFuture[0];
     const currentSnap: HistorySnapshot = {nodes, edges, groups,edit:next.edit&&{...next.edit,time:0}};
+    if(next.view) currentSnap.view=viewport(get())
     set({
+      ...next.view,
       nodes: restoreNodes(nodes,next),
       edges: next.edit?edges:next.edges,
       groups: next.edit?groups:next.groups,
@@ -1409,6 +1536,58 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   openImagePreviewModal: (imagePreviewModal) => set({ imagePreviewModal }),
   closeImagePreviewModal: () => set({ imagePreviewModal: null }),
 
+  prepareGeneration: (requests,count=1) => {
+    const s=get()
+    const byId=new Map(s.nodes.map(n=>[n.id,n]))
+    const occupied=s.nodes.slice()
+    const changes=new Map<string,CanvasNode>()
+    const copies=new Map<string,string[]>()
+    const targets:{nodeId:string;title:string;seed:number}[]=[]
+    for(const req of requests){
+      const n=byId.get(req.nodeId)
+      if(!n||n.lockedGeneration||n.cloudImport||n.activeJobId||n.status==='running'||n.status==='queued')return []
+      const ids:string[]=[]
+      copies.set(n.id,ids)
+      if(n.mediaUrl && n.generation?.url===n.mediaUrl){
+        changes.set(n.id,{...n,...takeSettings(n.generation.settings)})
+      }
+      for(let i=0;i<count;i++){
+        const fork=!!n.mediaUrl||i>0
+        const nodeId=fork?uid(n.kind):n.id
+        const seed=i?(req.seed+i*1009+Math.floor(Math.random()*97))%99999999:req.seed
+        const title=count>1?n.title+' · #'+(i+1)+'/'+count:n.title
+        const settings=takeSettings(n)
+        if(i){
+          settings.batchCount=1
+          if(n.advanced)settings.advanced={...n.advanced,seed,seedLocked:false}
+        }
+        const generation={settings,request:{seed,prompt:req.prompt,modelPreset:req.modelPreset,
+          resolution:req.resolution,imageProvider:req.imageProvider,refImageUrls:req.refImageUrls}}
+        if(fork){
+          const size=n.aspect&&!/^auto$/i.test(n.aspect)?emptyMediaSize(n.aspect):{width:n.width,height:n.height}
+          occupied.push({id:nodeId,kind:n.kind,title,...size,
+            ...nextTakePosition(n,occupied,size),...settings,generation,
+            sourceMediaUrl:n.sourceMediaUrl || (n.imageMode?.startsWith('upscale_')?n.mediaUrl:undefined),
+            status:'queued',progress:5,activeJobId:null})
+        }else changes.set(n.id,{...n,generation})
+        ids.push(nodeId)
+        targets.push({nodeId,title,seed})
+      }
+    }
+    const forked=occupied.length>s.nodes.length
+    const edges=forked?s.edges.flatMap(e=>{
+      const ids=copies.get(e.targetId)
+      if(!ids)return [e]
+      const sourceId=byId.get(e.targetId)?.fixedInputs?.[e.sourceId]?e.sourceId:copies.get(e.sourceId)?.[0]??e.sourceId
+      const original=ids[0]===e.targetId?{...e,sourceId}:e
+      return [original,...ids.filter(id=>id!==e.targetId).map(targetId=>({...e,id:uid('edge'),sourceId,targetId}))]
+    }):s.edges
+    if(forked)s.pushHistory()
+    set({nodes:occupied.map(n=>changes.get(n.id)??n),edges,
+      ...(forked?{selectedNodeIds:Array.from(copies.values(),ids=>ids[0]),selectedEdgeId:null,expandedPanelNodeId:null}:{})})
+    return targets
+  },
+
   runSelectedChain: async (ids) => {
     const s = get();
     const targetSet = new Set(ids);
@@ -1458,6 +1637,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       return;
     }
 
+    if(ordered.some(node=>node.modelPreset==='')){
+      get().pushToast('记录节点未选模型，请选择模型后再生成','info')
+      return
+    }
     const steps = ordered.map((node) => {
       const isVideo = node.kind === 'video';
       const upIds: string[] = [];
@@ -1507,10 +1690,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           else if (!lastFrameUrl) lastFrameUrl = up.mediaUrl;
           refImageUrls.push(up.mediaUrl);
         }
-        if (up.kind === 'director' && up.directorData?.snapshotUrl) {
-          if (!firstFrameUrl) firstFrameUrl = up.directorData.snapshotUrl;
-          refImageUrls.push(up.directorData.snapshotUrl);
-        }
         if (up.kind === 'video' && up.lastFrameUrl && !node.hfOptions?.[node.modelPreset||'']?.mode && !firstFrameUrl && (!idSet.has(up.id)||!!node.fixedInputs?.[up.id])) {
           firstFrameUrl = up.lastFrameUrl;
         }
@@ -1554,21 +1733,32 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         dependsOnNodeIds,
         chainInputs: upNodes.flatMap<{id:string;kind:string;url?:string;lastFrameUrl?:string|null}>(up=>{
           if(dependsOnNodeIds.includes(up.id))return [{id:up.id,kind:up.kind,url:undefined,lastFrameUrl:undefined}];
-          const url=up.kind==='director'?up.directorData?.snapshotUrl:up.mediaUrl;
-          return url && ['image','video','director'].includes(up.kind)
+          const url=up.mediaUrl;
+          return url && ['image','video'].includes(up.kind)
             ? [{id:up.id,kind:up.kind,url,lastFrameUrl:up.lastFrameUrl}] : [];
         }),
         framePins: node.pinnedRefUrls || [],
       };
     });
 
-    const targetNodeIds = Array.from(idSet);
+    const targets=get().prepareGeneration(steps)
+    if(!targets.length)return
+    const remap=new Map(steps.map((step,i)=>[step.nodeId,targets[i].nodeId]))
+    for(const step of steps){
+      step.nodeId=remap.get(step.nodeId)!
+      for(const input of step.chainInputs){
+        if(step.dependsOnNodeIds.includes(input.id))input.id=remap.get(input.id)!
+      }
+      step.dependsOnNodeIds=step.dependsOnNodeIds.map(id=>remap.get(id)!)
+    }
+    const targetNodeIds = targets.map(t=>t.nodeId);
+    const submitted=new Set(targetNodeIds)
     setNodesSubmitting(targetNodeIds, true);
     try {
       set((st) => ({
         queueDrawerOpen: true,
         nodes: st.nodes.map((n) =>
-          idSet.has(n.id) ? { ...n, status: 'queued', progress: 4, statusMessage: '已加入串行接力队列…', activeJobId: null } : n
+          submitted.has(n.id) ? { ...n, status: 'queued', progress: 4, statusMessage: '已加入串行接力队列…', activeJobId: null } : n
         ),
       }));
       const res = await api.generateChain(steps);
@@ -1589,7 +1779,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       setNodesSubmitting(targetNodeIds, false);
       set((st) => ({
         nodes: st.nodes.map((n) =>
-          idSet.has(n.id) ? { ...n, status: 'failed', progress: 0, statusMessage: (err as Error).message, activeJobId: null } : n
+          submitted.has(n.id) ? { ...n, status: 'failed', progress: 0, statusMessage: (err as Error).message, activeJobId: null } : n
         ),
       }));
       get().pushToast((err as Error).message, 'error');
@@ -1622,32 +1812,70 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const maxY = Math.max(...nodes.map((n) => n.y + n.height)) + 84;
     const bw = Math.max(300, maxX - minX);
     const bh = Math.max(240, maxY - minY);
+    const area=document.querySelector('.fm-stage')?.getBoundingClientRect()
+    if(area){
+      const zoom=Math.max(.2,Math.min(1.1,area.width/bw,(area.height-100)/bh))
+      set({zoom,panX:area.left+(area.width-bw*zoom)/2-minX*zoom,panY:area.top+(area.height-bh*zoom)/2-minY*zoom})
+      return
+    }
     const z = Math.max(0.18, Math.min(1.15, Math.min((vw - 140) / bw, (vh - 150) / bh)));
     const panX = (vw - bw * z) / 2 - minX * z + 30;
     const panY = (vh - bh * z) / 2 - minY * z;
     set({ panX, panY, zoom: Number(z.toFixed(2)) });
   },
 
-  focusNode: (id) => {
-    const { nodes, zoom } = get();
+  focusNode: (id,preservedZoom,animate=false) => {
+    stopNavigationPan()
+    const { nodes, zoom,panX,panY,activeCanvasId,projectId } = get();
     const target = nodes.find((n) => n.id === id);
     if (!target) return;
-    const cx = window.innerWidth / 2 + 120;
-    const cy = window.innerHeight / 2 - 40;
-    const targetZoom = Math.max(0.75, Math.min(1.1, zoom));
-    set({
-      selectedNodeIds: [id],
-      selectedEdgeId: null,
-      zoom: targetZoom,
+    const area=document.querySelector('.fm-stage')?.getBoundingClientRect()
+    const cx = area?area.left+area.width/2:window.innerWidth / 2 + 120;
+    const cy = area?area.top+area.height*0.382:window.innerHeight / 2 - 40;
+    const targetZoom = preservedZoom ?? (area?Math.max(.2,Math.min(1.1,(area.width-100)/target.width,(area.height-160)/target.height)):Math.max(0.75, Math.min(1.1, zoom)));
+    const destination={
       panX: cx - (target.x + target.width / 2) * targetZoom,
       panY: cy - (target.y + target.height / 2) * targetZoom,
-    });
+    }
+    const selection={selectedNodeIds:[id],selectedEdgeId:null,zoom:targetZoom}
+    if(!animate||zoom!==targetZoom){set({...selection,...destination});return}
+    set(selection)
+    let last={panX,panY}
+    navigationPan(last,destination,point=>{
+      const s=get()
+      if(s.activeCanvasId!==activeCanvasId||s.projectId!==projectId||s.zoom!==zoom||
+        s.panX!==last.panX||s.panY!==last.panY||s.selectedNodeIds[0]!==id)return false
+      last=point
+      set(point)
+      return true
+    })
   },
 
   setToolMode: (toolMode) => set({ toolMode }),
   toggleSnapGrid: () => set((s) => ({ snapToGrid: !s.snapToGrid, showGrid: true })),
 
   addNode: (kind, x, y, overrides) => get().addNodes([{kind,x,y,overrides}])[0],
+  addDownstream:(kind,x,y,ids)=>{
+    const selected=new Set(ids)
+    const inputs=readingOrder(downstreamInputs(get().nodes.filter(n=>selected.has(n.id)),kind))
+    if(!inputs.length)return
+    let created:CanvasNode|undefined
+    get().batchEdit(()=>{
+      const target=get().addNode(kind,x,y)
+      const incoming=inputs.map((n):CanvasEdge=>({
+        id:uid('edge'),sourceId:n.id,targetId:target.id,
+        role:n.kind==='image'?(kind==='image'?'ref_image':'first_frame'):n.kind==='audio'?'audio':
+          n.kind==='skill'?'skill':n.kind==='lora'?'lora':'context',
+        label:n.material?.label??(n.kind==='skill'?'Skill 注入':n.kind==='text'?'提示词':n.kind==='lora'?'LoRA '+(n.loraData?.strength??0.85).toFixed(2)+'x':undefined)
+      }))
+      const next=inputs.filter(n=>n.kind==='image').length>=2?multiReference(target):target
+      const state=get()
+      const nodes=next===target?state.nodes:state.nodes.map(n=>n===target?next:n)
+      set({nodes,edges:relabelIncomingVisualEdges([...state.edges,...incoming],nodes,target.id)})
+      created=next
+    })
+    return created
+  },
   addNodes: (items) => {
     if(!items.length)return []
     const state=get()
@@ -1657,7 +1885,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       : state.comfy.remoteGpu?.vramTotalMB||state.hardware?.gpu?.vramTotalMB||0
     const nodes=state.nodes.slice()
     const added=items.map(({kind,x,y,overrides})=>{
-      const node=createInitialNode(kind,snap(x),snap(y),nodes,overrides,effectiveVramMB)
+      const settings=kind==='image'&&overrides?.mediaUrl&&overrides.modelPreset==null
+        ? {...overrides,modelPreset:assetModel(state.assets,overrides.mediaUrl)}:overrides
+      const node=createInitialNode(kind,snap(x),snap(y),nodes,settings,effectiveVramMB)
       nodes.push(node)
       return node
     })
@@ -1671,10 +1901,34 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const sources=new Set(s.nodes.filter(n=>n.material?.key===key).map(n=>n.id))
     for(const e of s.edges)if(e.targetId===id&&sources.has(e.sourceId))s.deleteEdge(e.id)
   },
+  openImageEdit:(nodeId,source,working)=>{
+    const s=get()
+    const n=s.nodes.find(n=>n.id===nodeId&&n.kind==='image'&&n.mediaUrl===source)
+    if(!n||n.lockedContent||n.status==='queued'||n.status==='running')return
+    const prefix=working.slice(0,working.lastIndexOf('-')+1)
+    const existing=s.nodes.find(item=>item.mediaUrl?.startsWith(prefix))
+    if(existing){
+      s.selectNodes([existing.id])
+      return
+    }
+    const rendered=(n.generation?.url===source&&n.generation.request)||n.versions?.some(v=>v.url===source&&v.job)
+    if(rendered||n.modelPreset||assetModel(s.assets,source)!==''){
+      const pos=nextTakePosition(n,s.nodes)
+      s.addNode('image',pos.x,pos.y,{title:n.title+' · 后期',width:n.width,height:n.height,
+        resolution:n.resolution,modelPreset:'',mediaUrl:working,sourceMediaUrl:source,status:'completed'})
+      return
+    }
+    s.pushHistory()
+    set({nodes:s.nodes.map(item=>item===n?{...n,modelPreset:'',mediaUrl:working,cloudImport:undefined}:item)})
+  },
+
   updateNode: (id, patch) =>
     set((s) => {
       const index=s.nodes.findIndex(x=>x.id===id)
       const src=s.nodes[index]
+      if(src?.kind==='image'&&patch.mediaUrl&&patch.mediaUrl!==src.mediaUrl&&patch.modelPreset===undefined){
+        patch={...patch,modelPreset:assetModel(s.assets,patch.mediaUrl)}
+      }
       if(!src||Object.keys(patch).every(k=>Object.is(src[k as NodeField],patch[k as NodeField])))return s
       const nextShots=patch.scriptData && new Map(patch.scriptData.shots?.map(t=>[t.id,t]));
       const priorShots=nextShots && new Map(src?.scriptData?.shots?.map(t=>[t.id,t]));
@@ -1691,7 +1945,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           }
           return n
         }
-        if(!n.lockedContent||patch.lockedContent===false)return {...n,...patch};
+        if(!n.lockedContent||patch.lockedContent===false){
+          // Older saved canvases have no submission snapshot. Capture before the first draft change.
+          if(n.mediaUrl && (n.kind==='image'||n.kind==='video') && n.generation?.url!==n.mediaUrl &&
+            settingKeys.some(k=>k in patch && patch[k]!==n[k])){
+            return {...n,generation:{url:n.mediaUrl,settings:takeSettings(n)},...patch}
+          }
+          return {...n,...patch}
+        }
         const keep=new Set(['depthMapUrl','controlImageUrl','fixedInputs','scriptData','imageRecipe','prompt','advanced','presets','text','hfOptions','modelPreset','videoMode','imageMode','nativeAudio','clipDuration','resolutionTier','aspect','brief','batchCount','pinnedRefUrls']);
         return {...n,...Object.fromEntries(Object.entries(patch).filter(([k])=>!keep.has(k)))};
       })
@@ -1867,21 +2128,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         return n?.kind === 'image';
       });
       if (imgEdges.length >= 2 && (dstNode.videoMode === 't2v' || dstNode.videoMode === 'i2v' || !dstNode.videoMode)) {
-        const shouldUpgradePreset = !dstNode.modelPreset || dstNode.modelPreset.startsWith('h3-fl2va') || dstNode.modelPreset === 'h3-singularity-pika';
         set((s) => ({
           edges: nextEdges,
-          nodes: s.nodes.map((n) =>
-            n.id === targetId
-              ? {
-                  ...n,
-                  videoMode: 'ref2va',
-                  modelPreset: shouldUpgradePreset ? 'seedance_2_5' : n.modelPreset,
-                  advanced: n.advanced
-                    ? { ...n.advanced, steps: shouldUpgradePreset ? 20 : n.advanced.steps, loraName: '' }
-                    : n.advanced,
-                }
-              : n
-          ),
+          nodes: s.nodes.map(n=>n.id===targetId?multiReference(n):n),
         }));
 
         return;
@@ -2147,62 +2396,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   autoLayout: () => {
-    const { nodes, edges } = get();
-    if (!nodes.length) return;
-    get().pushHistory();
-    const inDeg = new Map<string, number>();
-    nodes.forEach((n) => inDeg.set(n.id, 0));
-    edges.forEach((e) => inDeg.set(e.targetId, (inDeg.get(e.targetId) || 0) + 1));
-
-    const layer = new Map<string, number>();
-    const queue = nodes.filter((n) => (inDeg.get(n.id) || 0) === 0).map((n) => n.id);
-    queue.forEach((id) => layer.set(id, 0));
-    let head = 0;
-    while (head < queue.length) {
-      const cur = queue[head++];
-      const l = layer.get(cur) || 0;
-      for (const e of edges) {
-        if (e.sourceId === cur) {
-          layer.set(e.targetId, Math.max(layer.get(e.targetId) || 0, l + 1));
-          const remaining = (inDeg.get(e.targetId) || 0) - 1;
-          inDeg.set(e.targetId, remaining);
-          if (remaining === 0) queue.push(e.targetId);
-        }
-      }
-    }
-    nodes.forEach((n) => {
-      if (!layer.has(n.id)) layer.set(n.id, 0);
-    });
-
-    const cols = new Map<number, CanvasNode[]>();
-    nodes.forEach((n) => {
-      const c = layer.get(n.id) || 0;
-      if (!cols.has(c)) cols.set(c, []);
-      cols.get(c)!.push(n);
-    });
-
-    const positioned = new Map<string, { x: number; y: number }>();
-    const sortedCols = [...cols.keys()].sort((a, b) => a - b);
-    let cursorX = 110;
-    for (const colIdx of sortedCols) {
-      const list = cols.get(colIdx)!;
-      let cursorY = 148;
-      let maxW = 320;
-      for (const n of list) {
-        positioned.set(n.id, { x: cursorX, y: cursorY });
-        cursorY += n.height + 72;
-        maxW = Math.max(maxW, n.width);
-      }
-      cursorX += maxW + 140;
-    }
-
-    clearFixed(nodes,positioned,true)
-    set((s) => ({
-      nodes: s.nodes.map((n) => {
-        const pos = positioned.get(n.id);
-        return pos ? { ...n, x: pos.x, y: pos.y } : n;
-      }),
-    }));
+    const {nodes,groups,edges} = get()
+    if (!nodes.length) return
+    get().pushHistory('layout')
+    set(tidyCanvas(nodes,groups,edges))
   },
 
   spawnStoryboardPipeline: (story, shots, originNodeId, bible) => get().batchEdit(() => {
@@ -2582,6 +2779,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       const restored = res.project as Record<string, unknown>;
       const patch: Partial<StudioState> = {
         autosaveSnapshots: res.snapshots || get().autosaveSnapshots,
+        production:readProduction(restored.production),
+        restoreId:typeof restored.restoreId==='string'?restored.restoreId:undefined,
         saveStatus: 'saved',
         selectedNodeIds: [],
         selectedEdgeId: null,
@@ -2643,6 +2842,7 @@ useStudioStore.subscribe((state, prev) => {
   if(state.activeCanvasId!==prev.activeCanvasId||state.projectId!==prev.projectId)sessionStorage.setItem('hig.page.'+state.projectId,state.activeCanvasId)
   if (!isBootstrapped || applyingProject) return;
   const changed =
+    state.production !== prev.production ||
     state.nodes !== prev.nodes ||
     state.edges !== prev.edges ||
     state.groups !== prev.groups ||

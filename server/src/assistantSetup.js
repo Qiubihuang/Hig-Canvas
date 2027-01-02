@@ -9,9 +9,17 @@ const root=fileURLToPath(new URL('../../',import.meta.url))
 const running=new Set()
 let lastOpen=0
 export async function openAssistantSetup(id,site){
-  if(process.platform!=='win32'||!['codex','workbuddy','trae'].includes(id))throw Error('请在 Windows 画布目录打开 assistant.cmd')
+  if(!['darwin','win32'].includes(process.platform)||!['codex','workbuddy','trae'].includes(id))throw Error('请在画布目录运行 node assistant.mjs')
   if(Date.now()-lastOpen<3000)throw Error('请稍候，设置窗口正在打开')
   lastOpen=Date.now()
+  if(process.platform==='darwin'){
+    const terminal=spawn('/usr/bin/open',['-a','Terminal',path.join(root,'assistant.command')],{stdio:'ignore'})
+    await new Promise((resolve,reject)=>{
+      terminal.once('error',reject)
+      terminal.once('close',code=>code===0?resolve():reject(Error('请在画布目录运行 bash assistant.command')))
+    })
+    return '在终端选择对应助手并登录，再回到这里验证连接。'
+  }
   if(id==='workbuddy'){
     const command=resolveCli(id)
     if(command&&!command.some(p=>p.endsWith('codebuddy-lite-wb.mjs'))){

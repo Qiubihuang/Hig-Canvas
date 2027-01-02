@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react'
 
 export function AssetGrid({children,onClear}:{children:ReactNode,onClear?:()=>void}) {
-  return <div className="grid select-none gap-3"
+  return <div className="library-grid select-none"
     onClick={e=>{if(e.target===e.currentTarget)onClear?.()}}
-    style={{gridTemplateColumns:'repeat(auto-fill,minmax(min(132px,100%),1fr))'}}>
+>
     {children}
   </div>
 }

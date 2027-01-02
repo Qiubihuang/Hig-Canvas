@@ -1,16 +1,18 @@
 import { AssetGrid, AssetCaption, assetFrame } from './AssetGrid'
 import {memo,useSyncExternalStore,useMemo,useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {createPortal} from 'react-dom'
-import {Check,Download,Plus} from 'lucide-react'
+import {Check,Download,Plus,Folder,FolderPlus,Trash2,Undo2} from 'lucide-react'
 import {Cloud,Loader2,Maximize2,Minimize2,Play,Heart,RefreshCw,Search,X} from 'lucide-react'
 import {useStudioStore} from '../store/studioStore'
 import {emptyMediaSize,mediaSize,sourceSize} from '../videoSize'
-import {previewUrl} from './PreviewTile'
+import {Music,MoreHorizontal} from 'lucide-react'
+import {api} from '../services/api'
+import {PreviewTile,previewUrl} from './PreviewTile'
 import {useAssetView} from './useAssetView'
 import type {AssetItem,CanvasNode} from '../types/canvas'
 
-type Media='image'|'video'
-type Entry={pins?:CanvasNode['pinnedRefUrls'],frame?:string,reference?:string,webLiked?:boolean,pending?:boolean,local?:boolean,remote?:boolean,aspect?:CanvasNode["aspect"],resolution?:string,id:string,type:Media,name:string,model:string,prompt:string,preview:string,hdPreview?:string,saved:boolean,duration?:number,createdAt:string}
+type Media='image'|'video'|'audio'
+type Entry={asset?:AssetItem,pins?:CanvasNode['pinnedRefUrls'],frame?:string,reference?:string,webLiked?:boolean,pending?:boolean,local?:boolean,remote?:boolean,aspect?:CanvasNode["aspect"],resolution?:string,id:string,type:Media,name:string,model:string,prompt:string,preview:string,hdPreview?:string,saved:boolean,duration?:number,createdAt:string}
 type Listing={pending?:number,recovery?:{added:number,failed:number},items:Entry[],more:boolean,count:number,cached?:boolean}
 const cloudImages=new Map<string,{thumb:string,hd:string}>()
 
@@ -96,7 +98,7 @@ async function request<T>(body:object,signal?:AbortSignal,route="assets"):Promis
   return data
 }
 export function cloudPatch(a:AssetItem):Partial<CanvasNode>{
-  if(!a.hfJobId)return {}
+  if(!a.hfJobId)return a.source==='upload'&&a.type==='image'?{modelPreset:''}:{}
   return {prompt:a.prompt||'',...(a.cloudModel?{modelPreset:a.cloudModel}:{}),
     ...(a.cloudAspect?{aspect:a.cloudAspect}:{}),
     ...(a.type==='video'&&a.duration?{clipDuration:a.duration}:{})}
@@ -140,6 +142,13 @@ export function placeCloudAsset(type:Media,id:string,at?:{x:number,y:number},row
 
 function cloudNode(row:Entry,x:number,y:number){
   const {type,id}=row
+  if(row.asset){
+    const a=row.asset
+    const overrides:Partial<CanvasNode>={title:a.name.slice(0,30),prompt:a.prompt||'',...cloudPatch(a)}
+    if(a.type==='audio')overrides.audioData={url:a.url,name:a.name,duration:a.duration||0,sampleRate:32000,channels:2,peaks:a.peaks||[],trimStart:0,trimEnd:a.duration||0,volumeDb:0}
+    else Object.assign(overrides,{mediaUrl:a.url,status:'completed',resolution:a.resolution,duration:a.duration,...cloudSize(row)})
+    return {kind:a.type,x:x-140,y:y-110,overrides}
+  }
   const local=row.saved&&row.preview.startsWith('/media/')
   const mediaUrl=local?row.preview:row.reference
   if(type==='image'&&!mediaUrl)previews.set(id,row.preview)
@@ -180,6 +189,7 @@ export function placeCloudBatch(items:Entry[],at?:{x:number,y:number}){
     return spec
   }))
   for(const node of nodes){
+    if(node.kind==='audio')continue
     if(!node.mediaUrl)void finishImport(node)
     else if(node.mediaUrl.startsWith('/media/hf-job-'))void saveOffline(node).catch(()=>{})
   }
@@ -252,11 +262,14 @@ export class CloudSelection {
   }
 }
 
-function SelectionBar({selection,rows}:{selection:CloudSelection,rows:Entry[]}){
+function SelectionBar({selection,rows,move,restore}:{move:(items:Entry[])=>void,restore:boolean,selection:CloudSelection,rows:Entry[]}){
   const count=useSyncExternalStore(selection.subscribeCount,selection.count)
   if(!count)return <p className="mb-2 flex h-8 items-center px-1">Shift 连选 · Ctrl 加选 / 减选</p>
   return <div className="sticky top-0 z-10 mb-2 flex h-8 items-center gap-2 rounded-lg bg-[#222] px-2 text-xs text-white">
     <span className="mr-auto tabular-nums">已选 {count} 项</span>
+    <button className="flex items-center gap-1 hover:text-white" onClick={()=>move(selection.items(rows))}>
+      {restore?<><Undo2 size={13}/>恢复</>:<><Trash2 size={13}/>移入垃圾桶</>}
+    </button>
     <button className="flex items-center gap-1 rounded-lg bg-white/10 px-2 py-1 hover:bg-white/20"
       onClick={()=>{placeCloudBatch(selection.items(rows));selection.clear()}}><Plus size={13}/>添加到画布</button>
     <button aria-label="取消选择" title="取消选择 (Esc)" onClick={selection.clear} className="p-1 text-zinc-400 hover:text-white"><X size={14}/></button>
@@ -407,14 +420,15 @@ function CloudPreview({row,close,drawer,liked,saving,toggle}:{row:Entry,close:()
   const stage=useRef<HTMLDivElement>(null)
   const toolbar=useRef<HTMLDivElement>(null)
   const still=useRef<HTMLCanvasElement>(null)
-  const videoPreview=row.type==='video'?diskPreview(row,'video'):undefined
+  const audio=row.type==='audio'
+  const videoPreview=!row.asset&&row.type==='video'?diskPreview(row,'video'):undefined
   const [src,setSrc]=useState(()=>videoPreview||(row.type==='image'?row.frame||smallImage(row):row.preview))
   const [busy,setBusy]=useState(!row.saved)
   const [error,setError]=useState('')
   const [attempt,retry]=useState(0)
   const [ratio,setRatio]=useState(1)
   const video=row.type==='video'
-  const hd=!video&&largeImage(row)
+  const hd=!audio&&!video&&largeImage(row)
   const poster=video&&/\.(jpg|png|webp|jpeg)(\?|$)/i.test(row.preview)
   const [play,setPlay]=useState(row.saved||!!videoPreview)
   useEffect(()=>{void request({action:'touch',id:row.id},undefined,'cache').catch(()=>{})},[row.id])
@@ -457,7 +471,7 @@ function CloudPreview({row,close,drawer,liked,saving,toggle}:{row:Entry,close:()
     return ()=>observer.disconnect()
   },[play])
   useEffect(()=>{
-    if(videoPreview||row.saved&&!attempt&&!hd)return
+    if(audio||videoPreview||row.saved&&!hd)return
     let closed=false
     setBusy(true);setError('')
     if(hd){
@@ -508,12 +522,12 @@ function CloudPreview({row,close,drawer,liked,saving,toggle}:{row:Entry,close:()
       <div ref={toolbar} className="mx-auto flex w-[96%] items-center gap-2 py-3 text-xs" style={{minWidth:'min(96%, 206px)',containerType:'inline-size'}}>
         <LikeButton liked={favoriteState(liked).filled} saving={saving} toggle={toggle} overlay/>
         <a className="cloud-download grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white/10 hover:bg-white/20"
-          href={row.saved&&row.preview.startsWith('/media/')?row.preview:'/media/hf-job-'+row.id+(video?'.mp4':'.webp')+'?original=1'}
-          aria-label={video?'下载原视频':'下载原图'} title={video?'下载原视频':'下载原图'}
-          download={(row.name||'Higgsfield')+'-'+row.id.slice(0,8)+(video?'.mp4':'.png')}>
+          href={row.asset?.url??(row.saved&&row.preview.startsWith('/media/')?row.preview:'/media/hf-job-'+row.id+(video?'.mp4':'.webp')+'?original=1')}
+          aria-label={audio?'下载音频':video?'下载原视频':'下载原图'} title={audio?'下载音频':video?'下载原视频':'下载原图'}
+          download={row.asset?.name||(row.name||'Higgsfield')+'-'+row.id.slice(0,8)+(video?'.mp4':'.png')}>
           <Download size={16}/><Loader2 size={15} className="animate-spin"/>
         </a>
-        <button type="button" aria-label="添加到画布" disabled={active.has(row.id)} onClick={()=>{placeCloudAsset(row.type,row.id,undefined,row);close()}}
+        <button type="button" aria-label="添加到画布" disabled={active.has(row.id)} onClick={()=>{placeCloudBatch([row]);close()}}
           className="flex h-8 shrink-0 items-center gap-1 rounded-lg bg-white/10 px-2.5 hover:bg-white/20 disabled:opacity-50">
           <Plus size={15}/><span className="cloud-add-label">添加到画布</span>
         </button>
@@ -526,9 +540,9 @@ function CloudPreview({row,close,drawer,liked,saving,toggle}:{row:Entry,close:()
       <div className="min-h-0 flex-1">
         <div ref={stage} className="grid h-full w-full place-items-center" style={{containerType:'size'}}
           onClick={e=>{if(e.target===e.currentTarget)close()}}>
-          {!video&&<canvas ref={still} aria-hidden="true" className="pointer-events-none rounded-lg"
+          {!audio&&!video&&<canvas ref={still} aria-hidden="true" className="pointer-events-none rounded-lg"
             style={{gridArea:'1/1',width:'min(96cqw, '+98*ratio+'cqh)',maxHeight:'98cqh',objectFit:'contain'}}/>}
-          {video&&play?<video src={src} controls autoPlay playsInline className="rounded-lg" style={{maxWidth:'96cqw',maxHeight:'98cqh'}}
+          {audio?<audio controls autoPlay src={row.preview} className="w-[90%] max-w-lg [color-scheme:dark]"/>:video&&play?<video src={src} controls autoPlay playsInline className="rounded-lg" style={{maxWidth:'96cqw',maxHeight:'98cqh'}}
             onLoadedData={()=>setBusy(false)} onError={()=>{if(videoPreview&&src===videoPreview){setSrc(row.reference||row.preview);return}playing.current=false;setBusy(false);setError('播放失败')}}/>:
             (!video||poster)&&<img decoding="async" src={src} alt={row.name} referrerPolicy="no-referrer" draggable={false}
               onLoad={e=>{
@@ -583,11 +597,11 @@ const Thumb=memo(function Thumb({row}:{row:Entry}){
   },[show,src,remote])
   const image=remote?cached:src
   return <div ref={ref} className="absolute inset-0 flex items-center justify-center text-xs text-zinc-500"
-    onMouseEnter={()=>{if(row.type==='video')setPlaying(true)}} onMouseLeave={()=>{if(row.type==='video')setPlaying(false)}}>
+    onMouseEnter={()=>{if(row.type==='video'){setPlaying(true);setFailed(false)}}} onMouseLeave={()=>{if(row.type==='video')setPlaying(false)}}>
     {failed?'暂无预览':show&&(
-      row.type==='video'&&(stream||playing&&(row.saved||videoPreview))?
-        <video src={videoPreview||row.preview} draggable={false} muted playsInline preload="metadata" className="h-full w-full object-cover"
-          autoPlay={playing} onMouseEnter={e=>void e.currentTarget.play().catch(()=>{})} onMouseLeave={e=>e.currentTarget.pause()} onError={()=>setFailed(true)}/>:
+      row.type==='video'&&(stream||playing)?
+        <video src={videoPreview||(stream?row.preview:row.reference||row.preview)} draggable={false} muted loop playsInline preload="metadata" className="h-full w-full object-cover"
+          key={String(playing)} autoPlay={playing} onMouseEnter={e=>void e.currentTarget.play().catch(()=>{})} onMouseLeave={e=>e.currentTarget.pause()} onError={()=>setFailed(true)}/>:
         image&&<img src={image} draggable={false} decoding="async" className="h-full w-full object-cover" alt="" referrerPolicy="no-referrer"
           onError={()=>{
             if(cached.startsWith('blob:')){
@@ -598,7 +612,43 @@ const Thumb=memo(function Thumb({row}:{row:Entry}){
   </div>
 })
 
+// A drawer can shrink when preview opens. Hold the first click briefly so
+// both clicks land on the same thumbnail, even in the expanded library.
+function useAssetClicks(){
+  const pending=useRef<number>()
+  const cancel=()=>window.clearTimeout(pending.current)
+  useLayoutEffect(()=>cancel,[])
+  return {cancel,preview(fn:()=>void,detail:number){
+    cancel()
+    if(detail===0)fn()
+    else pending.current=window.setTimeout(fn,240)
+  }}
+}
+
+function AudioThumb({src,previewing}:{src:string,previewing:boolean}){
+  const player=useRef<HTMLAudioElement>(null)
+  const [blocked,setBlocked]=useState(false)
+  function stop(){
+    const audio=player.current
+    if(audio){audio.pause();audio.currentTime=0}
+  }
+  useLayoutEffect(()=>{if(previewing)stop()},[previewing])
+  return <span className="absolute inset-0 grid place-items-center text-zinc-400"
+    onMouseEnter={()=>{
+      if(previewing)return
+      const audio=player.current!
+      void audio.play().then(()=>setBlocked(false)).catch(e=>{if(e.name!=='AbortError')setBlocked(true)})
+    }} onMouseLeave={stop} onDragStart={stop}>
+    <Music size={24}/>
+    <audio ref={player} src={src} loop preload="none"/>
+    {blocked&&<span className="absolute bottom-3 text-[11px]">点击试听</span>}
+  </span>
+}
+
 type CardActions={
+  cancel:()=>void
+  add:(row:Entry)=>void
+  menu?:(a:AssetItem,e:React.MouseEvent)=>void
   like:(row:Entry)=>void
   click:(row:Entry,event:React.MouseEvent)=>void
   drag:(row:Entry,event:React.DragEvent)=>void
@@ -613,20 +663,31 @@ const CloudCard=memo(function CloudCard({row,actions,selection,previewing,liked,
   const selected=useSyncExternalStore(subscription.listen,subscription.read)
   return <div className="group relative min-w-0" style={{contain:'layout paint'}}>
         <button draggable data-preview-selected={previewing||undefined} aria-pressed={selected||previewing}
-          onDragEnd={()=>{dragged=undefined}} onDragStart={e=>actions.current.drag(row,e)}
-          onClick={e=>actions.current.click(row,e)}
+          onDragEnd={()=>{dragged=undefined}} onDragStart={e=>{actions.current.cancel();actions.current.drag(row,e)}}
+          onClick={e=>{
+            actions.current.cancel()
+            if(e.detail>1&&!e.shiftKey&&!e.ctrlKey&&!e.metaKey)return
+            actions.current.click(row,e)
+          }}
+          onDoubleClick={e=>{
+            e.stopPropagation()
+            if(e.shiftKey||e.ctrlKey||e.metaKey)return
+            actions.current.cancel()
+            actions.current.add(row)
+          }}
           aria-label={'预览 · '+row.name+' · '+(row.prompt||'无原始提示词').slice(0,48)}
           className="block w-full min-w-0 text-left">
           <div className={assetFrame}>
-            <Thumb key={row.preview} row={row}/>
+            {row.type==='audio'?<AudioThumb src={row.preview} previewing={previewing}/>:row.asset?<PreviewTile url={row.preview} name={row.name} video={row.type==='video'}/>:<Thumb key={row.preview} row={row}/>}
             {selected&&<span className="pointer-events-none absolute inset-0 rounded-xl bg-cyan-300/5 ring-2 ring-inset ring-cyan-300">
               <span className="absolute left-2 top-2 grid h-5 min-w-5 place-items-center rounded-full bg-cyan-300 px-1 text-[11px] font-semibold text-black"><Check size={13} strokeWidth={3}/></span>
             </span>}
             {row.type==='video'&&<span className="pointer-events-none absolute bottom-2 left-2 flex items-center gap-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] tabular-nums text-white"><Play size={10}/>{row.duration?row.duration+'s':''}</span>}
             {busy&&<span className="absolute inset-0 flex items-center justify-center gap-1 bg-black/60 text-white"><Loader2 size={14} className="animate-spin"/>导入中</span>}
           </div>
-          <AssetCaption title={row.prompt||'无原始提示词'} subtitle={row.name}/>
+          <AssetCaption title={row.prompt||row.asset?.name||'无原始提示词'} subtitle={row.asset?.cloudModel||row.name}/>
         </button>
+        {row.asset&&<button type="button" title="更多操作" className="absolute right-2 top-11 grid h-7 w-7 place-items-center rounded-full bg-black/65 text-white opacity-0 group-hover:opacity-100 focus:opacity-100" onClick={e=>actions.current.menu?.(row.asset!,e)}><MoreHorizontal size={15}/></button>}
         <LikeButton liked={liked} saving={saving} toggle={()=>actions.current.like(row)}/>
   </div>
 })
@@ -634,6 +695,94 @@ const CloudCard=memo(function CloudCard({row,actions,selection,previewing,liked,
 export const CloudAssets=memo(function CloudAssets({expanded,setExpanded}:{expanded:boolean,setExpanded:(value:boolean)=>void}){
   const [preview,setPreview]=useState<Entry>()
   const [type,setType]=useAssetView('cloud',['image','video','likes'] as const,'image')
+  type Library={folders:string[],places:Record<string,string>,trash:string[]}
+  const key='hig.local.library.v1'
+  const [library,setLibrary]=useState<Library>(()=>{
+    try{const data=JSON.parse(localStorage.getItem(key)||'null')
+      if(Array.isArray(data?.folders)&&Array.isArray(data.trash)&&data.places)return data
+    }catch{}
+    return {folders:['其他'],places:{},trash:[]}
+  })
+  const [folder,setFolder]=useState('')
+  const [folderRows,setFolderRows]=useState<Entry[]>([])
+  const [folderError,setFolderError]=useState('')
+  const [over,setOver]=useState('')
+  const trash=useMemo(()=>new Set(library.trash),[library])
+  const inTrash=folder==='垃圾桶'
+  const view=folder?'folder.'+folder:type
+  function saveLibrary(next:Library){
+    try{localStorage.setItem(key,JSON.stringify(next));setLibrary(next);return true}
+    catch{setFolderError('浏览器存储空间不足，分类未保存');return false}
+  }
+  const [expired,setExpired]=useState(new Set<string>())
+  const syncingTrash=useRef(false)
+  async function syncTrash(add:string[],restore:string[]){
+    const result=await request<{trash:string[],expired:string[]}>({add,restore},undefined,'trash')
+    setExpired(new Set(result.expired))
+    return result.trash
+  }
+  useEffect(()=>{
+    let active=true
+    async function refreshTrash(){
+      if(syncingTrash.current)return
+      syncingTrash.current=true
+      try{
+        const legacy=localStorage.getItem(key+'.migrated')?[]:library.trash
+        const ids=await syncTrash(legacy,[])
+        if(active){
+          localStorage.setItem(key+'.migrated','1')
+          setLibrary(old=>({...old,trash:ids}))
+        }
+      }catch{if(active)setFolderError('垃圾桶同步失败，请检查画布服务')}
+      finally{syncingTrash.current=false}
+    }
+    const first=setTimeout(refreshTrash,0)
+    const timer=setInterval(refreshTrash,300000)
+    return ()=>{active=false;clearTimeout(first);clearInterval(timer)}
+  },[])
+  async function move(items:Entry[],target:string){
+    const places={...library.places},deleted=new Set(trash)
+    for(const {id} of items){
+      if(target==='垃圾桶')deleted.add(id)
+      else{
+        deleted.delete(id)
+        if(target==='恢复')continue
+        if(target)places[id]=target
+        else delete places[id]
+      }
+    }
+    if(syncingTrash.current){setFolderError('垃圾桶同步中，请稍后重试');return}
+    syncingTrash.current=true
+    try{
+      const ids=await syncTrash([...deleted].filter(id=>!trash.has(id)),[...trash].filter(id=>!deleted.has(id)))
+      if(saveLibrary({...library,places,trash:ids})){setFolderError('');clearSelection()}
+    }catch{setFolderError('操作未确认，请检查画布服务')}
+    finally{syncingTrash.current=false}
+  }
+  function dropTarget(target:string){
+    return {
+      onDragOver(e:React.DragEvent){
+        if(!dragged)return
+        e.preventDefault();e.stopPropagation();e.dataTransfer.dropEffect='copy';setOver(target)
+      },
+      onDragLeave(){setOver('')},
+      onDrop(e:React.DragEvent){
+        if(!dragged)return
+        e.preventDefault();e.stopPropagation()
+        move(dragged.items,target==='恢复'&&!inTrash?'':target);dragged=undefined;setOver('')
+      }
+    }
+  }
+  useEffect(()=>{
+    setFolderError('')
+    if(!folder){setFolderRows([]);return}
+    const ids=inTrash?library.trash:Object.keys(library.places).filter(id=>library.places[id]===folder&&!trash.has(id))
+    const c=new AbortController()
+    if(ids.length)void request<Entry[]>({folderIds:ids},c.signal).then(result=>{
+      if(!c.signal.aborted)setFolderRows(result)
+    }).catch(()=>{if(!c.signal.aborted)setFolderError('分类读取失败，请检查工作区')})
+    return ()=>c.abort()
+  },[folder,library,trash,inTrash])
   const [likes,setLikes]=useState<Map<string,Entry>>(new Map())
   const [bridge,setBridge]=useState<{at:number,auto:boolean,matched:number}>()
   const [syncing,setSyncing]=useState(false)
@@ -762,18 +911,21 @@ export const CloudAssets=memo(function CloudAssets({expanded,setExpanded}:{expan
     if(list&&list.items[0]?.type===type)try{sessionStorage.setItem('hig.assets.limit.'+type,String(limit))}catch{}
   },[limit,list,type])
   const source=useMemo(()=>{
-    if(type==='likes')return favorites
+    if(!folder&&type==='likes')return favorites.filter(row=>!trash.has(row.id))
     const entries=new Map<string,Entry>()
-    for(const row of list?.items||[])if(row.type===type)entries.set(row.id,row)
+    if(folder)for(const row of [...folderRows,...favorites])entries.set(row.id,row)
+    for(const row of list?.items||[])if(folder||row.type===type)entries.set(row.id,row)
     // The local library can outlive the provider's recent history window.
     for(const a of assets){
-      if(!a.hfJobId||a.type!==type||entries.has(a.hfJobId)||!a.url.startsWith('/media/'))continue
-      entries.set(a.hfJobId,{id:a.hfJobId,type,name:a.name,model:a.cloudModel||a.source,
+      if(a.type==='audio'||!a.hfJobId||(!folder&&a.type!==type)||entries.has(a.hfJobId)||!a.url.startsWith('/media/'))continue
+      entries.set(a.hfJobId,{id:a.hfJobId,type:a.type,name:a.name,model:a.cloudModel||a.source,
         preview:a.url,saved:true,createdAt:a.createdAt,prompt:a.prompt||'',aspect:a.cloudAspect,
         duration:a.duration,resolution:a.resolution})
     }
-    return Array.from(entries.values())
-  },[type,list,assets,favorites])
+    const result=Array.from(entries.values()).filter(r=>inTrash?trash.has(r.id)&&!expired.has(r.id):
+      !trash.has(r.id)&&(library.places[r.id]||'')===folder)
+    return folder?result.sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt)):result
+  },[type,list,assets,favorites,library,trash,folder,folderRows,inTrash,expired])
   const rows=useMemo(()=>{
     const term=query.trim().toLowerCase()
     return term?source.filter(r=>(r.prompt+' '+r.name+' '+r.model).toLowerCase().includes(term))
@@ -784,16 +936,19 @@ export const CloudAssets=memo(function CloudAssets({expanded,setExpanded}:{expan
     selection.clear()
     setPreview(undefined)
   }
+  const clicks=useAssetClicks()
   const actions=useRef<CardActions>(null!)
   useLayoutEffect(()=>{
     actions.current={
+      cancel:clicks.cancel,
+      add(row){clearSelection();placeCloudAsset(row.type,row.id,undefined,row)},
       like:toggleLike,
       click(row,e){
         const ctrl=e.ctrlKey||e.metaKey
         if(!e.shiftKey&&!ctrl){
           selection.clear()
           const frame=e.currentTarget.querySelector<HTMLImageElement>('img')?.currentSrc
-          setPreview(preview?.id===row.id?undefined:{...row,frame})
+          clicks.preview(()=>setPreview(preview?.id===row.id?undefined:{...row,frame}),e.detail)
           return
         }
         selection.select(rows||[],row.id,e.shiftKey,ctrl,preview?.id)
@@ -807,7 +962,8 @@ export const CloudAssets=memo(function CloudAssets({expanded,setExpanded}:{expan
       }
     }
   })
-  useLayoutEffect(clearSelection,[type,query])
+  useLayoutEffect(clearSelection,[type,query,folder])
+  useEffect(()=>{const reset=()=>setOver('');window.addEventListener('dragend',reset);return ()=>window.removeEventListener('dragend',reset)},[])
   useLayoutEffect(()=>{if(rows)selection.retain(rows)},[rows,selection])
   useEffect(()=>{
     const cancel=(event:KeyboardEvent)=>{
@@ -847,39 +1003,69 @@ export const CloudAssets=memo(function CloudAssets({expanded,setExpanded}:{expan
     return ()=>window.removeEventListener('keydown',navigate,true)
   },[preview,index,rows])
   const restored=useRef(false)
-  useLayoutEffect(()=>{restored.current=false},[type])
+  useLayoutEffect(()=>{restored.current=false},[view])
   useLayoutEffect(()=>{
     if(restored.current||!rows?.length||!scroller.current||query||loading)return
-    if(type!=='likes'&&list?.items[0]?.type!==type)return
+    if(!folder&&type!=='likes'&&list?.items[0]?.type!==type)return
     restored.current=true
-    try{scroller.current.scrollTop=Number(sessionStorage.getItem('hig.assets.scroll.'+type))||0}catch{}
-  },[type,rows?.length,list,query,loading])
+    try{scroller.current.scrollTop=Number(sessionStorage.getItem('hig.assets.scroll.'+view))||0}catch{}
+  },[type,rows?.length,list,query,loading,view,folder])
   const Expand=expanded?Minimize2:Maximize2
   return <>
     {preview&&drawer&&index>=0&&<CloudPreview key={preview.id} drawer={drawer} row={preview} close={()=>setPreview(undefined)}
       liked={likes.get(preview.id)} saving={saving.has(preview.id)} toggle={()=>void toggleLike(preview)}/>}
-    <div className="flex items-center gap-4 px-4 py-3 text-xs text-zinc-400">
-      {(['image','video'] as const).map(t=><button key={t} aria-pressed={type===t} className={type===t?'text-white':'hover:text-white'} onClick={()=>setType(t)}>{t==='image'?'图片':'视频'}</button>)}
-      <button aria-pressed={type==='likes'} className={'flex items-center gap-1 '+(type==='likes'?'text-white':'hover:text-white')} onClick={()=>setType('likes')}>
-        <Heart size={13} className="cloud-heart" fill={type==='likes'?'currentColor':'none'}/>喜爱
-      </button>
-      <button className="ml-auto hover:text-white" title={type==='likes'?'同步官网项目喜爱':'刷新生成记录'} disabled={loading||(type==='likes'&&syncing)}
-        onClick={()=>{if(type!=='likes')void load(list?.count,true);if(!syncing)void readLikes(true)}}>
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 text-xs text-zinc-400">
+      {(['image','video','likes'] as const).map(t=><button key={t} {...(folder&&t!=='likes'?dropTarget('恢复'):{})} aria-pressed={!folder&&type===t}
+        className="flex items-center gap-1 rounded-lg px-1 py-2 hover:text-white aria-pressed:text-white"
+        onClick={()=>{setFolder('');setQuery('');setType(t)}}>
+        {t==='image'?'图片':t==='video'?'视频':<><Heart size={13} className="cloud-heart"/>喜爱</>}
+      </button>)}
+      {library.folders.map(name=><button key={name} {...dropTarget(name)} aria-pressed={folder===name}
+        title={'拖入素材归类 · '+name}
+        className={'flex items-center gap-1 rounded-lg px-1.5 py-2 hover:bg-white/5 aria-pressed:text-white '+(over===name?'bg-cyan-300/15 text-cyan-200':'')}
+        onClick={()=>{setFolder(name);setQuery('')}}>
+        <Folder size={14}/><span className="max-w-24 truncate">{name}</span>
+      </button>)}
+      <button title="新建分类" aria-label="新建分类" className="p-1 hover:text-white" onClick={()=>{
+        const name=prompt('新建本机分类')?.trim()
+        if(!name)return
+        if(name.length>24||[...library.folders,'图片','视频','喜爱','垃圾桶','恢复'].includes(name))return setFolderError('请使用不重复的分类名称，最多 24 个字')
+        if(saveLibrary({...library,folders:[...library.folders,name]}))setFolderError('')
+      }}><FolderPlus size={15}/></button>
+      <div className="ml-auto flex shrink-0 items-center gap-3">
+      <button className="hover:text-white" title={folder?'刷新分类':type==='likes'?'同步官网项目喜爱':'刷新生成记录'} disabled={loading||(type==='likes'&&syncing)}
+        onClick={()=>{if(folder){setLibrary({...library});return}if(type!=='likes')void load(list?.count,true);if(!syncing)void readLikes(true)}}>
         <RefreshCw size={14} className={loading||checking||(type==='likes'&&syncing)?'animate-spin':''}/>
       </button>
       <button title={expanded?'收起':'展开'} onClick={()=>setExpanded(!expanded)}><Expand size={15}/></button>
+      <span className="h-4 w-px bg-white/10" aria-hidden="true"/>
+      <button {...dropTarget('垃圾桶')} aria-pressed={inTrash} title="垃圾桶 · 10 天后清理本机缓存，不删除官网素材"
+        className={'flex items-center gap-1 rounded-lg px-2 py-2 hover:bg-white/5 aria-pressed:text-white '+(over==='垃圾桶'?'bg-rose-400/15 text-rose-300':'')}
+        onClick={()=>{setFolder('垃圾桶');setQuery('')}}>
+        <Trash2 size={14}/>垃圾桶
+      </button>
+      </div>
     </div>
     <label className="mx-3 mb-3 flex items-center gap-2 rounded-xl bg-white/[.055] px-3 py-2 text-zinc-400">
       <Search size={14}/><input className="min-w-0 flex-1 bg-transparent text-xs text-white outline-none" placeholder="搜索已加载的提示词、模型" value={query} onChange={e=>setQuery(e.target.value)}/>
     </label>
-    <div key={type} ref={scroller} onScroll={e=>{
+    <div key={view} ref={scroller} onScroll={e=>{
       if(restored.current&&!query&&rows?.length){
-        try{sessionStorage.setItem('hig.assets.scroll.'+type,String(e.currentTarget.scrollTop))}catch{}
+        try{sessionStorage.setItem('hig.assets.scroll.'+view,String(e.currentTarget.scrollTop))}catch{}
       }
     }} className="min-h-0 flex-1 overflow-y-auto px-3 pb-4 text-xs text-zinc-400">
-      {error&&<div className="py-6 text-center">{error}<button className="ml-2 text-white" onClick={()=>void load(24,true)}>重试</button>
+      {folderError&&<p role="alert">{folderError}</p>}
+      {folder&&<div className="mb-2 flex gap-2 text-[11px]">
+        {inTrash?'10 天内可恢复。到期清理本机缓存，保留已保存和项目引用的文件。':'拖回图片或视频标签可移出分类。'}
+        {!inTrash&&<button className="ml-auto shrink-0 hover:text-white" onClick={()=>{
+          if(!confirm('移除分类？素材将回到图片或视频列表，文件保留。'))return
+          const places=Object.fromEntries(Object.entries(library.places).filter(([,v])=>v!==folder))
+          if(saveLibrary({...library,places,folders:library.folders.filter(n=>n!==folder)}))setFolder('')
+        }}>移除分类</button>}
+      </div>}
+      {!folder&&error&&<div className="py-6 text-center">{error}<button className="ml-2 text-white" onClick={()=>void load(24,true)}>重试</button>
         <button className="mx-auto mt-3 flex items-center gap-1 text-white" onClick={()=>useStudioStore.getState().setSidebarTab('cloud')}><Cloud size={14}/>连接 Higgsfield</button></div>}
-      {type==='likes'&&<p className="mb-3 px-1 text-[11px] leading-5 text-zinc-400">
+      {!folder&&type==='likes'&&<p className="mb-3 px-1 text-[11px] leading-5 text-zinc-400">
         {bridge&&Date.now()-bridge.at<65000
           ? (bridge.auto?'扩展已连接 · 双向同步':'扩展已连接 · 只读')+' · 识别 '+bridge.matched+' 项'
           :'本机喜爱 · 官网项目只读 · 扩展未连接'}
@@ -890,8 +1076,8 @@ export const CloudAssets=memo(function CloudAssets({expanded,setExpanded}:{expan
         {syncing&&<span className="block">正在同步官网项目…</span>}
         {likeError&&<button className="block text-left hover:text-white" onClick={()=>void readLikes(true)}>{likeError} · 重试</button>}
       </p>}
-      {!error&&!loading&&!rows?.length&&!(type==='likes'&&(syncing||likeError))&&<p className="py-12 text-center">{query?'没有匹配项':type==='likes'?'暂无喜爱，点击素材右上角的爱心添加':'最近记录中没有已完成的素材'}</p>}
-      {!!rows?.length&&<SelectionBar selection={selection} rows={rows}/>}
+      {!error&&!loading&&!rows?.length&&!(type==='likes'&&(syncing||likeError))&&<p className="py-12 text-center">{query?'没有匹配项':folder?'暂无素材':type==='likes'?'暂无喜爱，点击素材右上角的爱心添加':'最近记录中没有已完成的素材'}</p>}
+      {!!rows?.length&&<SelectionBar selection={selection} rows={rows} restore={inTrash} move={items=>move(items,inTrash?'恢复':'垃圾桶')}/>}
       <AssetGrid onClear={clearSelection}>
         {rows?.map(row=><CloudCard key={row.id} row={row} actions={actions}
           selection={selection} previewing={preview?.id===row.id}
@@ -901,9 +1087,9 @@ export const CloudAssets=memo(function CloudAssets({expanded,setExpanded}:{expan
       {type!=='likes'&&!query.trim()&&rows.length<source.length
         ?<button className="w-full py-4 hover:text-white" onClick={()=>setLimit(n=>n+24)}>加载更多 · 本地 {source.length-rows.length}</button>
         :loading?<p className="py-6 text-center">正在读取 Higgsfield…</p>
-        :list?.more?<button className="w-full py-4 hover:text-white" onClick={()=>void load(list.count+24)}>{pageError?'重试':'从 Hig 读取更早素材'}</button>
+        :!folder&&list?.more?<button className="w-full py-4 hover:text-white" onClick={()=>void load(list.count+24)}>{pageError?'重试':'从 Hig 读取更早素材'}</button>
         :null}
-      {type!=='likes'&&list&&!loading&&!query.trim()&&<div className="py-3 text-center text-xs leading-5 text-zinc-400">
+      {!folder&&type!=='likes'&&list&&!loading&&!query.trim()&&<div className="py-3 text-center text-xs leading-5 text-zinc-400">
         {list.recovery&&<p role="status">已补回 {list.recovery.added} 条图片或视频{list.recovery.failed?' · '+list.recovery.failed+' 条暂未读取，可重试':''}</p>}
         <button className="my-2 rounded-lg bg-white/[.07] px-3 py-2 text-zinc-200 hover:bg-white/[.12]" onClick={()=>void load(list.count,false,true)}>
           补回官网历史{list.pending?' · 待查 '+list.pending:''}
@@ -913,3 +1099,93 @@ export const CloudAssets=memo(function CloudAssets({expanded,setExpanded}:{expan
     </div>
   </>
 })
+
+export function LocalAssetGrid({groups,batch,setBatch,menu}:{
+  groups:[string,AssetItem[]][],batch:string[]|null,setBatch:(ids:string[])=>void,menu:CardActions['menu']
+}){
+  const root=useRef<HTMLDivElement>(null)
+  const [selection]=useState(()=>new CloudSelection())
+  const [preview,setPreview]=useState<string>()
+  const [saving,setSaving]=useState('')
+  const rows=useMemo(()=>groups.flatMap(([,items])=>items.map((a):Entry=>({
+    id:a.id,asset:a,type:a.type,name:a.name,model:a.cloudModel||'',preview:a.url,prompt:a.prompt||'',
+    saved:true,duration:a.duration,createdAt:a.createdAt,resolution:a.resolution,aspect:a.cloudAspect
+  }))),[groups])
+  const current=rows.find(r=>r.id===preview)
+  const clicks=useAssetClicks()
+  const actions=useRef<CardActions>(null!)
+  function clear(){selection.clear();setPreview(undefined);if(batch)setBatch([])}
+  async function like(row:Entry){
+    if(saving)return
+    setSaving(row.id)
+    try{await api.toggleAssetSaved(row.id);await useStudioStore.getState().refreshAssets()}
+    catch{useStudioStore.getState().pushToast('保存失败，请重试','error')}
+    finally{setSaving('')}
+  }
+  useLayoutEffect(()=>{
+    selection.retain(rows)
+    if(batch){
+      const ids=new Set(batch)
+      for(const r of rows)selection.change(r.id,ids.has(r.id))
+      setPreview(undefined)
+    }else if(!current)setPreview(undefined)
+  },[rows,batch])
+  useLayoutEffect(()=>{
+    actions.current={like,menu,cancel:clicks.cancel,
+      add(row){clear();placeCloudAsset(row.type,row.id,undefined,row)},
+      click(row,e){
+        const ctrl=e.ctrlKey||e.metaKey
+        if(batch||ctrl||e.shiftKey){
+          selection.select(rows,row.id,e.shiftKey,ctrl||!!batch,preview)
+          if(batch)setBatch(selection.items(rows).map(r=>r.id))
+          setPreview(undefined)
+        }else{
+          selection.clear()
+          clicks.preview(()=>setPreview(preview===row.id?undefined:row.id),e.detail)
+        }
+      },
+      drag(row,e){
+        setPreview(undefined)
+        dragged={source:row,items:selection.has(row.id)?selection.items(rows):[row],clear}
+        e.dataTransfer.effectAllowed='copy'
+        e.dataTransfer.setData(cloudMime,JSON.stringify({id:row.id,type:row.type}))
+      }
+    }
+  })
+  useEffect(()=>{
+    function key(e:KeyboardEvent){
+      if(e.defaultPrevented||document.querySelector('dialog[open],[data-asset-menu]'))return
+      if(e.key==='Escape'&&(current||selection.count())){e.stopImmediatePropagation();e.preventDefault();clear();return}
+      if(!current||!['ArrowLeft','ArrowRight'].includes(e.key)||(e.target as Element)?.closest?.('input,textarea,select,video,audio,[contenteditable=true]'))return
+      e.preventDefault();e.stopImmediatePropagation()
+      const next=rows[rows.indexOf(current)+(e.key==='ArrowLeft'?-1:1)]
+      if(next)setPreview(next.id)
+    }
+    window.addEventListener('keydown',key,true)
+    return ()=>window.removeEventListener('keydown',key,true)
+  },[current,rows,batch])
+  useLayoutEffect(()=>{if(current)root.current?.querySelector('[data-preview-selected]')?.scrollIntoView({block:'nearest'})},[current])
+  const drawer=root.current?.closest('[data-sidebar-drawer]')
+  let i=0
+  return <div ref={root} className="space-y-4 text-xs text-zinc-400">
+    {current&&drawer&&<CloudPreview key={current.id} drawer={drawer} row={current} close={()=>setPreview(undefined)}
+      liked={current.asset?.saved?{...current,local:true}:undefined} saving={saving===current.id} toggle={()=>void like(current)}/>}
+    {!batch&&<LocalSelectionBar selection={selection} rows={rows} manage={setBatch}/>}
+    {groups.map(([date,items])=><section key={date}>
+      <div className="mb-2 font-medium tabular-nums">{date}</div>
+      <AssetGrid onClear={clear}>{items.map(a=><CloudCard key={a.id} row={rows[i++]} actions={actions}
+        selection={selection} previewing={preview===a.id} liked={!!a.saved} saving={saving===a.id} busy={false}/>)}</AssetGrid>
+    </section>)}
+  </div>
+}
+
+function LocalSelectionBar({selection,rows,manage}:{selection:CloudSelection,rows:Entry[],manage:(ids:string[])=>void}){
+  const count=useSyncExternalStore(selection.subscribeCount,selection.count)
+  if(!count)return <p>Shift 连选 · Ctrl 加选 / 减选</p>
+  return <div className="sticky top-0 z-10 flex items-center gap-2 rounded-lg bg-[#222] p-2 text-white">
+    <span className="mr-auto">已选 {count} 项</span>
+    <button onClick={()=>manage(selection.items(rows).map(r=>r.id))}>管理</button>
+    <button onClick={()=>{placeCloudBatch(selection.items(rows));selection.clear()}}>＋ 添加到画布</button>
+    <button aria-label="取消选择" onClick={selection.clear}><X size={14}/></button>
+  </div>
+}

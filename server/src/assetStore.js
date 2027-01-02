@@ -1,9 +1,14 @@
 import fs from 'node:fs';
+import {reviewChanges} from './filmReturn.js'
+import {repairUploadNames,repairUploadTitles} from './uploadNames.js'
+import {readState,writeState,snapshotPath} from './studioState.js'
+import {MediaVault,syncHash} from './mediaVault.js'
+import {refName,mediaSource,managedFile,psName,psFile} from './filmStorage.js'
 import path from 'node:path';
 import { v4 as uuidv4 } from 'uuid';
 
 export class AssetStore {
-  constructor(dataDir) {
+  constructor(dataDir,{indexed=false}={}) {
     this.dataDir = dataDir;
     this.mediaDir = path.join(dataDir, 'media');
     this.exportsDir = path.join(dataDir, 'exports');
@@ -16,6 +21,8 @@ export class AssetStore {
     fs.mkdirSync(this.autosavesDir, { recursive: true });
 
     this.db = this.load();
+    this.uploadAliases=repairUploadNames(this.db)
+    if(indexed||this.indexed)this.vault=new MediaVault(this);
     if (!Array.isArray(this.db.skills)) this.db.skills = [];
     if (!Array.isArray(this.db.deletedSampleUrls)) this.db.deletedSampleUrls = [];
     this.seedExistingMiniMaxSamples();
@@ -24,7 +31,9 @@ export class AssetStore {
   load() {
     if (fs.existsSync(this.dbPath)) {
       try {
-        return JSON.parse(fs.readFileSync(this.dbPath, 'utf8').replace(/^\uFEFF/, ''));
+        const data=JSON.parse(fs.readFileSync(this.dbPath, 'utf8').replace(/^\uFEFF/, ''));
+        this.indexed=data.storageSchema===3
+        return this.indexed?readState(this.dataDir):data
       } catch {
         throw new Error('无法读取工程数据库，已停止写入以保留原文件：' + this.dbPath);
       }
@@ -56,6 +65,12 @@ export class AssetStore {
   }
 
   save() {
+    if(this.vault){
+      const manifest=writeState(this.dataDir,this.db)
+      this.vault.sync(manifest)
+      this.scheduleFolders?.()
+      return
+    }
     const tmp = this.dbPath + '.tmp';
     fs.writeFileSync(tmp, JSON.stringify(this.db, null, 2), 'utf8');
     fs.renameSync(tmp, this.dbPath);
@@ -71,7 +86,7 @@ export class AssetStore {
         const src = path.join(dir, fname);
         const targetName = `sample_${fname}`;
         const dest = path.join(this.mediaDir, targetName);
-        if (!fs.existsSync(dest)) {
+        if (!fs.existsSync(this.resolveMediaPath('/media/'+targetName))) {
           try {
             fs.copyFileSync(src, dest);
           } catch {
@@ -79,6 +94,10 @@ export class AssetStore {
           }
         }
         const url = `/media/${targetName}`;
+        if(this.vault&&fs.existsSync(dest)){
+          this.vault.publish(dest,targetName,syncHash(dest),fs.statSync(dest).size)
+          fs.unlinkSync(dest)
+        }
         if ((this.db.deletedSampleUrls || []).includes(url)) continue;
         if (!this.db.assets.some((a) => a.url === url)) {
           this.db.assets.unshift({
@@ -113,13 +132,20 @@ export class AssetStore {
     if (raw.startsWith('/media/')) {
       const cleanName = path.basename(raw.split('?')[0]);
       if (!cleanName || cleanName === '.' || cleanName === '..') return null;
-      const candidate = path.join(this.mediaDir, cleanName);
+      if(psName.test(cleanName))return psFile(this,cleanName)
+      if(refName.test(cleanName)||/^film-/.test(cleanName)){
+        const linked=mediaSource(this,'/media/'+cleanName)
+        if(linked!==undefined)return linked
+      }
+      const candidate = managedFile(this,cleanName);
       return this.isInsideDir(candidate, this.mediaDir) ? candidate : null;
     }
     if (raw.startsWith('/exports/')) {
       const cleanName = path.basename(raw.split('?')[0]);
       if (!cleanName || cleanName === '.' || cleanName === '..') return null;
-      const candidate = path.join(this.exportsDir, cleanName);
+      const stamp=/^out-(\d{4})(\d\d)(\d\d)-/.exec(cleanName)
+      const dated=stamp&&path.join(this.exportsDir,stamp[1],stamp[2],stamp[3],cleanName)
+      const candidate = dated&&fs.existsSync(dated)?dated:this.vault?.exports.get(cleanName)||path.join(this.exportsDir, cleanName);
       return this.isInsideDir(candidate, this.exportsDir) ? candidate : null;
     }
     // Only permit absolute paths that live strictly inside managed media/exports directories
@@ -266,6 +292,16 @@ export class AssetStore {
     const others=[...(this.db.otherProjects||[])];
     const active={...(this.db.project||{nodes:[],edges:[],groups:[]}),projectId:currentId};
     let next;
+    if(action==='trashById'){
+      if(!id)throw Error('缺少项目编号')
+      if(id!==currentId){
+        const index=others.findIndex(p=>p.projectId===id)
+        if(index<0)throw Error('没有找到该项目')
+        const [removed]=others.splice(index,1)
+        return this.commitProject(active,others,[removed,...(this.db.projectTrash||[])].slice(0,10))
+      }
+      action='delete'
+    }
     if(action==='create'){
       const title=String(name||'').trim();
       if(!title || title.length>80) throw Error('请输入 1 到 80 字项目名');
@@ -295,9 +331,24 @@ export class AssetStore {
     return this.db.project;
   }
 
-  saveProject(project) {
+  saveProject(project,replace=false) {
+    repairUploadTitles(project,this.uploadAliases)
     if(project.projectId && project.projectId!==this.currentProjectId()) throw Error('项目已切换，请刷新页面后再保存');
-    return this.commitProject({...project,projectId:this.currentProjectId()});
+    // A restore replaces existing pages. A stale tab can learn the latest archive
+    // batches without loading those pages, so the batch list alone is insufficient.
+    const restoreId=replace?uuidv4():this.db.project?.restoreId
+    if(!replace&&project.restoreId!==restoreId)
+      throw Error('项目已重新载入，旧页面不能覆盖新画布。请先导出未保存的修改，再刷新页面')
+    const archive=this.db.project?.production?.archive
+    if(!replace&&archive?.batches?.some(id=>!project.production?.archive?.batches?.includes(id)))
+      throw Error('Codex 刚刚追加了归档，请等待同步后保存')
+    // Documents are written by the archive API. Older clients may omit them on autosave.
+    const documents=this.db.project?.production?.documents
+    if(!replace&&documents?.length)project={...project,production:{...project.production,documents}}
+    const before=this.db.project
+    const saved=this.commitProject({...project,restoreId,projectId:this.currentProjectId()})
+    if(before&&!replace)reviewChanges(this,before,saved)
+    return saved
   }
 
   getAutosavesDir() {
@@ -372,11 +423,19 @@ export class AssetStore {
   _listAutosaveFilesAsc() {
     const dir = this.getAutosavesDir();
     if (!fs.existsSync(dir)) return [];
-    const entries = fs
-      .readdirSync(dir)
-      .filter((f) => /^autosave_[a-zA-Z0-9_.-]+\.json$/.test(f))
-      .map((filename) => {
-        const abs = path.join(dir, filename);
+    // A user-selected directory can also contain unrelated projects. Only visit YYYY/MM.
+    const dirs=['']
+    for(const y of fs.readdirSync(dir,{withFileTypes:true})){
+      if(!y.isDirectory()||!/^\d{4}$/.test(y.name))continue
+      for(const m of fs.readdirSync(path.join(dir,y.name),{withFileTypes:true})){
+        if(m.isDirectory()&&/^\d\d$/.test(m.name))dirs.push(path.join(y.name,m.name))
+      }
+    }
+    const entries = dirs.flatMap(d=>fs.readdirSync(path.join(dir,d),{withFileTypes:true})
+      .filter(f=>f.isFile()&&/^autosave_[a-zA-Z0-9_.-]+\.json$/.test(f.name)).map(f=>path.join(d,f.name)))
+      .map((relative) => {
+        const filename=path.basename(relative)
+        const abs = path.join(dir, relative);
         let stat = null;
         try {
           stat = fs.statSync(abs);
@@ -457,7 +516,8 @@ export class AssetStore {
     this.autosaveSeq = (this.autosaveSeq + 1) % 10000;
     const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}_${pad(now.getMilliseconds(), 3)}_${pad(this.autosaveSeq, 4)}`;
     const filename = `autosave_${stamp}.json`;
-    const abs = path.join(targetDir, filename);
+    const abs = snapshotPath(targetDir,filename)
+    fs.mkdirSync(path.dirname(abs),{recursive:true})
 
     const canvases = Array.isArray(savedProject.canvases) ? savedProject.canvases : [];
     const totalNodes =
@@ -505,7 +565,7 @@ export class AssetStore {
     if (!/^autosave_[a-zA-Z0-9_.-]+\.json$/.test(clean)) {
       throw new Error('无效的自动保存文件名');
     }
-    const abs = path.join(this.getAutosavesDir(), clean);
+    const abs = snapshotPath(this.getAutosavesDir(), clean);
     if (!fs.existsSync(abs)) {
       throw new Error('未找到该自动保存备份文件');
     }
@@ -513,7 +573,7 @@ export class AssetStore {
     if (!parsed?.project || typeof parsed.project !== 'object') {
       throw new Error('备份文件内容损坏');
     }
-    const restored = this.saveProject({...parsed.project,projectId:this.currentProjectId()});
+    const restored = this.saveProject({...parsed.project,projectId:this.currentProjectId()},true);
     return {
       project: restored,
       snapshot: {
@@ -529,7 +589,7 @@ export class AssetStore {
     if (!/^autosave_[a-zA-Z0-9_.-]+\.json$/.test(clean)) {
       throw new Error('无效的自动保存文件名');
     }
-    const abs = path.join(this.getAutosavesDir(), clean);
+    const abs = snapshotPath(this.getAutosavesDir(), clean);
     if (fs.existsSync(abs)) {
       fs.unlinkSync(abs);
     }

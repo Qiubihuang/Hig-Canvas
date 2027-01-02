@@ -10,9 +10,13 @@ function describe<T extends Model>(model:T){
   const variant=/\b(max|pro|prime)\b/i.test(label)?0:/\b(flash|flare|turbo)\b/i.test(label)?2:/\b(lite|mini)\b/i.test(label)?3:/\bomni\b/i.test(label)?4:1
   return {model,family,rank:rank<0?priority.length:rank,version,variant,search:normalize([model.label,model.id,family,aliases[family]||''].join(' '))}
 }
-export function orderedModels<T extends Model>(models:T[],query:string){
+export function filterModels<T extends {search:string}>(rows:T[],query:string){
+  if(!query.trim())return rows
   const terms=query.trim().split(/\s+/).map(normalize)
-  return models.map(describe).filter(row=>terms.every(t=>row.search.includes(t))).sort((a,b)=>{
+  return rows.filter(row=>terms.every(t=>row.search.includes(t)))
+}
+export function orderedModels<T extends Model>(models:T[],query:string){
+  return filterModels(models.map(describe),query).sort((a,b)=>{
     const group=a.rank-b.rank||a.family.localeCompare(b.family,'en')
     if(group)return group
     for(let i=0;i<Math.max(a.version.length,b.version.length);i++){

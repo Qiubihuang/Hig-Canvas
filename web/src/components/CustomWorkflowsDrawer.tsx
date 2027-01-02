@@ -918,7 +918,7 @@ export const CustomWorkflowsDrawer: React.FC = () => {
             </button>
           </div>
         ) : (
-          <div className="space-y-2">
+          <div className="library-grid library-grid-wide">
             {filteredWorkflows.map((wf) => {
               const mappedChips: string[] = [];
               if (wf.mappings?.prompt) mappedChips.push('提示词');

@@ -146,8 +146,8 @@ function CloudAccount({embedded=false}:{embedded?:boolean}){
    </div>
    <div className="text-xs leading-6 text-zinc-400">
     <b className="text-zinc-200">换电脑后如何连接</b>
-    <p>将整个 Hig画布 文件夹复制到 Windows x64 电脑，安装 Node.js 24 后双击「启动画布.cmd」。在此点击连接，在浏览器登录并授权，然后核对工作区。</p>
-    <p>如授权页未出现，可双击文件夹内的「登录Higgsfield.cmd」。返回画布后会自动检测连接。</p>
+    <p>安装 Node.js 24 后，Windows 双击「启动画布.cmd」，Mac 双击「启动画布.command」。在此点击连接，在浏览器登录并授权，然后核对工作区。</p>
+    <p>如授权页未出现，可双击文件夹内的「登录Higgsfield.cmd」或 Mac 版「登录Higgsfield.command」。返回画布后会自动检测连接。</p>
    </div>
    <a href="https://higgsfield.ai/" target="_blank" rel="noreferrer" className="flex gap-2 items-center text-zinc-300 text-xs">官网积分与历史 <ArrowUpRight size={14}/></a>
  </section>

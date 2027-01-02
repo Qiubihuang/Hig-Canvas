@@ -1,4 +1,5 @@
 import {useLayoutEffect,useRef,useState} from 'react'
+import {useStageBounds} from './production/stageBounds'
 
 type Size={w:number,h:number}
 function savedSize(){
@@ -17,12 +18,14 @@ export function useEditorSize(view:Size,x:number,bottom:number,sidebar:boolean,i
   const before=useRef<DOMRect|null>(null)
   const animation=useRef<Animation|null>(null)
   const drag=useRef<{x:number,y:number,w:number,h:number}|null>(null)
-  const leftSafe=expanded?14:sidebar&&view.w>=970?392:74
-  const maxW=Math.max(1,view.w-leftSafe-14)
+  const area=useStageBounds(s=>expanded?null:s.area)
+  const leftSafe=area?.left??(expanded?14:sidebar&&view.w>=970?392:74)
+  const rightSafe=area?.right??(view.w-14)
+  const maxW=Math.max(1,rightSafe-leftSafe)
   const maxH=Math.max(1,view.h-32)
   const width=Math.min(maxW,expanded?Math.max(668,size?.w??800):668)
   const height=Math.min(maxH,Math.max(390,size?.h??Math.round(view.h*.85)))
-  const left=Math.max(leftSafe,Math.min(expanded?(origin?.left??(view.w-width)/2):x-width/2,view.w-width-14))
+  const left=Math.max(leftSafe,Math.min(expanded?(origin?.left??(view.w-width)/2):x-width/2,rightSafe-width))
   const top=expanded?Math.max(16,Math.min(origin?.top??(view.h-height)/2,view.h-height-16)):bottom+8
   const toggle=()=>{
     const el=ref.current

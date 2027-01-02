@@ -1,4 +1,5 @@
 import {previewUrl} from './PreviewTile'
+import {addEntry} from '../store/production'
 import {ChatSkills} from './ChatSkills'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -2492,7 +2493,7 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                 允许本机 MCP 编辑当前画布
                 <input type="checkbox" className="accent-ui-400" checked={mcpEditing} onChange={e=>useStudioStore.setState({mcpEditing:e.target.checked})}/>
               </label>
-              <p>开启后本机客户端可直接新建、移动、改写节点和连线。每批可用 Ctrl+Z 撤销。切换画布、刷新或断开后自动关闭。</p>
+              <p>本机客户端可编辑节点和连线、读写项目记录与定稿。节点编辑可用 Ctrl+Z 撤销。切换画布、刷新或断开后自动关闭。Codex 离线归档无需此权限。</p>
               {endpoint&&!mcpError?<div className="flex items-center gap-2 rounded-lg bg-black/30 p-2">
                 <code className="min-w-0 flex-1 select-text break-all text-zinc-200">{endpoint}</code>
                 <button type="button" className="flex shrink-0 items-center gap-1 rounded-lg bg-white/10 px-2 py-1 text-white hover:bg-white/15" onClick={async()=>{
@@ -2703,6 +2704,14 @@ export const AgentDrawer: React.FC<{storyboard?:boolean}> = ({storyboard=false})
                           <span key={i} title={name} className="mr-1 inline-flex h-6 max-w-[138px] items-center gap-1 rounded-lg border border-white/20 px-1.5 align-middle text-[13px]">
                             <BookMarked className="h-3.5 w-3.5 shrink-0"/><span className="truncate">{name}</span>
                           </span>)}{m.text}</> : <ReplyText text={m.text}/>}
+                        {m.text?.trim()&&<button type="button" title="摘录到当前项目的关键对话" className="mt-1 flex items-center gap-1 rounded px-1 py-1 text-[11px] text-neutral-400 hover:bg-white/10 hover:text-white"
+                          onClick={()=>{
+                            const s=useStudioStore.getState()
+                            try{
+                              useStudioStore.setState({production:addEntry(s.production,m.role==='user'?'user':'assistant',m.text)})
+                              s.pushToast('已记录到「'+s.projectName+'」','success')
+                            }catch(err){s.pushToast((err as Error).message,'error')}
+                          }}><BookMarked size={12}/>记录到项目</button>}
                         {m.role === 'assistant' && m.provider && m.provider !== 'system' && (
                           <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-zinc-500">
                             <button type="button" title="复制回复" className="rounded p-1 hover:bg-white/10 hover:text-white" onClick={async()=>{

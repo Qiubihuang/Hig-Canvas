@@ -21,6 +21,10 @@ export function resolveCli(key){
   if(!Object.hasOwn(labels,key))return
   const name={codex:'codex',workbuddy:'codebuddy',trae:'traecli'}[key]
   const paths=[fileURLToPath(new URL('../../runtime/chat-clients/',import.meta.url)),path.join(home,'AppData','Local','Programs','TraeCLI','bin'),...String(process.env.PATH||'').split(path.delimiter),path.join(home,'.local','bin'),path.join(home,'.trae','bin'),path.join(home,'.trae-cn','bin'),path.join(home,'.codex','bin')]
+  if(process.platform==='darwin'){
+    paths.unshift(path.join(paths[0],'node_modules','.bin'))
+    paths.push('/opt/homebrew/bin','/usr/local/bin')
+  }
   if(windows)paths.push(path.join(home,'AppData','Local','Microsoft','WindowsApps'),path.join(home,'AppData','Local','codebuddy','bin'),path.join(home,'AppData','Roaming','npm'))
   for(const dir of paths){
     if(!path.isAbsolute(dir))continue
@@ -139,7 +143,7 @@ export function imagePaths(refs,store){
   for(const ref of Array.isArray(refs)?refs:[]){
     const m=ref.kind==='image'&&typeof ref.mediaUrl==='string'&&ref.mediaUrl.match(/^\/(media|exports)\/([^/\\:]+\.(?:jpg|jpeg|png|webp))$/i)
     if(!m)continue
-    const file=path.join(m[1]==='media'?store.mediaDir:store.exportsDir,m[2])
+    const file=store.resolveMediaPath?store.resolveMediaPath(ref.mediaUrl):path.join(m[1]==='media'?store.mediaDir:store.exportsDir,m[2])
     try{if(fs.lstatSync(file).isFile()&&!result.includes(file))result.push(file)}catch{}
     if(result.length===4)break
   }

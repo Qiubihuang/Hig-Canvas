@@ -26,6 +26,7 @@ async function main(){
   const bundled=key==='workbuddy'&&cmd?.some(p=>p.endsWith('codebuddy-lite-wb.mjs'))
   if(!cmd||bundled){
     if(key==='trae'){
+      if(process.platform==='darwin')throw Error('请按官方指南安装 TRAE CLI 后重试 https://docs.trae.cn/cli_get-started-with-trae-cli')
       if((await ask('安装 TRAE 官方 CLI 到当前用户？[y/N] ')).toLowerCase()!=='y')return
       const modern=path.join(process.env.ProgramFiles,'PowerShell','7','pwsh.exe')
       const ps=fs.existsSync(modern)?modern:path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe')
@@ -33,7 +34,7 @@ async function main(){
     }else{
       const pkg=key==='codex'?'@openai/codex':'@tencent-ai/codebuddy-code'
       if((await ask('将独立命令行 '+pkg+' 安装到画布 runtime/chat-clients？[y/N] ')).toLowerCase()!=='y')return
-      if(!run([path.join(process.env.SystemRoot,'System32','cmd.exe'),'/d','/c','npm.cmd','install','--prefix','runtime/chat-clients','--no-audit','--no-fund','--ignore-scripts',pkg],process.cwd()))throw Error('请检查 Node.js、npm 和网络连接')
+      if(!run([...(process.platform==='darwin'?['npm']:[path.join(process.env.SystemRoot,'System32','cmd.exe'),'/d','/c','npm.cmd']),'install','--prefix','runtime/chat-clients','--no-audit','--no-fund','--ignore-scripts',pkg],process.cwd()))throw Error('请检查 Node.js、npm 和网络连接')
     }
     cmd=resolveCli(key)
     if(!cmd||cmd.some(p=>p.endsWith('codebuddy-lite-wb.mjs')))throw Error('未找到独立 CLI，请检查安装结果')

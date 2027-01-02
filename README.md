@@ -1,6 +1,10 @@
 # Hig画布
 
-Windows 本地无限画布。项目和媒体保存在本机，生成由 Higgsfield 处理。无需安装 ComfyUI 或下载模型权重。
+本地无限画布，支持 Windows x64 和 macOS 测试版（Apple 芯片、Intel）。项目和媒体保存在本机，生成由 Higgsfield 等服务处理。无需安装 ComfyUI 或下载模型权重。
+
+选中图片节点，打开「本地编辑 → 智能消除」，可用矩形、椭圆、多边形套索或画笔修复图片。消除在本机离线运行，无需 Python。查看[选区操作与快捷键](使用说明.md)。
+
+普通画布的素材可在「首页 → 资产」按项目、画布和日期查找。容量、原件校验及预览清理见「系统设置 → 存储管理」。备份与迁移请先阅读[普通画布存储](docs/普通画布存储.md)。
 
 ## 首次使用
 
@@ -18,15 +22,25 @@ cd Hig-Canvas
 
 ## macOS 测试版
 
-Mac 用户请单独安装 Git 和 Node.js 24，在终端执行以下命令。首次启动会安装依赖并打开浏览器。
+Mac 用户请安装 Git 和 Node.js 24。首次安装在终端执行以下命令，已有 main 分支仓库的用户直接在画布目录执行最后一行。首次启动会安装依赖并打开浏览器。
 
 ```bash
-git clone --depth 1 --branch feature/macos https://github.com/Qiubihuang/Hig-Canvas.git
+git clone --depth 1 https://github.com/Qiubihuang/Hig-Canvas.git
 cd Hig-Canvas
 bash 启动画布.command
 ```
 
-以后双击「启动画布.command」即可。使用自己的账号运行「登录Higgsfield.command」。更新前保存项目、等待任务结束，双击「update.command」更新当前测试分支。Windows 用户继续使用 main，无需切换分支。
+以后可双击「启动画布.command」。使用自己的账号运行「登录Higgsfield.command」。通过 Git 安装的用户更新前先保存项目，等待任务结束，再双击「update.command」。Windows 继续使用「启动画布.cmd」。请在目标系统安装依赖，不要沿用 Windows 的 node_modules、CLI 或 FFmpeg。
+
+智能消除按 Node.js 的架构加载随附的原生程序。可在仓库根目录执行 `node --test server/smart-erase.test.mjs` 验证本机加载与修复结果。旧的 `feature/macos` 测试分支只更新自身，新装请使用 `main`。
+
+## 影片项目管理
+
+Windows 与 Mac 共用制片目录。01_素材库 放原件，02_三维预演 和 03_镜头制作 按需创建，90_制片档案 存登记和审片记录。旧片保留原编号。换机要同时保留制片目录和[画布备份](docs/普通画布存储.md)，恢复后在「项目管理 → MCP → 视频项目目录」预检并关联新的项目根。
+
+让 Codex 用 Hig MCP 的 `hig_archive_project` 归档其他软件和生成工具产出的本机素材、版本、关键对话和定稿。打开归档项目会自动进入项目管理，普通画布可从顶栏切换。详见[影片项目归档](docs/影片项目归档.md)。
+
+在「对话」旁打开「资料」，可阅读剧本、策划、风格设计、制作规范和反馈，查看历史版本并定位关联镜头。点「复制资料归档指令」交给制作项目的 Codex 会话，可单独补充资料，保留原有画布。
 
 ## 参考素材复用
 
@@ -54,7 +68,7 @@ bash 启动画布.command
 
 ## 可选参考图库
 
-Windows x64 用户打开素材广场的参考图库，点击「从 GitHub 下载安装」。约 1.1 GB，预留 3 GB 磁盘空间。直接从 [弃淤原版发布页](https://github.com/qiyu2040-glitch/qiyu-studio/releases/tag/v2.1.0) 下载，校验后安装到 assets/gallery。中断后点击重试可续传。图库不随 Git 分发。
+Windows x64 和 Mac 用户打开素材广场的参考图库，点击「从 GitHub 下载安装」。约 1.1 GB，预留 3 GB 磁盘空间。直接从 [弃淤原版发布页](https://github.com/qiyu2040-glitch/qiyu-studio/releases/tag/v2.1.0) 下载，校验后安装到 assets/gallery。中断后点击重试可续传。图库不随 Git 分发。
 
 ## 创作助手（可选）
 

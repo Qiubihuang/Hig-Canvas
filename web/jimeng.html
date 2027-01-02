@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>即梦画布导入 · Hig</title>
+<style>
+*{box-sizing:border-box}body{margin:7vh auto;padding:0 22px;max-width:800px;background:#121214;color:#eeeff1;font:14px/1.75 system-ui;color-scheme:dark}
+section{background:#1d1e21;border:1px solid #303135;border-radius:15px;padding:22px;margin:16px 0}
+h1{font-size:24px;margin:0}h2{margin:0 0 12px;font-size:16px}p,summary{color:#b6bac0}button,input,select,textarea{font:inherit;border:1px solid #42454a;border-radius:8px;background:#28292d;padding:7px 12px;color:inherit;max-width:100%}
+button,summary,select{cursor:pointer}button:disabled{opacity:.45;cursor:default}button.primary{background:#84e5ec;color:#10191c;font-weight:600}input,textarea{width:100%;margin-bottom:12px}
+.row{display:grid;grid-template-columns:1fr 52%;align-items:center;gap:10px;padding:6px 0;border-top:1px solid #ffffff0d;overflow-wrap:anywhere}
+#status{color:#92e2e7;white-space:pre-wrap;overflow-wrap:anywhere}a{color:#9ce6ec}
+</style>
+<main><h1>即梦画布导入</h1>
+<p>先在即梦适配画布，框选全部分组，右键「复制」。保持选区，再右键「下载」获取 ZIP。</p>
+<section><h2>1　读取画布</h2>
+<button id="read">读取即梦剪贴板</button> <button id="save" disabled>备份结构 JSON</button>
+<details><summary>从备份恢复</summary><input id="json" type="file" accept=".json"><textarea id="paste" placeholder="也可以粘贴即梦画布 JSON"></textarea><button id="parse">解析结构</button></details>
+<p id="summary">仅在点击后读取即梦格式。数据只传到本机 Hig。</p></section>
+<section><h2>2　匹配本地素材</h2>
+<input id="files" type="file" multiple accept=".zip,image/*,video/*,audio/*">
+<label>项目名称<input id="name" maxlength="80" placeholder="默认使用压缩包名称"></label>
+<p id="count">选择官网 ZIP 或多选已解压的媒体。仅导入当前版本。</p><div id="rows"></div></section>
+<section><h2>3　保存到 Hig</h2><p>相同即梦项目追加画布，原画布保留。导入项均待审，生成草稿仅作参考。</p>
+<button id="submit" class="primary" disabled>导入完整项目</button> <button id="draft" disabled>仅导入结构和提示词</button>
+<p id="status" role="status"></p><a href="/">返回 Hig</a></section></main>
+<script type="module" src="/src/jimeng.js"></script></html>

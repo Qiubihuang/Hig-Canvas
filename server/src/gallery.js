@@ -228,7 +228,7 @@ export function gallery(app, assets, config) {
       res.status(400).json({ error: '素材索引无法读取，请重新导入。' + e.message });
     }
   });
-  app.post('/api/v2/gallery/use', (req, res) => {
+  app.post('/api/v2/gallery/use', async (req, res) => {
     try {
       const { id, image, projectId } = req.body;
       if (projectId !== assets.currentProjectId()) throw Error('当前项目已切换，请刷新');
@@ -238,7 +238,10 @@ export function gallery(app, assets, config) {
       const name = 'gallery_' + image,
         url = '/media/' + name;
       const output = path.join(assets.mediaDir, name);
-      if (!fs.existsSync(output)) fs.copyFileSync(filePath(image), output, fs.constants.COPYFILE_EXCL);
+      if(!fs.existsSync(assets.resolveMediaPath(url))){
+        if(!fs.existsSync(output))fs.copyFileSync(filePath(image),output,fs.constants.COPYFILE_EXCL)
+        if(assets.vault)await assets.vault.adopt(output)
+      }
       const existing = assets.db.assets.find((a) => a.url === url && a.projectId === projectId);
       const asset =
         existing ||

@@ -1,5 +1,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
+import {recipePath} from './studioState.js'
+import {syncHash} from './mediaVault.js'
 import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import { analyzeComfyApiWorkflow } from './customWorkflowStore.js';
@@ -45,7 +47,7 @@ function bundle(a, w, brief, tags) {
   for (const job of jobIds) {
     if (typeof job!=='string'||!/^job-[\w-]+$/.test(job)) continue;
     try {
-      recipes[job] = JSON.parse(fs.readFileSync(path.join(a.dataDir, 'recipes', job + '.json'), 'utf8'));
+      recipes[job] = JSON.parse(fs.readFileSync(recipePath(a,job), 'utf8'));
     } catch {
       missing.push(job);
     }
@@ -127,6 +129,11 @@ function restore(a, w, tmp) {
         target = path.join(a.mediaDir, name);
       fs.copyFileSync(path.join(tmp, 'media', String(i)), target, fs.constants.COPYFILE_EXCL);
       made.push(target);
+      if(a.vault){
+        a.vault.publish(target,name,syncHash(target),fs.statSync(target).size)
+        fs.unlinkSync(target)
+        made.pop()
+      }
       map.set(url, '/media/' + name);
     });
     for (const wf of m.workflows) {
@@ -141,10 +148,12 @@ function restore(a, w, tmp) {
     }
     fs.mkdirSync(path.join(a.dataDir, 'recipes'), { recursive: true });
     for (const [key, recipe] of Object.entries(m.recipes)) {
-      const file = path.join(a.dataDir, 'recipes', map.get(key) + '.json');
+      const file = recipePath(a,map.get(key),true);
       if (recipe.spec) recipe.spec.projectId = id;
-      fs.writeFileSync(file, JSON.stringify(clean(recipe, replace)), { flag: 'wx' });
+      const imported=clean(recipe, replace)
+      fs.writeFileSync(file, JSON.stringify(imported), { flag: 'wx' });
       made.push(file);
+      a.vault?.indexRecipe(map.get(key),imported)
     }
     const project = {
       ...clean(m.project, replace),

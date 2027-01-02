@@ -168,12 +168,6 @@ export const api = {
     return data as { asset: AssetItem; meta?: Record<string, unknown>; peaks?: number[] };
   },
 
-  saveDataUrl: (dataUrl: string, name: string, source = 'director') =>
-    jsonReq<{ asset: AssetItem }>('/api/media/data-url', {
-      method: 'POST',
-      body: JSON.stringify({ dataUrl, name, source }),
-    }),
-
   extractAudio32k: (videoUrl: string, name?: string) =>
     jsonReq<{ asset: AssetItem; peaks: number[]; meta: { duration: number; audioSampleRate: number; audioChannels: number } }>('/api/audio/extract', {
       method: 'POST',
@@ -212,7 +206,8 @@ export const api = {
 
   getTtsVoices: () => jsonReq<{ voices: Array<{ id: string; label: string; lang: string }> }>('/api/audio/tts/voices'),
 
-  generateTts: (payload: { text: string; voice?: string; rate?: string; pitch?: string; fx?: string; name?: string }) =>
+  quoteSeedSpeech:(text:string,tone?:{voice:string;style:string})=>jsonReq<{credits:number}>('/api/audio/tts/quote',{method:'POST',body:JSON.stringify({text,tone,provider:'seed',quote:true})}),
+  generateTts: (payload: { tone?:{voice:string;style:string};provider?:'seed'; text: string; voice?: string; rate?: string; pitch?: string; fx?: string; name?: string }) =>
     jsonReq<{ asset: AssetItem; peaks: number[]; meta: { duration: number }; provider: string }>('/api/audio/tts', {
       method: 'POST',
       body: JSON.stringify(payload),

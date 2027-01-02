@@ -5,11 +5,10 @@ export default defineConfig({
   plugins: [react()],
   build: {
     rollupOptions: {
+      input: ['index.html','jimeng.html'],
       output: {
         manualChunks(id) {
           if (id.includes('node_modules')) {
-            if (id.includes('three/build/three.core')) return 'vendor-three-core';
-            if (id.includes('node_modules/three/')) return 'vendor-three';
             if (id.includes('node_modules/lucide-react/')) return 'vendor-icons';
             if (
               id.includes('node_modules/react/') ||

@@ -9,10 +9,13 @@ type Props={
  category:PresetCategory
  value:PresetSelection
  apply:(name:string)=>void
+ addMaterial:(name:string)=>void
  spawn?:'image'|'video'
  choose:(kind:'image'|'video')=>void
 }
-export function PlazaLooks({category,value,apply,spawn,choose}:Props){
+export function PlazaLooks({category,value,apply,spawn,choose,addMaterial}:Props){
+ const timer=React.useRef<number>()
+ React.useEffect(()=>()=>window.clearTimeout(timer.current),[category])
  const [mine,setMine]=useState(false),[search,find]=useState<string|null>(null)
  const [wide,setWide]=useState(false)
  const {fav,toggle}=useFavorites()
@@ -32,16 +35,20 @@ export function PlazaLooks({category,value,apply,spawn,choose}:Props){
     <button aria-pressed={mine} onClick={()=>setMine(true)}>我的</button>
     <button aria-pressed={!mine} onClick={()=>setMine(false)}>{i===0?'影视风格':'官方'+category.label}</button>
     <button style={{marginLeft:'auto'}} aria-label="搜索" onClick={()=>find(search===null?'':null)}><Search size={14}/></button>
-    <button aria-label="切换列数" onClick={()=>setWide(!wide)}><SlidersHorizontal size={14}/></button>
+    <button aria-label="切换缩略图大小" aria-pressed={wide} onClick={()=>setWide(!wide)}><SlidersHorizontal size={14}/></button>
     <button onClick={()=>open(i)}><Maximize2 size={13}/>展开</button>
    </header>
    {search!==null&&<input autoFocus placeholder={'搜索'+category.label} value={search} onChange={e=>find(e.target.value)} className="mb-3 w-full rounded-lg bg-white/5 p-2 text-xs"/>}
-   <div className={'grid gap-x-3 gap-y-4 '+(wide?'grid-cols-1':'grid-cols-2')}>
+   <div className={'library-grid '+(wide?'library-grid-wide':'')}>
     {cards.map(({label,j,promptToken})=><article key={label}>
       <button draggable onDragStart={e=>{
         e.dataTransfer.effectAllowed='copy'
         e.dataTransfer.setData(materialMime,JSON.stringify({key:category.key,label}))
-      }} aria-pressed={current===label} title={promptToken+' · 拖到空白处创建素材，拖到节点上直接应用'} onClick={()=>apply(label)}>
+      }} aria-pressed={current===label} title={promptToken+' · 拖到空白处创建素材，拖到节点上直接应用'} onClick={e=>{
+        window.clearTimeout(timer.current)
+        if(!e.detail)apply(label)
+        else if(e.detail===1)timer.current=window.setTimeout(()=>apply(label),240)
+      }} onDoubleClick={()=>{window.clearTimeout(timer.current);addMaterial(label)}}>
         <Preview i={i} j={j} playing={false}/><span>{label}</span>
       </button>
       <button aria-label={'收藏'+label} aria-pressed={fav.includes(label)} onClick={()=>toggle(label)}><Star size={13} fill={fav.includes(label)?'currentColor':'none'}/></button>

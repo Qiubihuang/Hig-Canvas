@@ -141,6 +141,7 @@ export function expressions(app, data, root, assets) {
     }),
   );
   app.post('/api/expressions/open', (_, res) => {
+    if (process.platform === 'darwin') execFile('/usr/bin/open', [assets.exportsDir], () => {});
     if (process.platform !== 'win32') return res.json({ path: assets.exportsDir });
     execFile('explorer.exe', [assets.exportsDir], { windowsHide: true }, () => {});
     res.json({ path: assets.exportsDir });

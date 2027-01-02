@@ -69,6 +69,24 @@ export class CloudAssets{
       return this.cache.get(key)
     }catch{return undefined}
   }
+  async historyJob(id){
+    try{return await this.hf.run(['generate','get',id,'--json'])}
+    catch(err){
+      if(/\b(?:404|410)\b|(?:job|generation).*?(?:not found|deleted|does not exist)/i.test(err.message))return null
+      throw err
+    }
+  }
+  async folderItems(ids){
+    return this.scoped(async scope=>{
+      const wanted=new Set(ids), rows=new Map()
+      for(const kind of ['likes','archive','image','video']){
+        for(const row of (await this.cached(scope+kind))?.items||[]){
+          if(wanted.has(row.id))rows.set(row.id,row)
+        }
+      }
+      return this.describe([...rows.values()])
+    })
+  }
   async olderProjects(previous,type,count){
     const known=new Set(previous.items.map(r=>r.id))
     let pending=previous.projectTail
@@ -92,7 +110,7 @@ export class CloudAssets{
     while(index<pending.length&&items.length<target){
       const ids=pending.slice(index,index+Math.min(3,target-items.length))
       const rows=await Promise.all(ids.map(async id=>{
-        const job=await this.hf.run(['generate','get',id,'--json'])
+        const job=await this.historyJob(id)
         return job?.id===id&&item(job,type)
       }))
       items.push(...rows.filter(Boolean))
@@ -189,7 +207,7 @@ export class CloudAssets{
       for(const a of rows){
         if(a.type!=='job'||!['image','video'].includes(a.output_kind)||a.is_favourite===false||
           !/^[a-zA-Z0-9_-]{1,128}$/.test(a.item_id)||found.has(a.item_id))continue
-        const row=known.get(a.item_id)||item(await this.hf.run(['generate','get',a.item_id,'--json']),a.output_kind)
+        const row=known.get(a.item_id)||item(await this.historyJob(a.item_id)||{},a.output_kind)
         if(row&&row.id===a.item_id)found.set(row.id,{...row,likedAt:a.liked_at||a.created_at})
       }
     }
@@ -338,7 +356,8 @@ export class CloudAssets{
       for(let i=0;i<ids.length;i+=3){
         const batch=await Promise.all(ids.slice(i,i+3).map(async id=>{
           try{
-            const job=await this.hf.run(['generate','get',id,'--json'])
+            const job=await this.historyJob(id)
+            if(!job||job.status==='deleted'){known.add(id);return}
             if(job?.id===id)return item(job,/\.(mp4|webm|mov)(\?|$)/i.test(job.result_url)?'video':'image')
           }catch{/* Keep failed IDs behind untried jobs. */}
         }))
@@ -522,6 +541,7 @@ export class CloudAssets{
         }
         const target=temp.slice(0,-5)+'.'+ext
         await rename(temp,target)
+        if(store.vault)await store.vault.adopt(target)
         return store.addAsset({...meta,hfLastUsed:Date.now(),projectId,type:row.type,source:'higgsfield',byteSize:size,
           name:row.name||'Higgsfield',url:'/media/'+path.basename(target)})
       })()
@@ -583,6 +603,12 @@ export function installCloudAssets(app,hf,store,queue){
   })
   app.post('/api/higgsfield/assets',async(req,res)=>{
     if(req.get('X-Hig-Assets')!=='1'||!req.is('application/json'))return res.sendStatus(403)
+    if(Array.isArray(req.body?.folderIds)){
+      const ids=req.body.folderIds
+      if(ids.length>20000||!ids.every(id=>typeof id==='string'&&id.length<=128))return res.sendStatus(400)
+      try{return res.json(await cloud.folderItems(ids))}
+      catch{return res.status(400).json({error:'无法读取本机分类，请检查工作区'})}
+    }
     const {type,id,count=24,refresh}=req.body||{}
     if(!['image','video'].includes(type)||!Number.isInteger(count)||count<1||count>100000)return res.sendStatus(400)
     try{

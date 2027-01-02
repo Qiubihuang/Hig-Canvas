@@ -164,3 +164,16 @@ assert.equal(get().nodes.length,0)
 get().redo()
 assert.equal(get().nodes.length,4)
 console.log('Cloud node import lifecycle passed')
+const localRows=['image','video','audio'].map(type=>{
+  const asset={id:'local-'+type,type,name:type,url:'/media/'+type,duration:8,prompt:'test'}
+  return {...asset,asset,preview:asset.url,saved:true}
+})
+const localNodes=placeCloudBatch(localRows,{x:500,y:500})
+assert.equal(localNodes[0].mediaUrl,'/media/image')
+assert.equal(localNodes[1].mediaUrl,'/media/video')
+assert.equal(localNodes[2].audioData.url,'/media/audio')
+assert.equal(localNodes[2].audioData.duration,8)
+assert.equal(pending.length,0)
+get().undo()
+assert.equal(get().nodes.length,4)
+console.log('Local mixed media insertion and undo passed')

@@ -1,0 +1,37 @@
+name: Canvas platforms
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check Mac entry points
+        if: runner.os == 'macOS'
+        run: |
+          for file in *.command; do test -x "$file" && bash -n "$file" || exit 1; done
+          bash -n mac-env.sh
+          for host in server/native/patchmatch/darwin-*/erase; do test -x "$host"; done
+      - run: npm ci --prefix server --no-audit --no-fund
+      - run: node --test server/platform.test.mjs server/smart-erase.test.mjs
+      - run: npm ci --prefix web --no-audit --no-fund
+      - run: npm run build
+        env:
+          VITE_PORTABLE: "1"
+      - run: node --test "web/scripts/*.test.mjs"
+      - run: node tools/platform-smoke.mjs

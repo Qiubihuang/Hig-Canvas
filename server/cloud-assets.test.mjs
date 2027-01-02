@@ -406,3 +406,21 @@ test('cached Hig originals never become uploads on lookup failure or expired ref
   await assert.rejects(hf.mediaReuse.run(args),/expired/)
   assert.deepEqual(calls,[args.slice(0,-1).concat(id)])
 })
+
+test('deleted website jobs leave the queue, transient failures retry, folders read cached media only',async t=>{
+  const s=await fixture(t)
+  s.cloud.store.dataDir=s.cloud.store.mediaDir
+  await s.list()
+  const ids=[1,2,3].map(i=>i+'2345678-1234-1234-1234-123456789abc')
+  await s.cloud.observe({records:[],historyIds:ids})
+  s.cloud.hf.run=async args=>{
+    if(args[2]===ids[0])throw Error('404 Job not found')
+    if(args[2]===ids[1])throw Error('timeout')
+    return {...s.rows[0],id:ids[2]}
+  }
+  const result=await s.cloud.list('image',24,false,true)
+  assert.equal(result.pending,1)
+  assert.deepEqual(result.recovery,{added:1,failed:1})
+  assert.deepEqual((await s.cloud.folderItems(ids)).map(r=>r.id),[ids[2]])
+  assert.equal(s.downloads,0)
+})

@@ -11,8 +11,10 @@ import {resultDownload} from './resultDownload.js';
 import sharp from 'sharp';
 
 const exec=promisify(execFile);
-const local=fileURLToPath(new URL('../../hf.exe',import.meta.url));
-const vendor=fileURLToPath(new URL('../../tools/node_modules/@higgsfield/cli/vendor/hf.exe',import.meta.url));
+import runtimePlatform from '../../platform.cjs'
+const platform=runtimePlatform.platformFor()
+const local=fileURLToPath(new URL('../../'+platform.hf,import.meta.url));
+const vendor=fileURLToPath(new URL('../../'+platform.vendor,import.meta.url));
 const models={image:['nano_banana_pro','gpt_image_2_5'],video:['seedance_2_5','kling3_0']};
 
 const cachePath=new URL('../../config/catalog.local.json',import.meta.url);

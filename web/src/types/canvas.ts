@@ -4,7 +4,6 @@ export type NodeKind =
   | 'script_legacy'
   | 'image'
   | 'video'
-  | 'director'
   | 'editor'
   | 'audio'
   | 'skill'
@@ -152,54 +151,6 @@ export interface StoryboardAgentHistoryItem {
   applied?: boolean;
 }
 
-export type BoneRotationMap = Record<string, [number, number, number]>; // degrees [x, y, z]
-
-export interface DirectorActor {
-  id: string;
-  name: string;
-  color: string;
-  x: number;
-  y?: number;
-  z: number;
-  rotationY: number;
-  scale: number;
-  posePreset?: string;
-  boneRotations?: BoneRotationMap;
-}
-
-export interface DirectorKeyframe {
-  id: string;
-  timeSec: number;
-  label?: string;
-  cameraAzimuth: number;
-  cameraElevation: number;
-  cameraDistance: number;
-  targetX: number;
-  targetY: number;
-  targetZ: number;
-  fov: number;
-  actors: DirectorActor[];
-}
-
-export interface DirectorState {
-  cameraAzimuth: number;   // degrees
-  cameraElevation: number; // degrees
-  cameraDistance: number;
-  targetX?: number;
-  targetY?: number;
-  targetZ?: number;
-  fov: number;             // focal length proxy (24mm..85mm)
-  cameraMotion: 'static' | 'push_in' | 'pull_out' | 'orbit_left' | 'orbit_right' | 'crane_up';
-  lightingPreset: 'noir_cyan' | 'golden_hour' | 'studio_soft' | 'neon_rain';
-  renderStyle?: 'studio' | 'openpose' | 'depth' | 'wireframe';
-  actors: DirectorActor[];
-  keyframes?: DirectorKeyframe[];
-  timelineDurationSec?: number;
-  snapshotUrl?: string;
-  depthMapUrl?: string;
-  openposeUrl?: string;
-}
-
 export interface TimelineClip {
   id: string;
   sourceNodeId?: string;
@@ -288,6 +239,8 @@ export interface QueueJobItem {
 }
 
 export interface CanvasTabPage {
+  testOnly?: boolean;
+  archiveBatch?: string;
   id: string;
   name: string;
   nodes: CanvasNode[];
@@ -341,6 +294,13 @@ export interface AdvancedGenParams {
 }
 
 export interface CanvasNode {
+  generation?: {
+    url?: string;
+    settings: Partial<CanvasNode>;
+    request?: {prompt:string;seed:number;modelPreset:string;resolution:string;imageProvider:string;refImageUrls:string[]};
+  };
+  archiveKey?: string;
+  archiveFolder?: string;
   imageRecipe?:{name:string;instruction:string;templateId?:string;templateName?:string;maskFaces?:boolean}
   hfOptions?: Record<string,Record<string,string|boolean>>;
   shotLink?:{script:string;shot:string}
@@ -412,8 +372,9 @@ export interface CanvasNode {
     usedFallback?: boolean;
     fallbackReason?: string | null;
   };
-  directorData?: DirectorState;
   editorData?: EditorState;
+  soundDraft?: {mode:string;texts:Record<string,string>;voice:string;line:string};
+  speech?: {seed:boolean;voice:string;rate:string;pitch:string;fx:'none'|'cinema_warm'|'broadcast'|'hall_reverb';text:string};
   audioData?: AudioNodeState;
   skillData?: SkillNodeState;
   loraData?: LoraNodeState;
@@ -438,6 +399,7 @@ export interface NodeGroup {
 }
 
 export interface AssetItem {
+  modelPreset?:string;
   hfJobId?:string; cloudModel?:string; cloudAspect?:CanvasNode['aspect'];
   folder?:string;projectId?:string;
   recipeId?:string; outputNode?:string;

@@ -1,4 +1,5 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from 'react';
+import {previewUrl} from './PreviewTile';
 
 export interface PromptRefVisual {
   picIdx: number;
@@ -41,7 +42,12 @@ function createPillElement(
 
   if (visual?.thumbUrl && !visual.isVideoThumb) {
     const img = document.createElement('img');
-    img.src = visual.thumbUrl;
+    const original = visual.thumbUrl;
+    img.src = previewUrl(original) || original;
+    img.onerror = () => {
+      if (img.getAttribute('src') !== original) img.src = original;
+      else { img.remove(); pill.title += ' · 预览不可用'; }
+    };
     img.alt = `图片${picIdx}`;
     img.draggable = false;
     img.className = 'h-4 w-4 shrink-0 rounded-[4px] object-cover pointer-events-none';

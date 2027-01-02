@@ -1,5 +1,6 @@
 import {resolveDimensions,alignMiniMaxFrames} from './workflowBuilder.js';
 import fs from 'node:fs';
+import {recipePath} from './studioState.js'
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {remapGraphModels} from './customWorkflowStore.js';
@@ -92,7 +93,7 @@ export function applyPorts(graph,spec){
    }
  }
 }
-export function localStudio(app,q,bridge,store,assets){
+export function localStudio(app,q,bridge,store,assets,cloud){
  const manualFlag=path.join(assets.dataDir,'manual-engine');
  const previewFlag=path.join(assets.dataDir,'preview-enabled');
  const wrap=fn=>async(req,res)=>{try{res.json(await fn(req))}catch(e){res.status(400).json({error:e.message})}};
@@ -184,16 +185,43 @@ export function localStudio(app,q,bridge,store,assets){
  });
  app.get('/api/local/recipe/:id',wrap(req=>{
    if(!/^job-[a-z0-9-]+$/i.test(req.params.id))throw Error('无效记录');
-   const filename=path.join(assets.dataDir,'recipes',req.params.id+'.json');
+   const filename=recipePath(assets,req.params.id);
    if(!fs.existsSync(filename))throw Error('未找到生成记录');
    return JSON.parse(fs.readFileSync(filename,'utf8'));
  }));
- app.post('/api/local/reveal',wrap(req=>{
-   const asset=assets.db.assets.find(a=>a.id===req.body.id);
-   const file=asset?.url?.startsWith('/media/')&&assets.resolveMediaPath(asset.url);
-   if(!file||!fs.existsSync(file)||process.platform!=='win32')throw Error('没有可定位的本地文件');
-   spawn('explorer.exe',['/select,',file],{windowsHide:true,detached:true,stdio:'ignore'}).unref();
-   return {ok:true};
+ app.post('/api/local/reveal',wrap(async req=>{
+   if(!req.is('application/json'))throw Error('请从画布打开文件位置')
+   let url=req.body.id?assets.db.assets.find(a=>a.id===req.body.id)?.url:req.body.url
+   const remote=/^\/media\/hf-job-([a-f0-9-]{36})\.(webp|mp4)$/i.exec(url)
+   if(remote){
+     const copy=await cloud.localCopy(remote[2]==='webp'?'image':'video',remote[1])
+     if(!copy)throw Error('本地尚无原件，请等待下载完成或先下载原件')
+     url=copy.url
+   }
+   if(typeof url!=='string'||!/^\/(media|exports)\/[^\/\\:?\x00-\x1f]+$/.test(url))throw Error('没有可定位的本地文件')
+   const {resolveRef,lookup,refName}=await import('./filmStorage.js')
+   const projectId=req.body.projectId||assets.currentProjectId()
+   if(projectId!==assets.currentProjectId())throw Error('当前项目已切换')
+   const ref=lookup(assets,url,projectId,true)
+   if(!ref&&refName.test(path.basename(url))&&!assets.vault?.resolve(path.basename(url))&&!fs.existsSync(path.join(assets.mediaDir,path.basename(url))))throw Error('请先重新关联视频项目')
+   const copy=req.body.copyPath===true
+   const grouped=!ref&&!copy&&!req.body.original&&assets.folderFor?.(url,req.body.nodeId,req.body.canvasId||assets.db.project?.activeCanvasId,projectId)
+   const edit=!copy&&req.body.edit===true
+   const canvasId=req.body.canvasId||assets.db.project?.activeCanvasId
+   const working=edit&&req.body.nodeId&&/\.(png|jpe?g|webp|gif|avif)$/i.test(url)
+     ?await (await import('./filmEdits.js')).prepareImageEdit(assets,projectId,url,req.body.nodeId,canvasId,req.body.forkWorking===true):null
+   const file=working?working.file:edit?await (await import('./filmEdits.js')).prepareEdit(assets,projectId,url,req.body.nodeId,canvasId):
+     ref?resolveRef(assets,url,ref.lib.projectId,req.body.which||'file'):grouped||assets.resolveMediaPath(url)
+   if(!file||!fs.existsSync(file)||!fs.lstatSync(file).isFile())throw Error('本地文件不存在或已被移动')
+   if(copy)return {path:path.resolve(file)}
+   const [cmd,args]=process.platform==='win32'?['explorer.exe',['/select,',file]]:
+     process.platform==='darwin'?['open',['-R',file]]:['xdg-open',[path.dirname(file)]]
+   await new Promise((resolve,reject)=>{
+     const child=spawn(cmd,args,{windowsHide:true,detached:true,stdio:'ignore'})
+     child.once('error',()=>reject(Error('无法打开系统文件管理器')))
+     child.once('spawn',()=>{child.unref();resolve()})
+   })
+   return {ok:true,workingUrl:working?.url}
  }));
  app.get('/api/local/health/:id',wrap(async req=>{
    const wf=store.getByIdOrPreset(req.params.id);

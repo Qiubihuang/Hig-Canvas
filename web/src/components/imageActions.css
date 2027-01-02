@@ -35,7 +35,19 @@
 .ia-frame canvas,.ia-grid{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
 .ia-grid{display:grid;grid-auto-rows:1fr}
 .ia-grid span{box-shadow:inset 0 0 0 1px #fff9;padding:5px;text-shadow:0 1px 3px #000}
-.ia-crop{position:absolute;outline:1px solid white;box-shadow:0 0 0 100vw #0008;cursor:crosshair}
+.ia-dialog header button+button{margin-left:0}
+.ia-dialog.ia-large{width:96vw;max-width:96vw;max-height:97dvh}
+.ia-crop{position:absolute;outline:1px solid white;box-shadow:0 0 0 100vw #0008;cursor:move}
+.ia-crop i{position:absolute;display:grid;place-items:center;width:18px;height:18px}
+.ia-crop i:after{content:"";width:9px;height:9px;background:white;border-radius:2px;box-shadow:0 0 3px #0009}
+.ia-crop [data-edge^=n]{top:-8px}
+.ia-crop [data-edge^=s]{bottom:-8px}
+.ia-crop [data-edge$=w]{left:-8px}
+.ia-crop [data-edge$=e]{right:-8px}
+.ia-crop :is([data-edge=n],[data-edge=s]){width:100%}
+.ia-crop :is([data-edge=w],[data-edge=e]){height:100%}
+.ia-crop :is([data-edge=n],[data-edge=s]):after{width:26px;height:4px}
+.ia-crop :is([data-edge=w],[data-edge=e]):after{height:26px;width:4px}
 @media(prefers-reduced-motion:no-preference){.ia-list,.ia-dialog[open]{animation:shade-in .12s ease-out}}
 
 .ia-bar[hidden]{display:none}

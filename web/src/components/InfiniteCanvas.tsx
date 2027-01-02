@@ -1,11 +1,13 @@
-import {exactGroup,groupBox} from '../groupLayout'
-import {WireCurve,makeBezier} from './WireCurve'
+import {exactGroup,groupBox,groupDragIds} from '../groupLayout'
+import {NODE_DEFAULTS} from '../data/presets'
+import {NodeFocusRing,WireCurve,WireHighlight,makeBezier} from './WireCurve'
 import {cloudMime,dropCloudAssets} from './CloudAssets'
 import {materialCard,materialInfo,materialMime} from '../data/material'
 import {mediaSize,sourceSize,imageResolution,videoResolution} from '../videoSize'
 import {alignCards} from '../geometry'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Scissors } from 'lucide-react';
+import {createPortal} from 'react-dom'
+import { Plus, Scissors } from 'lucide-react';
 import { useStudioStore } from '../store/studioStore';
 import type { CanvasNode, CanvasEdge, NodeKind } from '../types/canvas';
 import { EmptyCanvasGuide } from './EmptyCanvasGuide';
@@ -13,6 +15,7 @@ import { AddNodeMenu } from './AddNodeMenu';
 import { AddContextMenu } from './AddContextMenu';
 import { BottomToolbar } from './BottomToolbar';
 import { LeftSidebar } from './LeftSidebar';
+import {useFilm} from './production/layout'
 import { MultiSelectToolbar } from './MultiSelectToolbar';
 const BottomEditorDock = React.lazy(() => import('./BottomEditorDock').then(({ BottomEditorDock }) => ({ default: BottomEditorDock })));
 import { NodeCard, NodeSymbol } from './NodeCard';
@@ -23,14 +26,10 @@ const AssetHistoryModal = React.lazy(() => import('./AssetHistoryModal').then(({
 const HardwareWorkflowModal = React.lazy(() => import('./HardwareWorkflowModal').then(({ HardwareWorkflowModal }) => ({ default: HardwareWorkflowModal })));
 const RenderQueueDrawer = React.lazy(() => import('./RenderQueueDrawer').then(({ RenderQueueDrawer }) => ({ default: RenderQueueDrawer })));
 const VideoToolsModal = React.lazy(() => import('./VideoToolsModal').then(({ VideoToolsModal }) => ({ default: VideoToolsModal })));
-const CompareModal = React.lazy(() => import('./CompareModal').then(({ CompareModal }) => ({ default: CompareModal })));
+import {CompareModal,CompareBoundary} from './CompareModal'
 const ImageLightboxModal = React.lazy(() => import('./ImageLightboxModal').then(({ ImageLightboxModal }) => ({ default: ImageLightboxModal })));
 import { CanvasMinimap } from './CanvasMinimap';
 const ScriptPanel = React.lazy(() => import('./panels/ScriptPanel').then(({ ScriptPanel }) => ({ default: ScriptPanel })));
-const DirectorPanel = React.lazy(() => import('./panels/DirectorPanel')
-  .then(({ DirectorPanel }) => ({ default: DirectorPanel }))
-  .catch(() => ({ default: ({ onClose }: {onClose: () => void}) =>
-    <button style={{position:'fixed',top:'40%',left:'35%',zIndex:9999}} onClick={onClose}>导演台加载失败，请保存后刷新工作台 · 关闭</button> })));
 const EditorPanel = React.lazy(() => import('./panels/EditorPanel').then(({ EditorPanel }) => ({ default: EditorPanel })));
 const AudioPanel = React.lazy(() => import('./panels/AudioPanel').then(({ AudioPanel }) => ({ default: AudioPanel })));
 const SkillPanel = React.lazy(() => import('./panels/SkillPanel').then(({ SkillPanel }) => ({ default: SkillPanel })));
@@ -44,6 +43,7 @@ interface AddMenuState {
 }
 
 interface ContextMenuState {
+  inputs?:CanvasNode[]
   screenX: number;
   screenY: number;
   anchorNode: CanvasNode;
@@ -87,15 +87,15 @@ const Dialogs=React.memo(function Dialogs(){
   const assets=useOpened(useStudioStore(s=>s.assetModalOpen))
   const hardware=useOpened(useStudioStore(s=>s.hardwareModalOpen))
   const video=useOpened(useStudioStore(s=>s.videoToolsModal.open))
-  const compare=useOpened(useStudioStore(s=>!!s.compareModal))
+  const compare=useStudioStore(s=>s.compareModal)
   const preview=useOpened(useStudioStore(s=>!!s.imagePreviewModal))
   return <>
     <React.Suspense fallback={null}><RenderQueueDrawer/></React.Suspense>
+    {compare&&createPortal(<CompareBoundary><CompareModal/></CompareBoundary>,document.body)}
     <React.Suspense fallback={null}>
       {assets&&<AssetHistoryModal/>}
       {hardware&&<HardwareWorkflowModal/>}
       {video&&<VideoToolsModal/>}
-      {compare&&<CompareModal/>}
       {preview&&<ImageLightboxModal/>}
     </React.Suspense>
   </>
@@ -113,6 +113,9 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
   const toolMode = useStudioStore((s) => s.toolMode);
   const expandedPanelNodeId = useStudioStore((s) => s.expandedPanelNodeId);
   const storyboardOpen=useStudioStore(s=>s.storyboardOpen)
+  const managed=useFilm(s=>s.enabled)
+  const reviewing=useFilm(s=>s.enabled&&s.mode!=='canvas')
+  const locatedNode=useFilm(s=>s.enabled?s.locatedNode:undefined)
   const agentPickMode = useStudioStore((s) => s.agentPickMode);
   const setAgentPickMode = useStudioStore((s) => s.setAgentPickMode);
   const toggleAttachedNodeForAgent = useStudioStore((s) => s.toggleAttachedNodeForAgent);
@@ -264,7 +267,7 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
     const pointer={x:window.innerWidth/2,y:window.innerHeight/2}
     const track=(e:MouseEvent)=>{pointer.x=e.clientX;pointer.y=e.clientY}
     function canvasClipboard(e:ClipboardEvent){
-      if(suspended||e.defaultPrevented||!e.clipboardData||isEditing(e.target)||document.fullscreenElement||
+      if(suspended||reviewing||e.defaultPrevented||!e.clipboardData||isEditing(e.target)||document.fullscreenElement||
          document.querySelector('dialog[open],.fixed.inset-0:not(.pointer-events-none):not(dialog)'))return
       const st=useStudioStore.getState()
       if(e.type==='copy'){
@@ -279,7 +282,20 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
         e.clipboardData.setData('text/plain',nodes.map(n=>n.prompt || n.text || n.title || n.kind).join('\n'))
         e.preventDefault()
       }else{
-        if(!copied||e.clipboardData.getData('application/x-higg-canvas')!==copied.token)return
+        if(!copied||e.clipboardData.getData('application/x-higg-canvas')!==copied.token){
+          const images=Array.from(e.clipboardData.files).filter(file=>file.type.startsWith('image/'))
+          if(!images.length){
+            for(const item of Array.from(e.clipboardData.items)){
+              if(item.kind!=='file'||!item.type.startsWith('image/'))continue
+              const file=item.getAsFile()
+              if(file)images.push(file)
+            }
+          }
+          if(!images.length)return
+          e.preventDefault()
+          pasteImages(images,pointer.x,pointer.y)
+          return
+        }
         e.preventDefault()
         const x=(pointer.x-st.panX)/st.zoom,y=(pointer.y-st.panY)/st.zoom
         copied.repeat=copied.lastX===x&&copied.lastY===y?copied.repeat+1:0
@@ -299,13 +315,15 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
       window.removeEventListener('copy',canvasClipboard)
       window.removeEventListener('paste',canvasClipboard)
     }
-  },[suspended])
+  },[suspended,reviewing])
 
   useEffect(()=>{
     const isEditing = (el: EventTarget|null) => el instanceof HTMLElement && (['INPUT','TEXTAREA','SELECT'].includes(el.tagName)||el.isContentEditable)
     const onKeyDown = (e: KeyboardEvent) => {
       // Never trigger canvas shortcuts (Delete, Space pan, M minimap, etc.) while watching a fullscreen video!
       if (document.fullscreenElement || e.defaultPrevented || e.isComposing) return;
+      const layout=useFilm.getState()
+      if(layout.enabled&&layout.mode!=='canvas'&&!((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'))return
       // A closed native dialog stays mounted and has no layout box.
       const overlays = Array.from(document.querySelectorAll<HTMLElement>(
         'dialog[open], .fixed.inset-0:not(.pointer-events-none):not(dialog)'
@@ -676,9 +694,14 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
       if (maxSx - minSx > 8 || maxSy - minSy > 8) {
         const p1 = screenToWorld(minSx, minSy);
         const p2 = screenToWorld(maxSx, maxSy);
-        const hits = nodes
-          .filter((n) => n.x + n.width >= p1.x && n.x <= p2.x && n.y + n.height >= p1.y && n.y <= p2.y)
-          .map((n) => n.id);
+        const intersects = (box: Pick<CanvasNode,'x'|'y'|'width'|'height'>) =>
+          box.x+box.width>=p1.x && box.x<=p2.x && box.y+box.height>=p1.y && box.y<=p2.y
+        const hits = nodes.filter(n=>!folded.has(n.id) && intersects(n)).map(n=>n.id)
+        for (const g of groups) {
+          if (!g.collapsed) continue
+          const members=g.nodeIds.map(id=>byId.get(id)).filter((n):n is CanvasNode=>!!n)
+          if (members.length && intersects(groupBox(members,g))) hits.push(...members.map(n=>n.id))
+        }
         selectNodes(hits);
       }
       setMarquee(null);
@@ -719,6 +742,7 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
       nodeDrag.current={active:true,ids,lx:e.clientX,ly:e.clientY,pushed:false,copy:true}
       return
     }
+    if(e.button===0&&useFilm.getState().locatedNode)useFilm.setState({locatedNode:undefined})
     let nextSelected = selectedNodeIds;
     if (e.shiftKey) {
       nextSelected = selectedNodeIds.includes(node.id)
@@ -769,7 +793,8 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
     const cx = (window.innerWidth / 2 - panX) / zoom - 170;
     const cy = (window.innerHeight / 2 - panY) / zoom - 150;
     const created = addNode(kind, cx, cy);
-    if (kind === 'script' || kind === 'audio') {
+    if(kind==='audio')selectNodes([created.id]);
+    if (kind === 'script') {
       setExpandedPanelNode(created.id);
     }
   };
@@ -779,6 +804,10 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
     window.addEventListener('studio-import',receive);
     return ()=>window.removeEventListener('studio-import',receive);
   });
+  const pasteImages=useCanvasEvent((files:File[],sx:number,sy:number)=>{
+    const point=screenToWorld(sx,sy)
+    void ingestExternalFiles(files,point.x,point.y)
+  })
   const ingestExternalFiles = async (files: File[], worldX: number, worldY: number, asScript=false) => {
     if (!files.length) return;
     const mediaOnly=files.every(f=>/^(image|video)\//.test(f.type)||/\.(png|jpe?g|webp|gif|avif|mp4|webm|mov|mkv|m4v)$/i.test(f.name))
@@ -982,6 +1011,7 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
             if(!placedCount)firstWidth=size.width
             addNode(a.type,mediaOnly?left:wx-size.width/2,mediaOnly?top:wy-size.height/2,{
               title:a.name.slice(0,20),mediaUrl:a.url,resolution,status:'completed',
+              ...(a.type==='image'?{modelPreset:''}:{}),
               ...(dims?size:{}),...(a.type==='video'?{duration:a.duration}:{})
             })
             left+=size.width+64
@@ -1073,11 +1103,11 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
 
   // Single selected video/image node gets the LibTV signature floating console right below it
   const activeConsoleNode = useMemo(() => {
-    if (selectedNodeIds.length !== 1) return null;
+    if (selectedNodeIds.length !== 1 || selectedNodeIds[0]===locatedNode) return null;
     const n = nodes.find((item) => item.id === selectedNodeIds[0]);
-    if (!n || (n.kind !== 'video' && n.kind !== 'image')) return null;
+    if (!n || (n.kind !== 'audio' && n.kind !== 'video' && n.kind !== 'image')) return null;
     return n;
-  }, [nodes, selectedNodeIds]);
+  }, [nodes, selectedNodeIds, locatedNode]);
 
   const selectedIds=useMemo(()=>new Set(selectedNodeIds),[selectedNodeIds])
   const cardDown=useCanvasEvent(handleMouseDownCard)
@@ -1118,12 +1148,21 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
 
   // Dot grid styling synced to pan & zoom
   const activeGroup=useMemo(()=>exactGroup(groups,selectedNodeIds),[groups,selectedNodeIds])
+  const openSelectionMenu=(screenX:number,screenY:number,inputs:CanvasNode[])=>{
+    if(!inputs.length)return
+    setAddMenu(null)
+    setContextMenu({screenX,screenY,anchorNode:inputs[0],inputs,direction:'downstream'})
+  }
   const folded=useMemo(()=>new Set(groups.filter(g=>g.collapsed).flatMap(g=>g.nodeIds)),[groups]);
   const [,redrawStyle]=React.useReducer((x:number)=>x+1,0)
   useEffect(()=>{const refresh=()=>redrawStyle();window.addEventListener('desk-display',refresh);return ()=>window.removeEventListener('desk-display',refresh)},[])
   const wireMode=localStorage.getItem('wire-mode')||'自动';
   const simple=zoom<.53&&localStorage.getItem('simple')!=='off';
   const byId=useMemo(()=>new Map(nodes.map(n=>[n.id,n])),[nodes])
+  const [wireFront,setWireFront]=useState<SVGGElement|null>(null)
+  const ringId=React.useId().replace(/:/g,'')+'-node-ring'
+  const focused=!suspended&&selectedNodeIds.length===1&&!folded.has(selectedNodeIds[0])
+    ?byId.get(selectedNodeIds[0]):undefined
   const anchor=dragWire?.anchorNode.id
   const targetAt=(x:number,y:number)=>[...nodes].reverse().find(n=>n.id!==anchor&&!folded.has(n.id)&&x>=n.x-28&&x<=n.x+n.width+28&&y>=n.y+10&&y<=n.y+n.height+38)
   const target=dragWire?.moved?targetAt(dragWire.curX,dragWire.curY):undefined
@@ -1168,7 +1207,7 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
     <div
       ref={canvasRef} data-drawing={dragWire?.moved||undefined}
       style={{backgroundColor:'#1a1a1a'}} data-hand={toolMode==='hand'||undefined}
-      data-canvas-surface=""
+      data-canvas-surface="" data-production={managed?(reviewing?'preview':'canvas'):undefined}
       onMouseDownCapture={e=>{
         if(e.button!==1 && !(e.button===0 && toolMode==='hand')) return;
         const target=e.target as Element;
@@ -1217,6 +1256,7 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
         {groups.map((grp) => {
           const members=grp.nodeIds.map(id=>byId.get(id)).filter((n):n is CanvasNode=>!!n)
           if(!members.length)return null
+          const fullySelected=members.every(n=>selectedIds.has(n.id))
           const box=groupBox(members,grp)
           const tint=/^#[0-9a-f]{6}$/i.test(grp.color)?grp.color.toUpperCase():'#7A7A7A'
           const updateGroup=(patch:Partial<typeof grp>)=>{
@@ -1227,17 +1267,22 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
             <div
               key={grp.id}
               style={{left:box.x,top:box.y,width:box.width,height:box.height,backgroundColor:tint+'1A',borderColor:tint+'33'}}
-              data-selected={activeGroup?.id===grp.id}
+              data-selected={fullySelected}
               onMouseDown={e=>{
                 if(e.button!==0 || e.shiftKey || spaceDown) return;
                 e.stopPropagation();
-                const ids=members.map(n=>n.id);
-                selectNodes(ids);
+                const ids=groupDragIds(members,selectedIds,selectedNodeIds);
+                if(!fullySelected)selectNodes(ids);
                 nodeDrag.current={active:true,ids,lx:e.clientX,ly:e.clientY,pushed:false,copy:e.altKey};
               }}
               onDoubleClick={e=>e.stopPropagation()}
               className="canvas-group pointer-events-auto cursor-move absolute"
             >
+              {!fullySelected&&<button type="button" title="使用分组创建下游节点" className="group-output"
+                onMouseDown={e=>e.stopPropagation()}
+                onClick={e=>{e.stopPropagation();openSelectionMenu(e.clientX,e.clientY,members)}}>
+                <Plus size={16}/>
+              </button>}
               <div className="canvas-group-title" style={{backgroundColor:tint==='#08B6DD'?'#014a5a':'color-mix(in srgb, '+tint+' 40%, black)'}} title="拖动整组，双击组名重命名">
                 <button type="button" title={grp.collapsed?'展开分组':'折叠分组'} onClick={()=>{
                   if(nodeDrag.current.pushed)return
@@ -1267,7 +1312,7 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
         <svg className="pointer-events-none absolute left-0 top-0 overflow-visible" width={1} height={1} shapeRendering="geometricPrecision" strokeLinecap="round">
           {!suspended&&edges.map((edge) => {
             const near=selectedIds.has(edge.sourceId)||selectedIds.has(edge.targetId);
-            if(folded.has(edge.sourceId)||folded.has(edge.targetId)||wireMode==='隐藏'||(!near&&(wireMode==='选中相关'||(wireMode==='自动'&&zoom<.42))))return null;
+            if(folded.has(edge.sourceId)||folded.has(edge.targetId)||wireMode==='隐藏'||(!near&&selectedEdgeId!==edge.id&&wireMode==='选中相关'))return null;
             const bundle=wireMode==='自动'&&!selectedNodeIds.length&&!selectedEdgeId?bundleByEdge.get(edge.id):undefined
             if(bundle&&bundle[0]!==edge.id)return null
             const src = byId.get(edge.sourceId);
@@ -1289,6 +1334,12 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
               <title>{label||'连接'}</title>
               <path d={d} fill="none" stroke="transparent" strokeWidth={20} vectorEffect="non-scaling-stroke"/>
               <path className="wire-line" d={d} fill="none" vectorEffect="non-scaling-stroke"/>
+              {/* Leave hit testing and snip controls behind cards. Only paint the selected links above. */}
+              {(near||active)&&wireFront&&createPortal(<g>
+                <path d={d} fill="none" stroke="#071c3c" strokeOpacity={.54} strokeWidth={3.4/zoom}/>
+                <path d={d} fill="none" stroke="#2491ff" strokeWidth={1.65/zoom}/>
+                <WireHighlight d={d} zoom={zoom} length={Math.hypot(x2-x1,y2-y1)}/>
+              </g>,wireFront,edge.id)}
               <g transform={`translate(${mx} ${my}) scale(${1/zoom})`}>
                 <g className="wire-snip" role="button" aria-label="剪断连线" onMouseDown={e=>e.stopPropagation()} onClick={e=>{
                   e.stopPropagation()
@@ -1357,6 +1408,11 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
           />
           )
         })}
+        <svg aria-hidden="true" className="pointer-events-none absolute left-0 top-0 z-40 overflow-visible"
+          width={1} height={1} fill="none" strokeLinecap="round">
+          <g ref={setWireFront}/>
+          {focused&&<NodeFocusRing node={focused} zoom={zoom} id={ringId}/>}
+        </svg>
       </div>
 
       {/* Marquee Selection Box */}
@@ -1373,30 +1429,31 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
       )}
 
       {/* Empty Canvas Guide (when 0 nodes) */}
-      {nodes.length === 0 && <EmptyCanvasGuide onQuickCreate={handleQuickCreate} />}
+      {!managed&&nodes.length === 0 && <EmptyCanvasGuide onQuickCreate={handleQuickCreate} />}
 
       {/* Multi-Selection Dashed Frame + LibTV Floating Action Bar (when 2+ nodes selected) */}
       <MultiSelectToolbar
-        selectedNodes={storyboardOpen?[]:selectedNodesList}
+        selectedNodes={storyboardOpen||reviewing?[]:selectedNodesList}
         panX={panX}
         panY={panY}
         zoom={zoom}
-        onAddDownstreamFromSelection={(wx, wy, anchor) => {
-          setContextMenu({
-            screenX: panX + wx * zoom,
-            screenY: panY + wy * zoom,
-            anchorNode: anchor,
-            direction: 'downstream',
-          });
-        }}
+        onAddDownstreamFromSelection={openSelectionMenu}
       />
 
-      {!storyboardOpen&&!suspended&&activeConsoleNode?.kind==='image'&&activeConsoleNode.mediaUrl&&
+      {!reviewing&&!storyboardOpen&&!suspended&&activeConsoleNode?.kind==='image'&&activeConsoleNode.mediaUrl&&
         <ImageActions key={activeConsoleNode.id} node={activeConsoleNode}
           x={panX+(activeConsoleNode.x+activeConsoleNode.width/2)*zoom}
           y={panY+activeConsoleNode.y*zoom-34*zoom}/>}
       {/* Signature LibTV Bottom Floating Console for selected Video / Image node */}
-      {!storyboardOpen&&!suspended&&activeConsoleNode && (
+      {!reviewing&&!storyboardOpen&&!suspended&&activeConsoleNode?.kind==='audio'&&(
+        <React.Suspense fallback={null}>
+          <AudioPanel key={activeConsoleNode.id} node={activeConsoleNode}
+            x={panX+(activeConsoleNode.x+activeConsoleNode.width/2)*zoom}
+            y={panY+activeConsoleNode.y*zoom}
+            bottom={panY+(activeConsoleNode.y+activeConsoleNode.height)*zoom}/>
+        </React.Suspense>
+      )}
+      {!reviewing&&!storyboardOpen&&!suspended&&activeConsoleNode && activeConsoleNode.kind!=='audio' && (
         <NodeFloatingConsole
           node={activeConsoleNode}
           screenX={panX + (activeConsoleNode.x + activeConsoleNode.width / 2) * zoom}
@@ -1432,10 +1489,23 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
           x={contextMenu.screenX}
           y={contextMenu.screenY}
           anchorNode={contextMenu.anchorNode}
+          inputs={contextMenu.inputs}
           direction={contextMenu.direction}
           existingNodes={nodes}
           onCreateAndConnect={(kind: NodeKind) => {
             const anchor = contextMenu.anchorNode;
+            if(contextMenu.inputs){
+              const inputs=contextMenu.inputs.map(n=>byId.get(n.id)).filter((n):n is CanvasNode=>!!n)
+              if(!inputs.length)return
+              const box=groupBox(inputs,exactGroup(groups,inputs.map(n=>n.id)))
+              const created=useStudioStore.getState().addDownstream(kind,box.x+box.width+110,
+                box.y+(box.height-NODE_DEFAULTS[kind].height)/2,inputs.map(n=>n.id))
+              if(created){
+                const right=panX+(created.x+created.width)*zoom
+                if(right>window.innerWidth-48)setViewport(panX-(right-(window.innerWidth-72)),panY,zoom)
+              }
+              return
+            }
             const offset = contextMenu.direction === 'upstream' ? -(anchor.width + 110) : anchor.width + 110;
             const targetX = anchor.x + offset;
             const created = addNode(kind, targetX, anchor.y);
@@ -1477,7 +1547,7 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
 
       {/* Minimal Bottom-Left Toolbar + Bottom-Right `创作Agent` + Toggleable Minimap */}
       <BottomToolbar onFitView={() => fitView(canvasRef.current?.clientWidth||window.innerWidth, window.innerHeight)} />
-      {!storyboardOpen&&<Minimap />}
+      {!managed&&!storyboardOpen&&<Minimap />}
 
       {/* Creation Agent Drawer */}
       <React.Suspense fallback={null}>
@@ -1505,21 +1575,16 @@ export const InfiniteCanvas: React.FC<{suspended?:boolean}> = ({suspended}) => {
       {/* Asset History, Hardware, Render Queue, Video Tools & Lightbox Modals */}
       <Dialogs/>
 
-      {/* Decoupled Full Workspace Panels (Script / Director 3D / Multi-Track Editor / Audio) */}
+      {/* Decoupled Full Workspace Panels (Script / Multi-Track Editor / Audio) */}
       {expandedNode && (
         <React.Suspense fallback={<div role="status" className="fixed top-1/2 left-1/2 z-[9999] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-white/10 bg-[#18181b]/95 px-4 py-2 text-xs text-zinc-200 shadow-xl">正在加载工作台面板…</div>}>
           {(expandedNode.kind === 'script' || expandedNode.kind === 'script_legacy') && (
             <ScriptPanel node={expandedNode} onClose={() => setExpandedPanelNode(null)} />
           )}
-          {expandedNode.kind === 'director' && (
-            <DirectorPanel node={expandedNode} onClose={() => setExpandedPanelNode(null)} />
-          )}
           {expandedNode.kind === 'editor' && (
             <EditorPanel node={expandedNode} onClose={() => setExpandedPanelNode(null)} />
           )}
-          {expandedNode.kind === 'audio' && (
-            <AudioPanel node={expandedNode} onClose={() => setExpandedPanelNode(null)} />
-          )}
+
           {expandedNode.kind === 'skill' && (
             <SkillPanel node={expandedNode} onClose={() => setExpandedPanelNode(null)} />
           )}

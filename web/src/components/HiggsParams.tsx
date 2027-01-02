@@ -11,20 +11,44 @@ export function AspectGlyph({ratio}:{ratio:string}){
  const w=a?Math.max(5,12*a/Math.max(a,b)):11,h=b?Math.max(5,12*b/Math.max(a,b)):10
  return <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor"><rect x={(14-w)/2} y={(14-h)/2} width={w} height={h} rx="1.6"/>{!a&&<path d="M2 5h6v7M5 8h6"/>}</svg>
 }
+type Catalog={id:string,label:string,kind:string}[]
+const schemas=new Map<string,Promise<Field[]>>()
+let catalog:Promise<Catalog>|undefined
+let expires=0
+export function readCatalog(sync=false){
+ if(!sync&&catalog&&Date.now()<expires)return catalog
+ expires=Date.now()+300000
+ schemas.clear()
+ const pending:Promise<Catalog>=fetch('/api/higgsfield/models',{method:sync?'POST':'GET'}).then(async r=>{
+   const data=await r.json()
+   if(!r.ok||!Array.isArray(data))throw Error()
+   return data
+ }).catch(e=>{if(catalog===pending)catalog=undefined;throw e})
+ return catalog=pending
+}
 export function useHiggsFields(model:string,revision:unknown){
  const [state,set]=useState<{model:string,fields?:Field[],error?:string}>({model:''})
  const [retry,setRetry]=useState(0)
  useEffect(()=>{
-   let live=true
-   set({model})
    if(!model)return
-   fetch('/api/higgsfield/schema/'+encodeURIComponent(model)).then(r=>r.json()).then(data=>{
-     if(!Array.isArray(data))throw Error(data.error||'参数读取失败')
-     if(live)set({model,fields:data})
-   }).catch(e=>{if(live)set({model,error:e.message})})
+   let live=true
+   let pending=schemas.get(model)
+   if(!pending){
+     pending=fetch('/api/higgsfield/schema/'+encodeURIComponent(model),{signal:AbortSignal.timeout(15000)})
+       .then(async r=>{
+         const data=await r.json()
+         if(!r.ok||!Array.isArray(data))throw Error(data.error||'参数读取失败')
+         return data as Field[]
+       })
+     schemas.set(model,pending)
+   }
+   pending.then(fields=>{if(live)set({model,fields})},()=>{
+     if(schemas.get(model)===pending)schemas.delete(model)
+     if(live)set({model,error:'参数读取失败'})
+   })
    return ()=>{live=false}
  },[model,revision,retry])
- return {fields:state.model===model?state.fields:undefined,error:state.model===model?state.error:'',retry:()=>setRetry(n=>n+1)}
+ return {fields:state.model===model?state.fields:undefined,error:state.model===model?state.error:'',retry:()=>{set({model});setRetry(n=>n+1)}}
 }
 export function HiggsParams({chatImage,node,model,info,update}:{chatImage?:boolean,node:CanvasNode,model:string,info:ReturnType<typeof useHiggsFields>,update:(patch:Partial<CanvasNode>)=>void}){
  const guidance=useChatImageOptions()

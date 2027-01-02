@@ -9,7 +9,7 @@ const execute = promisify(execFile);
 async function execFileAsync(exe,args,options) {
   try { return await execute(exe,args,{windowsHide:true,...options}); }
   catch (e) {
-    if (e.code === 'ENOENT') throw Error('找不到 ' + path.basename(exe) + '，请将 ffmpeg.exe 和 ffprobe.exe 放入工作台的 ffmpeg/bin 目录并重启。');
+    if (e.code === 'ENOENT') throw Error('找不到 ' + path.basename(exe) + '，请将本机版本的 FFmpeg 和 FFprobe 放入工作台的 ffmpeg/bin 目录或加入 PATH，再重启。');
     throw e;
   }
 }

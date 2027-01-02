@@ -408,7 +408,7 @@ function Browser({ node, add, insert, count = 0, close }: Props & { close: () =>
             </div>
             <div className="g-grid" ref={grid} aria-busy={loading}>
               {catalog?.items.map((x, i) => (
-                <button key={x.id} title={x.title} aria-pressed={i === idx} onClick={() => pick(i)}>
+                <button key={x.id} title={x.title} aria-pressed={i === idx} onClick={() => pick(i)} onDoubleClick={()=>{if(i===idx&&add&&image&&!busy&&!loading)apply('add')}}>
                   {x.views.length ? (
                     <img src={src(x.views[0].thumb)} loading="lazy" decoding="async" alt="" />
                   ) : (

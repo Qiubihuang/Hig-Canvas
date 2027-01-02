@@ -1,6 +1,6 @@
 import {useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
-import {Menu, X, Layers} from 'lucide-react';
+import {FolderClosed, X, Layers} from 'lucide-react';
 import {api} from '../services/api';
 import {useStudioStore} from '../store/studioStore';
 
@@ -60,9 +60,8 @@ export function ProjectMenu(){
  return <div className="relative shrink-0" onKeyDown={e=>{e.stopPropagation();if(e.key==='Escape')close()}}
    onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setOpen(false)}}>
    <button ref={trigger} type="button" title="项目菜单" aria-label="项目菜单" aria-expanded={open}
-     onClick={()=>setOpen(!open)} className={'group grid h-8 w-8 place-items-center rounded-lg hover:bg-white/[.07] '+(open?'bg-white/[.07]':'')}>
-     <img alt="" src="/hig-icons/icon-libtv.svg" className={'h-[22px] w-[22px] '+(open?'hidden':'group-hover:hidden')}/>
-     <Menu size={17} className={open?'':'hidden group-hover:block'}/>
+     onClick={()=>setOpen(!open)} className={'grid h-7 w-7 place-items-center rounded-md text-zinc-400 hover:bg-white/[.07] hover:text-white '+(open?'bg-white/[.07] text-white':'')}>
+     <FolderClosed aria-hidden="true" size={15} strokeWidth={1.6}/>
    </button>
    {open&&<>
      <div className="fixed inset-0 top-12" onPointerDown={close}/>

@@ -372,9 +372,9 @@ export class QueueManager {
 
     try {
       if (next.status === "cancelled") return;
-      const recordDir=path.join(this.assetStore.dataDir,'recipes');
-      fs.mkdirSync(recordDir,{recursive:true});
-      const recipe=path.join(recordDir,path.basename(next.id)+'.json');
+      const {recipePath}=await import('./studioState.js')
+      const recipe=recipePath(this.assetStore,path.basename(next.id),!next.promptId)
+      fs.mkdirSync(path.dirname(recipe),{recursive:true})
       let compiled,skillCompileInfo=null;
       const spec = { ...next.spec };
       if(next.uncertain){next.uncertain=false;throw Error('上次提交没有任务编号，请核对原引擎队列后手动重试')}
@@ -426,6 +426,7 @@ export class QueueManager {
         compiled=chat?{meta:{engine:'ChatGPT'}}:this.comfyBridge.compile(spec);
         fs.writeFileSync(recipe+'.tmp',JSON.stringify({spec,compiled}));
         fs.renameSync(recipe+'.tmp',recipe);
+        this.assetStore.vault?.indexRecipe(next.id,{spec,compiled})
       }
       next.progress=12;
       next.message=chat?'ChatGPT · 正在生成':'Higgsfield · '+compiled.meta.engine+' · 正在生成';
@@ -465,6 +466,7 @@ export class QueueManager {
         try {
           mediaMeta = await probeMedia(primary.fullPath);
           const lf = await extractLastFrame(primary.fullPath, this.assetStore.mediaDir);
+          if(this.assetStore.vault)await this.assetStore.vault.adopt(lf.fullPath)
           lastFrameUrl = `/media/${lf.filename}`;
         } catch {
           // non-fatal
@@ -477,6 +479,13 @@ export class QueueManager {
         ? `${mediaMeta.width}×${mediaMeta.height}`
         : `${compiled.meta.width}×${compiled.meta.height}`;
 
+      const {collect}=await import('./filmReturn.js')
+      let intakeError
+      for(const f of files)try{
+        const receipt=await collect(this.assetStore,spec.projectId,f,{...spec,nodeId:next.nodeId,engine:compiled.meta.engine,
+          job:next.promptId||next.id,resolution:f===primary?resLabel:undefined,duration:f===primary?mediaMeta?.duration:undefined})
+        if(receipt?.error)intakeError=receipt.error
+      }catch(e){intakeError=e.message}
       for(const f of files.filter(f=>f!==primary)){
         this.assetStore.addAsset({projectId:spec.projectId,recipeId:next.id,outputNode:f.nodeId,projectName:spec.projectName,name:next.title+' · #'+f.nodeId+' '+f.originalFilename,type:f.mediaType,url:f.url,source:compiled.meta.engine,prompt:spec.prompt});
       }
@@ -489,6 +498,7 @@ export class QueueManager {
         url: primary.url,
         lastFrameUrl,
         source: compiled.meta.engine || 'comfy-h3',
+        modelPreset:spec.modelPreset,
         prompt: spec.prompt,
         resolution: resLabel,
         duration: mediaMeta?.duration || compiled.meta.durationSec || 0,
@@ -508,6 +518,7 @@ export class QueueManager {
       next.message = next.elapsedSec
         ? `生成完成 · 耗时 ${formatElapsedZh(next.elapsedSec)}${cacheSuffix}`
         : `生成完成${cacheSuffix}`;
+      if(intakeError)next.message+=' · 项目收件待重试 '+intakeError
       next.result = {
         outputs:files.map(({url,nodeId,mediaType})=>({url,nodeId,mediaType})),
         url: primary.url,

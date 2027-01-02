@@ -126,8 +126,8 @@ non_diegetic_music: Minimal warm ambient synth swell.`,
 /**
  * Exact LibTV type-aware context compatibility matrix for `+` port menus.
  * Matches spec:
- * - Video upstream: enables text / image / video / audio / reference; disables editor / director / script
- * - Image upstream: enables text / image / reference; disables video / audio / editor / director / script
+ * - Video upstream: enables text / image / video / audio / reference; disables editor / script
+ * - Image upstream: enables text / image / reference; disables video / audio / editor / script
  */
 export interface ContextMenuItemDef {
   id: NodeKind | 'reference';
@@ -145,7 +145,6 @@ export const CONTEXT_MENU_ITEMS: ContextMenuItemDef[] = [
   { id: 'lora', label: 'LoRA 权重', badge: 'NEW', description: '挂载本机 .safetensors LoRA（支持多 LoRA 串联、强度滑块与触发词），直连图片/视频节点生效' },
   { id: 'reference', label: '参考节点', description: '引用画布已有节点或角色库' },
   { id: 'script', label: '脚本', badge: 'NEW', description: '结构化分镜脚本源' },
-  { id: 'director', label: '导演台', badge: 'NEW', description: '3D 机位与构图参考' },
   { id: 'editor', label: '剪辑器', description: '多轨时间线合成导出' },
 ];
 
@@ -163,8 +162,6 @@ export function getAllowedContextTypes(
         return new Set(['video', 'audio', 'text', 'reference']);
       case 'editor':
         return new Set(['video', 'audio', 'reference']);
-      case 'director':
-        return new Set(['text', 'image', 'script', 'skill']);
       case 'script':
       case 'script_legacy':
         return new Set(['text', 'skill', 'reference']);
@@ -186,10 +183,8 @@ export function getAllowedContextTypes(
         return new Set(['image', 'video']);
       case 'script':
       case 'script_legacy':
-        return new Set(['image', 'video', 'director', 'audio']);
+        return new Set(['image', 'video', 'audio']);
       case 'image':
-        return new Set(['image', 'video', 'director']);
-      case 'director':
         return new Set(['image', 'video']);
       case 'video':
         return new Set(['video', 'audio', 'editor']);
@@ -209,9 +204,8 @@ export const NODE_DEFAULTS: Record<NodeKind, { title: string; width: number; hei
   script_legacy: { title: '脚本生成器', width: 320, height: 238 },
   image: { title: '图片节点', width: 410, height: 231 },
   video: { title: '视频节点', width: 410, height: 231 },
-  director: { title: '导演台', width: 380, height: 260 },
   editor: { title: '剪辑器', width: 420, height: 250 },
-  audio: { title: '音频节点', width: 330, height: 170 },
+  audio: { title: '音频节点', width: 380, height: 174 },
   skill: { title: 'Skill 技能', width: 332, height: 226 },
   lora: { title: 'LoRA 权重', width: 332, height: 230 },
 };

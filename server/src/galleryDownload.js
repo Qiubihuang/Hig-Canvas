@@ -42,7 +42,8 @@ export async function installGallery(root,report){
   report('正在解压图库…')
   const stage=await fs.promises.mkdtemp(path.join(work,'gallery-'))
   try{
-    await promisify(execFile)('powershell.exe',['-NoProfile','-NonInteractive','-Command',
+    if(process.platform==='darwin')await promisify(execFile)('/usr/bin/ditto',['-x','-k',zip,stage])
+    else await promisify(execFile)('powershell.exe',['-NoProfile','-NonInteractive','-Command',
       "$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($env:HIG_ZIP,$env:HIG_STAGE)"],
       {windowsHide:true,env:{...process.env,HIG_ZIP:zip,HIG_STAGE:stage}})
     const index=JSON.parse(await fs.promises.readFile(path.join(stage,'index.json'),'utf8'))

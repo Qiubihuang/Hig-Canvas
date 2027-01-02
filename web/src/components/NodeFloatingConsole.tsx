@@ -1,16 +1,17 @@
+import {bindParamPopup} from './paramPopup'
 import {useImageProvider,useChatImageOptions,guidedPrompt} from '../store/imageProvider'
 import {previewUrl} from './PreviewTile'
 import {useFilmGuide} from '../store/filmGuide'
 import {library,saveLibrary,type Template} from '../data/imageRecipes'
 import {useEditorSize} from './useEditorSize'
 import {linkedMaterials} from '../data/material'
-import {orderedModels,modelLabel,modelVersions,selectedVersion,rememberModel} from '../data/modelOrder'
+import {modelLabel} from '../data/modelOrder'
+import {emptyModel,ModelPicker} from './ModelPicker'
 import {useCreditQuote} from './useCreditQuote'
-import {AspectGlyph,qualityName,HiggsParams,useHiggsFields} from './HiggsParams'
+import {AspectGlyph,qualityName,HiggsParams,useHiggsFields,readCatalog} from './HiggsParams'
 import {LookBar} from './LookBar'
 import {Gallery} from './Gallery'
 import { generationSettings, composeStudioPrompt } from '../data/presets';
-import { WorkflowPicker } from './WorkflowPicker';
 import {ExpressionPicker} from './StudioExtras';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -97,11 +98,6 @@ function estimateLocalVram(node: CanvasNode) {
   return (node.resolutionTier === '1080P' ? Math.min(28.0, base) : Math.min(15.6, base)).toFixed(1);
 }
 
-function ModelMark({id,video}:{id:string,video:boolean}){
- const mark=id.includes('banana')?'banana':/gpt|openai|sora/.test(id)?'icon-openai':/seed(ream|ance)/.test(id)?'icon-seed-filled':
- id.includes('flux')?'icon-flux':id.includes('kling')?'icon-kling':id.includes('qwen')?'icon-qwen':video?'model-tag-video':'model-tag-image'
- return <img src={'/hig-icons/'+mark+'.svg'} alt="" className="model-mark"/>
-}
 export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBottomY, embedded }) => {
   const nodes = useStudioStore((s) => s.nodes);
   const edges = useStudioStore((s) => s.edges);
@@ -112,8 +108,6 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
   const ensureComfyConnected = useStudioStore((s) => s.ensureComfyConnected);
   const forceStopJobs = useStudioStore((s) => s.forceStopJobs);
   const updateNode = useStudioStore((s) => s.updateNode);
-  const addNode = useStudioStore((s) => s.addNode);
-  const selectNodes = useStudioStore((s) => s.selectNodes);
   const addEdge = useStudioStore((s) => s.addEdge);
   const deleteEdge = useStudioStore((s) => s.deleteEdge);
   const moveIncomingEdge = useStudioStore((s) => s.moveIncomingEdge);
@@ -126,7 +120,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
   const setHardwareModalOpen = useStudioStore((s) => s.setHardwareModalOpen);
 
   const [openPresetCat, setOpenPresetCat] = useState<string | null>(null);
-  const [openMenu, setOpenMenu] = useState<null | 'model' | 'mode' | 'params' | 'advanced' | 'templates' | 'canvasRef' | 'tags' | 'more'>(null);
+  const [openMenu, setOpenMenu] = useState<null | 'mode' | 'advanced' | 'templates' | 'canvasRef' | 'tags' | 'more'>(null);
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [mentionSearch, setMentionSearch] = useState('');
   const [mentionCategory, setMentionCategory] = useState<null | 'image' | 'video' | 'audio' | 'text' | 'asset'>(null);
@@ -218,25 +212,21 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
   const isVideo = node.kind === 'video';
   const categories = isVideo ? VIDEO_PRESET_CATEGORIES : IMAGE_PRESET_CATEGORIES;
   const [catalog,setCatalog]=useState<{id:string,label:string,kind:string}[]>([]);
-  const [query,setQuery]=useState('');
   const [syncing,setSyncing]=useState(false);
-  async function loadModels(sync=false){
+  const loadModels=React.useCallback(async(sync=false)=>{
     setSyncing(true);
     try{
-      const response=await fetch('/api/higgsfield/models',{method:sync?'POST':'GET'});
-      if(!response.ok)throw Error();
-      setCatalog(await response.json());
+      setCatalog(await readCatalog(sync));
     }catch{pushToast('目录加载失败，请检查网络','error')}
     finally{setSyncing(false)}
-  }
-  useEffect(()=>{void loadModels()},[]);
+  },[pushToast])
+  useEffect(()=>{void loadModels()},[loadModels]);
   const builtinModelList=useMemo(()=>{
     const base=isVideo?VIDEO_MODEL_PRESETS:IMAGE_MODEL_PRESETS;
     const extra=catalog.filter(m=>m.kind===(isVideo?'video':'image')&&!base.some(b=>b.id===m.id))
        .map(m=>({...base[0],id:m.id,label:modelLabel(m)}));
     return [...base,...extra];
   },[isVideo,catalog]);
-  const menuModels=useMemo(()=>orderedModels(builtinModelList.flatMap(modelVersions),query),[builtinModelList,query]);
   const customModelList = useMemo(
     () =>
       customWorkflows
@@ -255,23 +245,27 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
     () => [...builtinModelList.map((m) => ({ ...m, isCustom: false })), ...customModelList],
     [builtinModelList, customModelList]
   );
-  const activeModel = modelList.find((m) => m.id === node.modelPreset) ||
+  const noModel=node.modelPreset===''
+  const activeModel = noModel?emptyModel:modelList.find((m) => m.id === node.modelPreset) ||
     (node.modelPreset&&!/^(h3-|moss-)/.test(node.modelPreset) ? {...modelList[0],id:node.modelPreset,label:node.modelPreset} : modelList[0]);
 
-  const version=selectedVersion(activeModel,node.hfOptions?.[activeModel.id])
   const activeMode = isVideo ? (node.videoMode || 't2v') : (node.imageMode || 't2i');
   const isUpscaleMode = activeMode === 'upscale_relayvsr' || activeMode === 'upscale_seedvr2' || activeMode === 'upscale_kandinsky';
   const {resolution:chatResolution,background}=useChatImageOptions()
   const provider=useImageProvider(s=>s.provider)
-  const chatImage=provider==='chatgpt'&&!isVideo&&!isUpscaleMode
+  const chatImage=!noModel&&provider==='chatgpt'&&!isVideo&&!isUpscaleMode
   const info=useHiggsFields(chatImage?'':activeModel.id,catalog)
   const submitting=useRef(false)
   const qualityField=info.fields?.find(f=>f.name==='quality')
   const quality=qualityField&&(node.hfOptions?.[activeModel.id]?.quality??qualityField.default)
-  const modelButton=useRef<HTMLButtonElement>(null)
-  const modelRect=openMenu==='model'?modelButton.current?.getBoundingClientRect():null
   const paramButton=useRef<HTMLButtonElement>(null)
-  const anchor= openMenu==='params'?paramButton.current?.getBoundingClientRect():null
+  const paramPanel=useRef<HTMLDivElement>(null)
+  const popupId=React.useId()
+  React.useLayoutEffect(()=>{
+    const button=paramButton.current,panel=paramPanel.current
+    if(!button||!panel||noModel)return
+    return bindParamPopup(button,panel)
+  },[node.id,activeModel.id,isUpscaleMode])
   const task=node.hfOptions?.[activeModel.id]?.mode
   // Strictly preserve incoming edge connection order (never node creation order!)
   const upstreamNodes = useMemo(() => {
@@ -323,21 +317,6 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
           title: up.title,
           thumbUrl: up.mediaUrl,
           badgeText: !up.mediaUrl ? '待出图' : undefined,
-          sourceNodeId: up.id,
-          onRemove: incomingEdge ? () => deleteEdge(incomingEdge.id) : undefined,
-        });
-      } else if (up.kind === 'director' && up.directorData?.snapshotUrl) {
-        const picIdx = ++picCounter;
-        const incomingEdge = edges.find((e) => e.sourceId === up.id && e.targetId === node.id);
-        refs.push({
-          key: `up-${up.id}`,
-          group: 'edge',
-          edgeId: incomingEdge?.id,
-          picIdx,
-          picTag: `<Picture ${picIdx}>`,
-          title: up.title,
-          thumbUrl: up.directorData.snapshotUrl,
-          badgeText: '导演图',
           sourceNodeId: up.id,
           onRemove: incomingEdge ? () => deleteEdge(incomingEdge.id) : undefined,
         });
@@ -499,7 +478,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
       return;
     }
 
-    if (target.kind === 'image' || target.kind === 'director' || target.kind === 'video') {
+    if (target.kind === 'image' || target.kind === 'video') {
       addEdge(
         target.id,
         node.id,
@@ -508,9 +487,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
       );
       const nextIdx = upstreamVisualCount + 1;
       const thumbUrl =
-        target.kind === 'director'
-          ? target.directorData?.snapshotUrl
-          : target.lastFrameUrl || target.mediaUrl;
+          target.lastFrameUrl || target.mediaUrl;
       insertTagAtCursor(`<Picture ${nextIdx}>`, target.title, {
         replaceMention,
         thumbOverride: { thumbUrl, title: target.title, picIdx: nextIdx },
@@ -641,7 +618,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
   };
 
   const collectGenPayload = () => {
-    // Gather upstream images / videos / text / director snapshots
+    // Gather upstream images / videos / text snapshots
     const textParts: string[] = [];
     let firstFrameUrl: string | undefined;
     let lastFrameUrl: string | undefined;
@@ -685,11 +662,6 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
         if (!firstFrameUrl) firstFrameUrl = up.mediaUrl;
         else if (!lastFrameUrl) lastFrameUrl = up.mediaUrl;
         refImageUrls.push(up.mediaUrl);
-      }
-      if (up.kind === 'director' && up.directorData?.snapshotUrl) {
-        if (!firstFrameUrl) firstFrameUrl = up.directorData.snapshotUrl;
-        refImageUrls.push(up.directorData.snapshotUrl);
-        textParts.push(`Camera motion: ${up.directorData.cameraMotion}, focal length ${up.directorData.fov}mm`);
       }
       if (up.kind === 'video' && up.lastFrameUrl && !task) {
         if (!firstFrameUrl) firstFrameUrl = up.lastFrameUrl;
@@ -743,6 +715,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
   };
 
   const handleGenerate = async () => {
+    if(node.modelPreset==='')return
     if(!hasInput)return
     if(submitting.current)return
     const current=useStudioStore.getState().nodes.find(n=>n.id===node.id)
@@ -759,76 +732,19 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
     if(!basePayload.prompt.trim())return pushToast('请输入提示词','error')
     if(!chatImage&&!comfy.connected&&!await ensureComfyConnected())return
     if(isUpscaleMode&&!basePayload.sourceMediaUrl){pushToast('请先连入或上传超分源素材','error');return}
-    const baseSeed = Number(basePayload.seed);
-
-    // Build target slots: slot 0 = current node; slots 1..N-1 = neatly gridded sibling cards on canvas
-    const targets: Array<{ nodeId: string; title: string; seed: number }> = [
-      { nodeId: node.id, title: batchCount > 1 ? `${node.title} · #1/${batchCount}` : node.title, seed: baseSeed },
-    ];
-
-    if (batchCount > 1) {
-      const incomingEdges = edges.filter((e) => e.targetId === node.id);
-      const occupied = nodes.map((n) => ({ x: n.x, y: n.y }));
-      const colGap = node.width + 36;
-      const rowGap = node.height + 56;
-      const offsets =
-        batchCount === 2
-          ? [{ dx: colGap, dy: 0 }]
-          : [
-              { dx: colGap, dy: 0 },
-              { dx: 0, dy: rowGap },
-              { dx: colGap, dy: rowGap },
-            ];
-
-      for (let i = 1; i < batchCount; i++) {
-        const off = offsets[i - 1] || { dx: colGap * i, dy: 0 };
-        let tx = node.x + off.dx;
-        const ty = node.y + off.dy;
-        for (let tries = 0; tries < 24; tries++) {
-          if (!occupied.some((o) => Math.abs(o.x - tx) < 40 && Math.abs(o.y - ty) < 40)) break;
-          tx += colGap;
-        }
-        occupied.push({ x: tx, y: ty });
-
-        const itemSeed = (baseSeed + i * 1009 + Math.floor(Math.random() * 97)) % 99999999;
-        const sibTitle = `${node.title} · #${i + 1}/${batchCount}`;
-        const created = addNode(node.kind, tx, ty, {
-          title: sibTitle,
-          width: node.width,
-          height: node.height,
-          prompt: node.prompt,
-          imageRecipe: node.imageRecipe,
-          modelPreset: node.modelPreset,
-          videoMode: node.videoMode,
-          imageMode: node.imageMode,
-          aspect: node.aspect,
-          resolutionTier: node.resolutionTier,
-          clipDuration: node.clipDuration,
-          nativeAudio: node.nativeAudio,
-          hfOptions:node.hfOptions,
-          batchCount: 1,
-          presets: node.presets ? { ...node.presets } : undefined,
-          pinnedRefUrls: node.pinnedRefUrls ? [...node.pinnedRefUrls] : undefined,
-          depthMapUrl: node.depthMapUrl,
-          controlImageUrl: node.controlImageUrl,
-          advanced: node.advanced ? { ...node.advanced, seed: itemSeed, seedLocked: false } : undefined,
-          status: 'queued',
-          progress: 5,
-          statusMessage: `排队抽卡 #${i + 1}/${batchCount}…`,
-        });
-        for (const edge of incomingEdges) {
-          addEdge(edge.sourceId, created.id, edge.role, edge.label);
-        }
-        targets.push({ nodeId: created.id, title: sibTitle, seed: itemSeed });
-      }
-      // Keep selection anchored on the primary card so console stays steady while all cards render in grid
-      selectNodes([node.id]);
-    }
+    const request = {
+      ...basePayload,
+      ...(chatImage?{resolution:chatResolution}:{}),
+      prompt:chatImage?guidedPrompt(basePayload.prompt):basePayload.prompt,
+      imageProvider:chatImage?'chatgpt':'hig',
+    };
+    const targets = useStudioStore.getState().prepareGeneration([request],batchCount);
+    if(!targets.length)return;
 
     const targetIds = targets.map((t) => t.nodeId);
     setNodesSubmitting(targetIds, true);
     try {
-      updateNode(node.id, {
+      updateNode(targetIds[0], {
         status: 'queued',
         progress: 5,
         statusMessage: batchCount > 1 ? `排队抽卡 #1/${batchCount}…` : '正在加入本地渲染队列…',
@@ -836,10 +752,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
       });
 
       const items = targets.map((t, i) => ({
-        ...basePayload,
-        ...(chatImage?{resolution:chatResolution}:{}),
-        prompt:chatImage?guidedPrompt(basePayload.prompt):basePayload.prompt,
-        imageProvider:chatImage?'chatgpt':'hig',
+        ...request,
         nodeId: t.nodeId,
         title: t.title,
         seed: t.seed,
@@ -857,7 +770,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
       } else {
         const res = await api.generate(items[0]);
         if (res.job?.id) {
-          updateNode(node.id, { activeJobId: res.job.id });
+          updateNode(targetIds[0], { activeJobId: res.job.id });
         }
       }
 
@@ -914,17 +827,17 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
     upscale_seedvr2: 'SeedVR2 超分',
     upscale_kandinsky: 'Kandinsky VSR',
   };
-  const pricingPayload=collectGenPayload()
-  const quote=useCreditQuote(pricingPayload,node.batchCount||1,comfy.connected&&!chatImage&&!isUpscaleMode,qualityField?.default)
+  const pricingPayload=noModel?null:collectGenPayload()
+  const quote=useCreditQuote(pricingPayload,node.batchCount||1,!noModel&&comfy.connected&&!chatImage&&!isUpscaleMode,qualityField?.default)
   const isBusy = node.status === 'running' || node.status === 'queued';
 
   const vramEstimate = estimateLocalVram(node);
-  const historyTimes=queueJobs.filter(j=>j.modelPreset===activeModel.id&&j.renderMode===pricingPayload.mode&&j.status==='completed'&&j.elapsedSec).map(j=>j.elapsedSec!).sort((a,b)=>a-b)
+  const historyTimes=pricingPayload?queueJobs.filter(j=>j.modelPreset===activeModel.id&&j.renderMode===pricingPayload.mode&&j.status==='completed'&&j.elapsedSec).map(j=>j.elapsedSec!).sort((a,b)=>a-b):[]
   const median=historyTimes[Math.floor(historyTimes.length/2)]
   const tight=comfy.mode!=='cloud'&&hardware?.gpu.vramTotalMB&&hardware.gpu.vramFreeMB<Number(vramEstimate)*1024;
 
   const hasInput=Boolean(node.imageRecipe?.instruction.trim()||node.prompt?.trim()||visualRefs.some(r=>r.thumbUrl)||
-    upstreamNodes.some(up=>up.text?.trim()||up.audioData?.url||up.lastFrameUrl||up.directorData?.snapshotUrl)||
+    upstreamNodes.some(up=>up.text?.trim()||up.audioData?.url||up.lastFrameUrl)||
     (isUpscaleMode&&(node.mediaUrl||node.sourceMediaUrl)))
   const alignedFrames = alignFramesLocal(node.clipDuration || 5);
 
@@ -971,11 +884,11 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
               {openMenu === 'canvasRef' && (
                 <div className={`absolute ${topPopDir} left-0 z-50 w-[230px] rounded-[14px] libtv-glass p-2 max-h-[44vh] overflow-y-auto`}>
                   <div className="mb-1 px-1.5 text-[11px] text-zinc-500">引用画布节点并自动连线</div>
-                  {nodes.filter((n) => n.id !== node.id && ['image', 'video', 'audio', 'director', 'text'].includes(n.kind)).length === 0 ? (
+                  {nodes.filter((n) => n.id !== node.id && ['image', 'video', 'audio', 'text'].includes(n.kind)).length === 0 ? (
                     <div className="px-2 py-3 text-center text-[11.5px] text-zinc-500">画布暂无其他可引用节点</div>
                   ) : (
                     nodes
-                      .filter((n) => n.id !== node.id && ['image', 'video', 'audio', 'director', 'text'].includes(n.kind))
+                      .filter((n) => n.id !== node.id && ['image', 'video', 'audio', 'text'].includes(n.kind))
                       .map((n) => (
                         <button
                           key={n.id}
@@ -988,9 +901,9 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
                           className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] text-zinc-200 hover:bg-white/[0.08]"
                         >
                           <div className="flex min-w-0 items-center gap-2">
-                            {(n.mediaUrl || n.lastFrameUrl || n.directorData?.snapshotUrl) && n.kind !== 'audio' ? (
+                            {(n.mediaUrl || n.lastFrameUrl) && n.kind !== 'audio' ? (
                               <img
-                                src={n.lastFrameUrl || n.directorData?.snapshotUrl || n.mediaUrl}
+                                src={n.lastFrameUrl || n.mediaUrl}
                                 alt=""
                                 className="h-5 w-5 shrink-0 rounded object-cover"
                               />
@@ -1366,7 +1279,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
 
           {mentionQuery !== null && (() => {
             const q = (mentionSearch || '').trim().toLowerCase();
-            const imageCanvasNodes = nodes.filter((n) => n.id !== node.id && (n.kind === 'image' || n.kind === 'director'));
+            const imageCanvasNodes = nodes.filter((n) => n.id !== node.id && (n.kind === 'image'));
             const videoCanvasNodes = nodes.filter((n) => n.id !== node.id && n.kind === 'video');
             const audioCanvasNodes = nodes.filter((n) => n.id !== node.id && n.kind === 'audio');
             const textCanvasNodes = nodes.filter((n) => n.id !== node.id && !n.material && n.kind === 'text');
@@ -1407,7 +1320,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
                     .filter(
                       (n) =>
                         n.id !== node.id &&
-                        ['image', 'video', 'audio', 'text', 'director'].includes(n.kind) &&
+                        ['image', 'video', 'audio', 'text'].includes(n.kind) &&
                         !visualRefs.some((r) => r.sourceNodeId === n.id) &&
                         n.title.toLowerCase().includes(q)
                     )
@@ -1415,7 +1328,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
                       key: `m-node-${n.id}`,
                       label: n.title,
                       sub: n.kind === 'image' ? '画布图片' : n.kind === 'video' ? '画布视频' : n.kind === 'audio' ? '画布音频' : '画布文本',
-                      thumbUrl: n.kind === 'director' ? n.directorData?.snapshotUrl : (n.lastFrameUrl || n.mediaUrl),
+                      thumbUrl: (n.lastFrameUrl || n.mediaUrl),
                       onPick: () => attachAndInsertCanvasNode(n, true),
                     })),
                   ...characters
@@ -1491,7 +1404,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
                           className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] text-zinc-200 hover:bg-white/[0.08]"
                         >
                           {item.thumbUrl ? (
-                            <img src={item.thumbUrl} alt="" className="h-5 w-5 shrink-0 rounded object-cover" />
+                            <img src={previewUrl(item.thumbUrl)||item.thumbUrl} alt="" className="h-5 w-5 shrink-0 rounded object-cover" />
                           ) : (
                             <ImageIcon className="h-4 w-4 shrink-0 text-zinc-400" />
                           )}
@@ -1526,7 +1439,12 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
                             >
                               {ref.thumbUrl && !ref.isVideoThumb ? (
                                 <img
-                                  src={ref.thumbUrl}
+                                  src={previewUrl(ref.thumbUrl)||ref.thumbUrl}
+                                  onError={e=>{
+                                    const img=e.currentTarget
+                                    if(ref.thumbUrl&&img.getAttribute('src')!==ref.thumbUrl)img.src=ref.thumbUrl
+                                    else img.hidden=true
+                                  }}
                                   alt=""
                                   className="h-5 w-5 shrink-0 rounded-[5px] object-cover ring-1 ring-white/15"
                                 />
@@ -1648,9 +1566,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
                                   ) : (
                                     subNodes.map((n) => {
                                       const tUrl =
-                                        n.kind === 'director'
-                                          ? n.directorData?.snapshotUrl
-                                          : n.lastFrameUrl || (n.kind === 'image' ? n.mediaUrl : undefined);
+                                          n.lastFrameUrl || (n.kind === 'image' ? n.mediaUrl : undefined);
                                       return (
                                         <button
                                           key={`sub-n-${n.id}`}
@@ -1692,35 +1608,9 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
           <div className="flex items-center gap-1.5 shrink-0">
             {/* Model selector */}
             {chatImage&&<span className="px-1 text-xs text-zinc-200">ChatGPT</span>}
-            <div hidden={chatImage||(!isVideo&&isUpscaleMode)} className="relative" data-console-pop="model">
-              <button
-                type="button"
-                ref={modelButton} aria-expanded={openMenu==='model'} onClick={() => toggleMenu('model')}
-                className="flex h-8 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/[0.08] bg-white/[0.04] px-2.5 text-[12px] text-zinc-100 hover:bg-white/[0.09]"
-              >
-                <ModelMark id={activeModel.id} video={isVideo}/>
-                <span className="max-w-[114px] truncate" title={version.label}>{version.label.replace(/^GPT Image (2\.[56]) /,'GPT $1 ').replace(/^Google Veo /,'Veo ').replace(/^Minimax Hailuo /i,'海螺 ').replace(/^Seedance 2.0 Fast$/,'Seedance 2 Fast')}</span>{node.modelPreset?.startsWith("custom:")&&<span title="尺寸、时长、音轨及提示词以工作流实际映射为准，右键检查和绑定" className="text-[10px] text-ui-300">右键查映射</span>}
-                <ChevronDown className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
-              </button>
-              {modelRect && (
-                <div className="model-picker" onWheel={e=>e.stopPropagation()} style={{
-                   left:Math.max(6,Math.min(modelRect.left-6,viewport.w-242)),
-                   ...(modelRect.top>=viewport.h-modelRect.bottom?{bottom:viewport.h-modelRect.top+5,maxHeight:modelRect.top-12}:{top:modelRect.bottom+5,maxHeight:viewport.h-modelRect.bottom-12})
-                }}>
-                  <div className="model-search">
-                    <input value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>e.stopPropagation()} placeholder="搜索模型"/>
-                    <button disabled={syncing} title="刷新模型列表" onClick={()=>loadModels(true)} className={syncing?'animate-spin':''}>↻</button>
-                  </div>
-                  <div className="model-rows">
-                  {menuModels.map(({model:m,family},i)=><button data-new-family={i>0&&family!==menuModels[i-1].family} key={m.id+':'+m.value} title={m.label} aria-pressed={activeModel.id===m.id&&version.value===m.value} onClick={()=>{rememberModel(node.kind,m.id,m.value);updateNode(node.id,{modelPreset:m.id,
-                    ...(m.field?{hfOptions:{...node.hfOptions,[m.id]:{...node.hfOptions?.[m.id],[m.field]:m.value}}}:{}),
-                    ...(m.id==='minimax_hailuo'?{resolutionTier:'768P',clipDuration:6}:m.id==='veo3_1'&&!([4,6,8].includes(node.clipDuration||0))?{clipDuration:6}:{}),
-                    ...(m.id==='seedance_2_0'&&m.value==='fast'&&node.resolutionTier!=='480P'?{resolutionTier:'720P'}:{}),...(m.id==='kling_4_5_preview'?{resolutionTier:'1080P'}:m.id==='kling_4_0_flash'?{resolutionTier:'720P'}:{})});setQuery('');setOpenMenu(null)}}><ModelMark id={m.id} video={isVideo}/><span>{m.label}</span>{activeModel.id===m.id&&version.value===m.value&&<svg width="12" height="12" viewBox="0 0 12 12"><path d="M1 6l3.5 3.5L11 2" fill="none" stroke="currentColor"/></svg>}</button>)}
-                  </div>
-
-                </div>
-              )}
-            </div>
+            {!chatImage&&(isVideo||!isUpscaleMode)&&<ModelPicker key={node.id} id={node.id} kind={node.kind}
+              hfOptions={node.hfOptions} resolutionTier={node.resolutionTier} clipDuration={node.clipDuration}
+              active={activeModel} models={builtinModelList} syncing={syncing} reload={loadModels}/>}
 
             {/* Mode selector */}
             {isVideo&&<div className="relative" data-console-pop="mode">
@@ -1762,7 +1652,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
             <div hidden={!isVideo&&isUpscaleMode} className="relative" data-console-pop="params">
               <button
                 type="button"
-                ref={paramButton} aria-expanded={openMenu==='params'} onClick={() => toggleMenu('params')}
+                ref={paramButton} disabled={noModel} title={noModel?'选择模型后可设置生成参数':undefined} aria-controls={popupId} aria-haspopup="dialog"
                 className="flex h-8 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/[0.08] bg-white/[0.04] px-2.5 text-[11.5px] text-zinc-200 hover:bg-white/[0.09]"
               >
                 <AspectGlyph ratio={node.aspect||'16:9'}/><span>{node.aspect || '16:9'}</span>{chatImage&&<span className="text-zinc-400">{chatResolution}{background==='透明背景'?' · 透明':background==='保留背景'?' · 保留背景':''}</span>}{!chatImage&&quality&&<span>{qualityName(String(quality))}</span>}
@@ -1785,18 +1675,12 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
                     )}
                   </span>
                 )}
-                <ChevronDown size={12} className={openMenu==="params"?"rotate-180":""}/>
+                <ChevronDown size={12} className="param-chevron"/>
               </button>
-              {openMenu === 'params' && anchor && (
-                <div className="hf-popup" style={{
-                  left:Math.max(8,Math.min(anchor.left,viewport.w-348)),
-                  ...(anchor.top>=viewport.h-anchor.bottom
-                    ?{bottom:viewport.h-anchor.top+6,maxHeight:anchor.top-14}
-                    :{top:anchor.bottom+6,maxHeight:viewport.h-anchor.bottom-14})
-                }} onWheel={e=>e.stopPropagation()}>
-                  <HiggsParams chatImage={chatImage} key={activeModel.id} node={node} model={activeModel.id} info={info} update={patch=>updateNode(node.id,patch)}/>
-                </div>
-              )}
+              <div ref={paramPanel} id={popupId} hidden role="dialog" aria-label="生成参数"
+                className="hf-param-panel" onWheel={e=>e.stopPropagation()}>
+                  {!noModel&&<HiggsParams chatImage={chatImage} key={activeModel.id} node={node} model={activeModel.id} info={info} update={patch=>updateNode(node.id,patch)}/>}
+              </div>
             </div>
           </div>
 
@@ -1847,8 +1731,8 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
             ) : (
               <button
                 type="button"
-                onClick={handleGenerate} disabled={!hasInput||!!node.cloudImport} aria-label="生成"
-                title={node.cloudImport?"请先完成素材导入":!hasInput?"请输入提示词或添加参考素材":
+                onClick={handleGenerate} disabled={node.modelPreset===''||!hasInput||!!node.cloudImport} aria-label="生成"
+                title={noModel?"请先选择模型":node.cloudImport?"请先完成素材导入":!hasInput?"请输入提示词或添加参考素材":
                   chatImage?'通过 ChatGPT 生成，使用本机 Codex 额度':comfy.connected
                     ? quote.error||((quote.reference?'参考素材按实际扣费 · ':'')+(quote.total!=null?'预计 '+quote.total+' 积分 · ':'')+'等待 '+queueJobs.filter(j=>j.status==='queued').length+' 项 · '+(median?'同工作流与模式历史中位耗时 '+Math.round(median)+' 秒':'正在收集耗时数据'))
                     : comfy.mode === 'cloud'
@@ -1858,7 +1742,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
                 className="editor-generate"
               >
                 <Zap size={13} fill="currentColor" strokeWidth={1.7}/>
-                {chatImage?'生成':quote.total!=null?(quote.reference?'≈':'')+quote.total:comfy.connected?'生成':'连接'}
+                {noModel||chatImage?'生成':quote.total!=null?(quote.reference?'≈':'')+quote.total:comfy.connected?'生成':'连接'}
               </button>
             )}
           </div>

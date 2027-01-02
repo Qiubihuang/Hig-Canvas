@@ -1,12 +1,35 @@
+import {RevealFile} from '../RevealFile'
 import React, { useEffect, useRef, useState } from 'react';
-import { X, AudioLines, Upload, Scissors, Film, Loader2, Mic, Sparkles } from 'lucide-react';
+import {AudioLines,Upload,Scissors,Download,Loader2,Mic,Music,Volume2,AudioWaveform,Zap,ChevronDown,Film} from 'lucide-react';
 import type { AudioNodeState, CanvasNode } from '../../types/canvas';
 import { useStudioStore } from '../../store/studioStore';
 import { api } from '../../services/api';
 
+const presets:Record<string,Record<string,string>>={
+  音效:{
+    脚步声:'一人穿皮鞋从远处走近，木地板轻微回响，最后停下。',
+    开门声:'金属门把转动，锁舌弹开，厚木门缓缓推开，带短促吱呀声。',
+    雨声:'细雨轻敲玻璃，远处有雨水落在树叶上的沙沙声，平稳无雷声。',
+    风声:'微风吹动树冠，由弱渐强再消散，空间开阔。',
+    键盘敲击:'近距离机械键盘连续打字，节奏有停顿，最后按下回车。'
+  },
+  音乐配乐:{
+    温暖钢琴:'慢速钢琴，柔和弦乐铺底，安静温暖，尾音自然消散。',
+    电影悬疑:'低音弦乐持续脉冲，稀疏的打击乐逐渐逼近，结尾突然停顿。',
+    科技发布:'明亮合成器琶音，干净电子鼓，稳定律动，层次渐进。',
+    轻快日常:'木吉他轻扫弦，清脆手鼓，轻盈跳跃，短句自然循环。'
+  },
+  音色:{
+    温柔叙事:'中低音区，声音温暖柔和，语速舒缓，句末轻收。',
+    纪录片:'低沉醇厚，吐字清晰，沉稳克制，段落间自然停顿。',
+    活力广告:'明亮清脆，节奏轻快，带笑意，关键词略加重音。',
+    自然对话:'口语化，语调松弛，停顿自然，避免播音腔。'
+  }
+}
+
 interface Props {
   node: CanvasNode;
-  onClose: () => void;
+  x:number;y:number;bottom:number;
 }
 
 /**
@@ -14,13 +37,13 @@ interface Props {
  * Extracts native 32kHz stereo audio from MiniMax H3 videos, uploads external voiceover/BGM/SFX,
  * renders real FFmpeg waveform peaks, and trims/adjusts gain cleanly.
  */
-export const AudioPanel: React.FC<Props> = ({ node, onClose }) => {
+import {useStageBounds} from '../production/stageBounds'
+export const AudioPanel: React.FC<Props> = ({ node,x,y,bottom }) => {
+  const bounds=useStageBounds(s=>s.area)
   const nodes = useStudioStore((s) => s.nodes);
   const edges = useStudioStore((s) => s.edges);
   const assets = useStudioStore((s) => s.assets);
   const updateNode = useStudioStore((s) => s.updateNode);
-  const addNode = useStudioStore((s) => s.addNode);
-  const addEdge = useStudioStore((s) => s.addEdge);
   const refreshAssets = useStudioStore((s) => s.refreshAssets);
   const pushToast = useStudioStore((s) => s.pushToast);
 
@@ -41,13 +64,15 @@ export const AudioPanel: React.FC<Props> = ({ node, onClose }) => {
     .map((e) => nodes.find((n) => n.id === e.sourceId))
     .find((n) => n && n.kind === 'text' && n.text?.trim())?.text;
 
-  const state = initial;
+  const [trim,setTrim]=useState(initial);
+  useEffect(()=>setTrim(initial),[initial.url]);
+  const state=trim;
   const [busy, setBusy] = useState(false);
-  const [ttsText, setTtsText] = useState(upstreamText || '');
-  const [ttsVoice, setTtsVoice] = useState('zh-CN-YunxiNeural');
-  const [ttsRate, setTtsRate] = useState('+0%');
-  const [ttsPitch, setTtsPitch] = useState('+0Hz');
-  const [ttsFx, setTtsFx] = useState<'none' | 'cinema_warm' | 'broadcast' | 'hall_reverb'>('cinema_warm');
+  const [ttsText, setTtsText] = useState(node.speech?.text ?? (upstreamText || node.prompt || assets.find(a=>a.url===initial.url&&initial.url)?.prompt || ''));
+  const [ttsVoice, setTtsVoice] = useState(node.speech?.voice||'zh-CN-YunxiNeural');
+  const [ttsRate, setTtsRate] = useState(node.speech?.rate||'+0%');
+  const [ttsPitch, setTtsPitch] = useState(node.speech?.pitch||'+0Hz');
+  const [ttsFx, setTtsFx] = useState<'none' | 'cinema_warm' | 'broadcast' | 'hall_reverb'> (node.speech?.fx||'cinema_warm');
   const [ttsVoices, setTtsVoices] = useState<Array<{ id: string; label: string; lang: string }>>([
     { id: 'zh-CN-YunxiNeural', label: '云希 · 影视旁白男声', lang: 'zh-CN' },
     { id: 'zh-CN-XiaoxiaoNeural', label: '晓晓 · 温暖叙事女声', lang: 'zh-CN' },
@@ -65,20 +90,63 @@ export const AudioPanel: React.FC<Props> = ({ node, onClose }) => {
       .catch(() => {});
   }, []);
 
+  const [seed,setSeed]=useState(node.speech?.seed??(initial.sourceLabel?.includes('Seed Audio')||localStorage.getItem('hig.speechModel')==='seed'))
+  const draft=node.soundDraft??{mode:'配音旁白',texts:{} as Record<string,string>,voice:'Grady',line:'清晨的第一束光，落在安静的街道上。'}
+  const [mode,setMode]=useState(draft.mode)
+  const extra=Object.prototype.hasOwnProperty.call(presets,mode)
+  const useHig=extra||seed
+  const value=extra?draft.texts[mode]||'':ttsText
+  const tone=mode==='音色'?{voice:draft.voice,style:value}:undefined
+  const prompt=tone?draft.line.trim():mode==='音效'?'生成环境音效，无旁白、无音乐。'+value.trim():mode==='音乐配乐'?'生成原创纯器乐配乐，无人声、无旁白。'+value.trim():value.trim()
+  function patch(p:Partial<typeof draft>){updateNode(node.id,{soundDraft:{...draft,...p}})}
+  function change(next:string){if(busy)return;open('');setMode(next);if(next==='配音旁白'||Object.prototype.hasOwnProperty.call(presets,next))patch({mode:next})}
+  function write(text:string){if(extra)patch({texts:{...draft.texts,[mode]:text}});else{setTtsText(text);save({text})}}
+  const [menu,open]=useState('')
+  const [retry,recheck]=useState(0)
+  const [estimate,setEstimate]=useState<{key:string;credits?:number;error?:string}>()
+  const needsQuote=useHig&&(extra||mode==='配音旁白')&&!!value.trim()&&!!prompt
+  const quoteKey=needsQuote?JSON.stringify([mode,prompt,tone,retry]):''
+  const current=quoteKey&&estimate?.key===quoteKey?estimate:undefined
+  const price=current?.credits
+  // Seed cost samples increase in 15-character steps. Only Hig can confirm a quote.
+  const approx=needsQuote?Number((Math.ceil(Array.from(prompt).length/15)*0.07955).toFixed(2)):0
+  const label=current?.error?'重试':price!=null?String(price):needsQuote?'≈'+approx:'生成'
+  const hint=current?.error||(!needsQuote?'生成音频':price==null?'按文本长度估算，正在获取 Hig 报价':'预计 '+price+' 积分，点击生成')
+  useEffect(()=>{
+    if(!quoteKey)return
+    let active=true
+    const timer=setTimeout(async()=>{
+      try{
+        const {credits}=await api.quoteSeedSpeech(prompt,tone)
+        if(!Number.isFinite(credits)||credits<0)throw Error('未取得有效报价')
+        if(active)setEstimate({key:quoteKey,credits})
+      }catch(err){
+        if(active)setEstimate({key:quoteKey,error:(err as Error).message||'查价失败'})
+      }
+    },500)
+    return ()=>{active=false;clearTimeout(timer)}
+  },[quoteKey])
+  const save=(patch:Partial<NonNullable<CanvasNode['speech']>>)=>{updateNode(node.id,{speech:{text:ttsText,seed,voice:ttsVoice,rate:ttsRate,pitch:ttsPitch,fx:ttsFx,...patch}})}
   const handleGenerateTts = async () => {
-    if (!ttsText.trim()) {
+    if(busy)return
+    if(useHig&&price===undefined){
+      if(current?.error)recheck(n=>n+1)
+      return
+    }
+    if (!value.trim()||!prompt) {
       pushToast('请先输入旁白或对白文本', 'info');
       return;
     }
     setBusy(true);
     try {
       const res = await api.generateTts({
-        text: ttsText.trim(),
+        tone,provider:useHig?'seed':undefined,
+        text: prompt,
         voice: ttsVoice,
         rate: ttsRate,
         pitch: ttsPitch,
         fx: ttsFx,
-        name: `AI配音 · ${ttsText.trim().slice(0, 14)}`,
+        name: `${mode} · ${value.trim().slice(0, 14)}`,
       });
       commit({
         url: res.asset.url,
@@ -93,9 +161,9 @@ export const AudioPanel: React.FC<Props> = ({ node, onClose }) => {
         sourceLabel: `TTS (${res.provider})`,
       });
       await refreshAssets();
-      pushToast(`AI 神经配音合成完成 (${res.meta.duration?.toFixed(1) || 0}s · ${res.provider})`, 'success');
+      pushToast(`音频生成完成 (${res.meta.duration?.toFixed(1) || 0}s · ${res.provider})`, 'success');
     } catch (err) {
-      pushToast(`配音合成失败: ${(err as Error).message}`, 'error');
+      pushToast(`音频生成失败: ${(err as Error).message}`, 'error');
     } finally {
       setBusy(false);
     }
@@ -103,7 +171,7 @@ export const AudioPanel: React.FC<Props> = ({ node, onClose }) => {
 
   const commit = (next: AudioNodeState) => {
 
-    updateNode(node.id, { audioData: next });
+    updateNode(node.id, { audioData: next,mediaUrl:next.url,duration:next.duration });
   };
 
   const videoSources = [
@@ -186,236 +254,61 @@ export const AudioPanel: React.FC<Props> = ({ node, onClose }) => {
     }
   };
 
-  return (
-    <div data-history-node={node.id} className="fixed inset-0 node-panel-mask flex items-center justify-center p-6 backdrop-blur-sm" onMouseDown={onClose}>
-      <input ref={fileRef} type="file" accept="audio/*" className="hidden" onChange={handleUpload} />
-      <div
-        className="flex w-full max-w-[780px] flex-col rounded-[20px] libtv-glass overflow-hidden"
-        onMouseDown={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-3.5">
-          <div className="flex items-center gap-2">
-            <AudioLines className="h-4 w-4 text-ui-400" />
-            <span className="text-[14px] font-medium text-white">{node.title} · 32kHz 立体声工作台</span>
+  function picker(label:string,value:string,options:string[][],apply:(v:string)=>void){
+    return <div className={label?'relative flex-1 min-w-0':'relative'}>
+      <button disabled={busy} className={label?'w-full rounded-2xl bg-white/10 hover:bg-white/15 text-left px-3 py-2':'flex items-center gap-2 hover:text-white'} onClick={()=>open(menu===label+'!'?'':label+'!')}>
+        {label?<small className="block text-white/50">{label}</small>:<AudioLines size={16}/>}
+        <span className="block truncate">{options.find(o=>o[0]===value)?.[1]||value}</span>{!label&&<ChevronDown size={13}/>}
+      </button>
+      {menu===label+'!'&&<div className="absolute bottom-full left-0 z-10 mb-1 max-h-56 overflow-auto rounded-2xl border border-white/10 bg-[#232323] p-1 shadow-xl">
+        {options.map(([key,title])=><button key={key} className={'block w-full whitespace-nowrap rounded-xl px-3 py-2 text-left hover:bg-white/10 '+(key===value?'bg-white/10 text-white':'text-zinc-400')} onClick={()=>{apply(key);open('')}}>{title}</button>)}
+      </div>}
+    </div>
+  }
+  const width=bounds?Math.min(748,bounds.right-bounds.left):748
+  const pos=bounds?{width,left:Math.max(bounds.left,Math.min(x-width/2,bounds.right-width))}:
+    {left:'clamp(8px, '+x+'px - min(374px, 50% - 8px), max(8px, 100% - 756px))',width:'min(748px, 100% - 16px)'}
+  return <>
+    {initial.url&&<div style={{left:x,top:y-74}} className="absolute z-[39] flex -translate-x-1/2 items-center gap-4 whitespace-nowrap rounded-2xl border border-white/10 bg-[#232323] px-4 py-2 text-xs" onMouseDown={e=>e.stopPropagation()}>
+      <button className="flex items-center gap-2" onClick={()=>change('截取')}><Scissors size={15}/>截取</button>
+      <button onClick={()=>change('配音旁白')}>配音旁白</button>
+      <RevealFile url={initial.url} size={15}/>
+      <a href={initial.url} download={initial.name} title="下载音频"><Download size={15}/></a>
+    </div>}
+    <div data-history-node={node.id} style={{...pos,top:bottom+18}} className="absolute z-[39] flex items-start gap-1 text-[13px] text-zinc-100" onMouseDown={e=>{e.stopPropagation();if(!(e.target as Element).closest('button'))open('')}} onDoubleClick={e=>e.stopPropagation()}>
+      <input ref={fileRef} type="file" hidden accept="audio/*" onChange={handleUpload}/>
+      <div className="grid shrink-0 gap-1 rounded-[22px] bg-[#242424] p-2">
+        {['配音旁白','音乐配乐','音效','音色','视频提取','截取'].map((name,i)=>{
+          const Icon=[Mic,Music,Volume2,AudioWaveform,Film,Scissors][i]
+          return <button disabled={busy||name==='截取'&&!initial.url} key={name} onClick={()=>{change(name);open('')}} className={'flex items-center gap-2 rounded-full px-3 py-3 disabled:opacity-30 hover:bg-white/10 '+(mode===name?'bg-white/15':'text-zinc-400')}><Icon size={14}/>{name}</button>
+        })}
+      </div>
+      <div className="min-w-0 flex-1 space-y-2 rounded-[22px] bg-[#242424] p-2 shadow-lg">
+        {mode==='配音旁白'&&!seed&&<div className="flex gap-1">
+          {picker('音色',ttsVoice,ttsVoices.map(v=>[v.id,v.label]),voice=>{setTtsVoice(voice);save({voice})})}
+          {picker('语速',ttsRate,[['-15%','0.85×'],['+0%','1.0×'],['+15%','1.15×'],['+25%','1.25×']],rate=>{setTtsRate(rate);save({rate})})}
+          {picker('声调',ttsPitch,[['-6Hz','低沉'],['+0Hz','标准'],['+6Hz','明亮']],pitch=>{setTtsPitch(pitch);save({pitch})})}
+          {picker('音效',ttsFx,[['none','原声'],['cinema_warm','电影暖声'],['broadcast','广播'],['hall_reverb','混响']],v=>{const fx=v as typeof ttsFx;setTtsFx(fx);save({fx})})}
+        </div>}
+        <button disabled={busy} className="flex items-center gap-1 rounded-lg bg-white/5 px-2 py-1 text-xs text-white/70 hover:bg-white/10" onClick={()=>fileRef.current?.click()}><Upload size={13}/>上传音频</button>
+        {(mode==='配音旁白'||extra)?<>
+          {tone&&<div className="flex items-center gap-2">{picker('基础声音',draft.voice,[['Grady','Grady'],['Ainsley','Ainsley']],voice=>patch({voice}))}<input aria-label="试听台词" disabled={busy} className="w-2/3 rounded-xl bg-white/5 p-3" value={draft.line} placeholder="试听台词" onChange={e=>patch({line:e.target.value})}/></div>}
+          <textarea disabled={busy} value={value} onChange={e=>write(e.target.value)} placeholder={tone?'描述音色、语气和节奏…':extra?'描述想听到的声音…':'输入旁白或对白…'} className="block h-20 w-full resize-y bg-transparent px-2 leading-6 outline-none"/>
+          {extra&&<div className="flex flex-wrap gap-1 px-1">{Object.entries(presets[mode]).map(([label,text])=><button key={label} disabled={busy} title={text} className="rounded-lg bg-white/10 px-2 py-1 text-xs text-white/70 hover:bg-white/20" onClick={()=>write(!value.trim()||Object.values(presets[mode]).includes(value)?text:value.trim()+' '+text)}>{label}</button>)}</div>}
+          <div className="audio-actions flex items-center justify-between pl-2">
+            {extra?<span>Seed Audio 1.5　<small className="text-white/50">{tone?"音色试听":"提示词试验"}</small></span>:picker('',seed?'seed':'ms',[['ms','Microsoft Edge · 微软配音'],['seed','Hig · Seed Audio 1.5']],v=>{setSeed(v==='seed');save({seed:v==='seed'});localStorage.setItem('hig.speechModel',v)})}
+            {busy?<span role="status" aria-label="处理中" className="grid h-8 w-8 place-items-center rounded-xl bg-white/[.06] text-zinc-400"><Loader2 size={16} className="animate-spin"/></span>:
+              <button type="button" disabled={!value.trim()||!prompt||(useHig&&price===undefined&&!current?.error)}
+                onClick={handleGenerateTts} title={hint} aria-label={current?.error?'重试查价':hint} className="editor-generate">
+                <Zap size={13} fill="currentColor" strokeWidth={1.7}/>{label}
+              </button>}
           </div>
-          <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/[0.08] hover:text-white">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div className="space-y-4 p-5 text-[12.5px]">
-          {/* Source actions */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.07] bg-[#18181A] p-3.5">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => fileRef.current?.click()}
-                className="flex items-center gap-1.5 rounded-xl bg-white/[0.08] px-3 py-1.5 text-[12px] text-zinc-100 hover:bg-white/[0.15]"
-              >
-                <Upload className="h-3.5 w-3.5" /> 上传配音 / BGM / 音效
-              </button>
-              {videoSources.length > 0 && (
-                <select
-                  defaultValue=""
-                  onChange={(e) => {
-                    const idx = Number(e.target.value);
-                    if (!Number.isNaN(idx) && videoSources[idx]) {
-                      handleExtractFromVideo(videoSources[idx].url, videoSources[idx].label);
-                    }
-                    e.target.value = '';
-                  }}
-                  className="rounded-xl border border-ui-400/35 bg-ui-500/15 px-3 py-1.5 text-[12px] text-ui-200 outline-none"
-                >
-                  <option value="" className="bg-[#1e1e1f]">从视频提取原生 32kHz 立体声…</option>
-                  {videoSources.map((v, idx) => (
-                    <option key={`${v.url}-${idx}`} value={idx} className="bg-[#1e1e1f]">
-                      {v.label}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-            <span className="text-[11px] text-zinc-500">
-              {state.sampleRate} Hz · {state.channels}ch · {state.duration.toFixed(2)}s
-            </span>
-          </div>
-
-          {/* Zero-VRAM Neural TTS Voiceover Generator */}
-          <div className="rounded-2xl border border-ui-400/20 bg-ui-500/[0.04] p-3.5 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-[12px] font-medium text-ui-200">
-                <Mic className="h-3.5 w-3.5 text-ui-400" />
-                <span>AI 神经旁白 / 角色配音 (零显存 · 自动输出 32kHz 立体声)</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <select
-                  value={ttsVoice}
-                  onChange={(e) => setTtsVoice(e.target.value)}
-                  className="rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1 text-[11.5px] text-zinc-100 outline-none"
-                >
-                  {ttsVoices.map((v) => (
-                    <option key={v.id} value={v.id} className="bg-[#18181b]">
-                      {v.label}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={ttsRate}
-                  onChange={(e) => setTtsRate(e.target.value)}
-                  className="rounded-lg border border-white/[0.12] bg-black/45 px-2 py-1 text-[11px] text-zinc-200 outline-none"
-                >
-                  <option value="-15%" className="bg-[#18181b]">语速 0.85x</option>
-                  <option value="+0%" className="bg-[#18181b]">语速 1.0x</option>
-                  <option value="+15%" className="bg-[#18181b]">语速 1.15x</option>
-                  <option value="+25%" className="bg-[#18181b]">语速 1.25x</option>
-                </select>
-                <select
-                  value={ttsPitch}
-                  onChange={(e) => setTtsPitch(e.target.value)}
-                  className="rounded-lg border border-white/[0.12] bg-black/45 px-2 py-1 text-[11px] text-zinc-200 outline-none"
-                >
-                  <option value="-6Hz" className="bg-[#18181b]">低沉声调</option>
-                  <option value="+0Hz" className="bg-[#18181b]">标准声调</option>
-                  <option value="+6Hz" className="bg-[#18181b]">明亮声调</option>
-                </select>
-                <select
-                  value={ttsFx}
-                  onChange={(e) => setTtsFx(e.target.value as 'none' | 'cinema_warm' | 'broadcast' | 'hall_reverb')}
-                  className="rounded-lg border border-white/[0.12] bg-black/45 px-2 py-1 text-[11px] text-ui-200 outline-none"
-                >
-                  <option value="none" className="bg-[#18181b]">原声直出</option>
-                  <option value="cinema_warm" className="bg-[#18181b]">电影暖声 EQ</option>
-                  <option value="broadcast" className="bg-[#18181b]">广播响度</option>
-                  <option value="hall_reverb" className="bg-[#18181b]">影厅混响</option>
-                </select>
-              </div>
-            </div>
-            <div className="flex gap-2">
-              <input
-                value={ttsText}
-                onChange={(e) => setTtsText(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && !busy && handleGenerateTts()}
-                placeholder="输入中文/英文旁白或角色台词（可连接上游文本节点自动带入）..."
-                className="flex-1 rounded-xl border border-white/10 bg-black/40 px-3 py-1.5 text-[12px] text-zinc-100 placeholder-zinc-500 outline-none focus:border-ui-400/50 select-text"
-              />
-              <button
-                type="button"
-                disabled={busy || !ttsText.trim()}
-                onClick={handleGenerateTts}
-                className="flex shrink-0 items-center gap-1.5 rounded-xl bg-ui-400 px-3.5 py-1.5 text-[12px] font-semibold text-zinc-950 hover:bg-ui-300 disabled:opacity-45"
-              >
-                {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-                生成配音
-              </button>
-            </div>
-          </div>
-
-          {/* Interactive Waveform Display */}
-          <div className="rounded-2xl border border-white/[0.07] bg-[#141416] p-4">
-            <div className="mb-2 flex items-center justify-between gap-2 text-[11.5px] text-zinc-400">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="truncate text-zinc-200">{state.name}</span>
-                {state.sourceLabel && (
-                  <span className="shrink-0 rounded-full border border-ui-400/25 bg-ui-500/[0.12] px-2 py-0.5 text-[10px] text-ui-200">
-                    {state.sourceLabel}
-                  </span>
-                )}
-              </div>
-              {busy && <span className="flex shrink-0 items-center gap-1 text-ui-300"><Loader2 className="h-3 w-3 animate-spin" /> 处理中…</span>}
-            </div>
-            <div className="flex h-28 items-end gap-[2px] rounded-xl bg-black/40 px-3 py-3">
-              {(state.peaks.length ? state.peaks : Array.from({ length: 100 }, (_, i) => 0.1 + 0.3 * Math.abs(Math.sin(i * 0.25)))).map((p, idx) => {
-                const ratio = idx / Math.max(1, (state.peaks.length || 100) - 1);
-                const t = ratio * (state.duration || 1);
-                const inRange = !state.duration || (t >= state.trimStart && t <= (state.trimEnd || state.duration));
-                return (
-                  <div
-                    key={idx}
-                    style={{ height: `${Math.max(8, Math.round(p * 100))}%` }}
-                    className={`flex-1 rounded-full transition-colors ${
-                      state.url ? (inRange ? 'bg-gradient-to-t from-ui-500 to-ui-200' : 'bg-zinc-700/40') : 'bg-zinc-800'
-                    }`}
-                  />
-                );
-              })}
-            </div>
-            {state.url ? (
-              <audio key={state.url} src={state.url} controls className="mt-3 w-full h-9" />
-            ) : (
-              <div className="mt-3 flex items-center justify-center gap-1.5 text-[11.5px] text-zinc-500">
-                <Film className="h-3.5 w-3.5" /> 选择上方视频一键提取 32kHz 立体声或上传本地音频即可波形试听
-              </div>
-            )}
-          </div>
-
-          {/* Trim & Gain Controls */}
-          <div className="grid grid-cols-3 gap-3 rounded-2xl border border-white/[0.07] bg-[#18181A] p-4">
-            <label className="block">
-              <span className="text-[11px] text-zinc-400">裁剪起点 (s)</span>
-              <input
-                type="number"
-                step={0.1}
-                min={0}
-                value={state.trimStart}
-                onChange={(e) => commit({ ...state, trimStart: Number(e.target.value) })}
-                className="mt-1 w-full rounded-xl bg-white/[0.06] px-3 py-1.5 text-zinc-100 outline-none select-text"
-              />
-            </label>
-            <label className="block">
-              <span className="text-[11px] text-zinc-400">裁剪终点 (s)</span>
-              <input
-                type="number"
-                step={0.1}
-                min={0}
-                value={state.trimEnd}
-                onChange={(e) => commit({ ...state, trimEnd: Number(e.target.value) })}
-                className="mt-1 w-full rounded-xl bg-white/[0.06] px-3 py-1.5 text-zinc-100 outline-none select-text"
-              />
-            </label>
-            <label className="block">
-              <span className="text-[11px] text-zinc-400">增益调节 ({state.volumeDb > 0 ? `+${state.volumeDb}` : state.volumeDb} dB)</span>
-              <input
-                type="range"
-                min={-18}
-                max={12}
-                step={1}
-                value={state.volumeDb}
-                onChange={(e) => commit({ ...state, volumeDb: Number(e.target.value) })}
-                className="mt-3 w-full accent-ui-400"
-              />
-            </label>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <button
-              type="button"
-              disabled={!state.url || busy}
-              onClick={() => {
-                const dst = addNode('video', node.x + node.width + 110, node.y, {
-                  title: 'H3 Ref2VA 音色克隆视频',
-                  videoMode: 'ref2va',
-                  modelPreset: 'h3-singularity-pika',
-                  prompt: '主角面对镜头自然讲述台词，口型与情绪严格同步 <Audio 1> 参考声线与音色，35mm 电影浅景深特写。',
-                });
-                addEdge(node.id, dst.id, 'audio', '<Audio 1>');
-                pushToast('已将本 32kHz 音轨绑定为 MiniMax H3 Ref2VA <Audio 1> 声线参考！', 'success');
-                onClose();
-              }}
-              className="flex items-center gap-1.5 rounded-xl border border-ui-400/35 bg-ui-500/15 px-3.5 py-2 text-[12px] font-medium text-ui-200 hover:bg-ui-500/25 disabled:opacity-40"
-            >
-              <Sparkles className="h-3.5 w-3.5" /> 绑定为 H3 Ref2VA 音色克隆参考 (&lt;Audio 1&gt;)
-            </button>
-            <button
-              type="button"
-              disabled={!state.url || busy}
-              onClick={handleApplyTrim}
-              className="flex items-center gap-1.5 rounded-xl bg-zinc-100 px-4 py-2 text-[12.5px] font-semibold text-zinc-950 hover:bg-white disabled:opacity-40"
-            >
-              <Scissors className="h-4 w-4" /> 应用 FFmpeg 裁剪与电平处理
-            </button>
-          </div>
-        </div>
+        </>:mode==='视频提取'?<div className="max-h-40 overflow-auto">{!videoSources.length&&'暂无可提取的视频'}{videoSources.map((v,i)=><button key={i} disabled={busy} onClick={()=>handleExtractFromVideo(v.url,v.label)} className="block w-full truncate rounded-lg p-2 text-left hover:bg-white/10">{v.label}</button>)}</div>:
+        <div className="flex flex-wrap items-center gap-3 p-2">
+          {(['trimStart','trimEnd','volumeDb'] as const).map((k,i)=><label key={k}>{['起点 (秒)','终点 (秒)','增益 (dB)'][i]}<input className="ml-1 w-16 rounded-lg bg-white/10 p-1" type="number" step=".1" value={trim[k]} onChange={e=>setTrim({...trim,[k]:Number(e.target.value)})}/></label>)}
+          <button disabled={busy||trim.trimStart<0||trim.trimEnd<=trim.trimStart||trim.trimEnd>trim.duration+.01} onClick={handleApplyTrim}>应用截取</button>
+        </div>}
       </div>
     </div>
-  );
-};
+  </>
+}

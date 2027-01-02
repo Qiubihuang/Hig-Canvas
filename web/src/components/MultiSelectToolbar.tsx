@@ -36,7 +36,7 @@ interface Props {
   panX: number;
   panY: number;
   zoom: number;
-  onAddDownstreamFromSelection: (worldX: number, worldY: number, anchorNode: CanvasNode) => void;
+  onAddDownstreamFromSelection: (x: number, y: number, inputs: CanvasNode[]) => void;
 }
 
 /**
@@ -62,6 +62,7 @@ export const MultiSelectToolbar: React.FC<Props> = ({
   const pushToast = useStudioStore((s) => s.pushToast);
   const edges = useStudioStore((s) => s.edges);
   const activeSidebarTab = useStudioStore((s) => s.activeSidebarTab);
+  const bounds=useStageBounds(s=>s.area)
 
   const [openDrop, setOpenDrop] = useState<null | 'align' | 'color' | 'group' | 'skill'>(null);
   const [skillName, setSkillName] = useState('');
@@ -103,25 +104,25 @@ export const MultiSelectToolbar: React.FC<Props> = ({
   const boxW = (maxX - minX) * zoom;
   const boxH = (maxY - minY) * zoom;
 
-  const minSafeLeft = activeSidebarTab ? 392 : 74;
-  const estimatedBarW = Math.min(group?536:740, window.innerWidth - minSafeLeft - 16);
+  const minSafeLeft = bounds?.left??(activeSidebarTab ? 392 : 74);
+  const right=bounds?.right??(window.innerWidth-16)
+  const estimatedBarW = Math.min(group?536:740, right - minSafeLeft);
   const idealBarLeft = boxLeft + boxW / 2 - estimatedBarW / 2;
-  const barLeft = Math.max(minSafeLeft, Math.min(idealBarLeft, window.innerWidth - estimatedBarW - 16));
+  const barLeft = Math.max(minSafeLeft, Math.min(idealBarLeft, right - estimatedBarW));
   const barTop = Math.max(58, Math.min(boxTop - (group?70:50), window.innerHeight - 104));
 
   const hasGrouped = selectedNodes.some((n) => Boolean(n.groupId));
   const chainableCount = selectedNodes.filter((n) => n.kind === 'video' || n.kind === 'image').length;
-  const rightmostNode = [...selectedNodes].sort((a, b) => b.x + b.width - (a.x + a.width))[0];
 
   const handleSaveToAssets = async () => {
-    const withMedia = selectedNodes.filter((n) => n.mediaUrl || n.audioData?.url || n.directorData?.snapshotUrl);
+    const withMedia = selectedNodes.filter((n) => n.mediaUrl || n.audioData?.url);
     if (withMedia.length === 0) {
       pushToast('选中节点暂无已生成的图片/视频/音频，请先生成后再保存到资产库', 'info');
       return;
     }
     let count = 0;
     for (const n of withMedia) {
-      const url = n.mediaUrl || n.audioData?.url || n.directorData?.snapshotUrl;
+      const url = n.mediaUrl || n.audioData?.url;
       if (!url) continue;
       const type = n.kind === 'video' ? 'video' : n.kind === 'audio' ? 'audio' : 'image';
       await api
@@ -205,11 +206,11 @@ export const MultiSelectToolbar: React.FC<Props> = ({
         {/* External Right `+` Port on selection frame */}
         <button
           type="button"
-          title="从选区向右扩展下游节点"
+          title={group?'使用分组创建下游节点':'使用选区创建下游节点'}
           onMouseDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();
-            onAddDownstreamFromSelection(maxX + 80, (minY + maxY) / 2 - 90, rightmostNode);
+            onAddDownstreamFromSelection(e.clientX,e.clientY,selectedNodes);
           }}
           className="pointer-events-auto absolute -right-11 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border border-white/25 bg-[#1D1D20] text-zinc-200 shadow-lg transition-all hover:scale-110 hover:border-ui-400/70 hover:text-white"
         >
@@ -392,3 +393,4 @@ export const MultiSelectToolbar: React.FC<Props> = ({
     </>
   );
 };
+import {useStageBounds} from './production/stageBounds'

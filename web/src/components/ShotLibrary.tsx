@@ -45,7 +45,7 @@ export function ShotLibrary({ target, apply }: {
           {Object.entries(groups).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>
       </div>}
-    <div className="max-h-[44vh] space-y-2 overflow-y-auto overscroll-contain [scrollbar-width:thin] [color-scheme:dark]">
+    <div className="max-h-[44vh] library-grid library-grid-wide overflow-y-auto overscroll-contain [scrollbar-width:thin] [color-scheme:dark]">
       {!!shots.length && !visible.length && <p>没有匹配的镜头，请更换关键词或分类。</p>}
       {visible.map(s => <button key={s.id} type="button" title={s.id}
         className="block w-full rounded-xl bg-white/5 p-3 text-left leading-relaxed text-zinc-100 transition-colors hover:bg-white/10 focus-visible:outline-white/60"

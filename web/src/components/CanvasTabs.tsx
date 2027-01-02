@@ -1,9 +1,11 @@
 import {useEffect,useRef,useState} from 'react'
 import {List,MoreHorizontal,Plus,X} from 'lucide-react'
 import {useStudioStore as useStore} from '../store/studioStore'
+import {dragCanvas,moveCanvas} from './canvasTabOrder'
+import {film,useFilm} from './production/layout'
 
 type Anchor={id:string;left:number;top:number}
-const icon=<img src="/hig-icons/focus.svg" width={13} height={13} alt=""/>
+const icon=<img src="/hig-icons/focus.svg" width={13} height={13} draggable={false} alt=""/>
 export function CanvasTabs(){
  const pages=useStore(s=>s.canvases),active=useStore(s=>s.activeCanvasId)
  const key='closed-pages:'+useStore(s=>s.projectId)
@@ -14,11 +16,55 @@ export function CanvasTabs(){
  const [deleting,remove]=useState('')
  const root=useRef<HTMLDivElement>(null)
  const tabs=useRef<HTMLDivElement>(null)
+ const stopDrag=useRef<(()=>void)|undefined>(undefined)
+ const moved=useRef(false)
  const state=useStore.getState
- const visible=pages.filter(c=>c.id===active||!closed.includes(c.id))
+ const showTests=useFilm(s=>s.showTests)
+ const available=pages.filter(c=>c.id===active||showTests||!c.testOnly)
+ const visible=available.filter(c=>c.id===active||!closed.includes(c.id))
  const target=pages.find(c=>c.id===menu?.id)
  function dismiss(){show(false);setMenu(null);edit('');remove('')}
  function remember(ids:string[]){hide(ids);try{localStorage.setItem(key,JSON.stringify(ids))}catch{}}
+ useEffect(()=>()=>stopDrag.current?.(),[])
+ function reorder(from:string,to:string){
+   useStore.setState(s=>{
+     const canvases=moveCanvas(s.canvases,from,to)
+     return canvases===s.canvases?s:{canvases}
+   })
+ }
+ function handle(id:string,vertical=false){
+   return {
+     'aria-current':id===active,
+     onPointerDown:(e:React.PointerEvent<HTMLButtonElement>)=>{
+       if(!e.isPrimary||e.button!==0)return
+       stopDrag.current?.()
+       moved.current=false
+       stopDrag.current=dragCanvas(e,vertical,()=>{
+         moved.current=true
+         setMenu(null)
+         if(!vertical)show(false)
+       },reorder)
+     },
+     onClick:(e:React.MouseEvent)=>{
+       if(moved.current&&e.detail>0)return
+       open(id)
+     },
+     onKeyDown:(e:React.KeyboardEvent<HTMLButtonElement>)=>{
+       if(!e.altKey)return
+       const delta=e.key===(vertical?'ArrowUp':'ArrowLeft')?-1:e.key===(vertical?'ArrowDown':'ArrowRight')?1:0
+       if(!delta)return
+       e.preventDefault()
+       e.stopPropagation()
+       const items=vertical?pages:visible
+       const next=items[items.findIndex(p=>p.id===id)+delta]
+       if(next){
+         const el=e.currentTarget
+         reorder(id,next.id)
+         requestAnimationFrame(()=>{el.focus({preventScroll:true});el.scrollIntoView({block:'nearest',inline:'nearest'})})
+       }
+     }
+   }
+ }
  useEffect(()=>{
    if(closed.includes(active))remember(closed.filter(id=>id!==active))
    tabs.current?.querySelector('[data-active=true]')?.scrollIntoView({block:'nearest',inline:'nearest'})
@@ -66,16 +112,20 @@ export function CanvasTabs(){
    <button title="全部画布" aria-expanded={list} className={'grid h-7 w-7 place-items-center rounded-lg text-neutral-400 hover:bg-white/10 '+(list?'bg-white/[.06]':'')} onClick={()=>{show(!list);setMenu(null)}}><List size={14}/></button>
    {list&&<div className="hc-pop absolute top-[34px] w-[220px] max-h-[72vh] overflow-auto p-2" onScroll={()=>setMenu(null)}>
      <div className="px-1 pb-2 pt-0.5 text-neutral-500">全部画布</div>
-     {pages.map(c=><div key={c.id} className={'hc-row '+(menu?.id===c.id||c.id===active?'bg-white/[.14]':'')}>
-       {rename===c.id?input(c.id,c.name):<button className="flex min-w-0 flex-1 items-center gap-2 self-stretch pl-2.5" onClick={()=>open(c.id)}>{icon}<span className="truncate">{c.name}</span></button>}
+     {pages.some(c=>c.testOnly)&&<button className="hc-row w-full text-neutral-400" onClick={()=>film({showTests:!showTests,choice:null})}>{showTests?'隐藏测试画布':'查看测试画布'}</button>}
+     {available.map(c=><div key={c.id} data-page={c.id} className={'hc-row '+(menu?.id===c.id||c.id===active?'bg-white/[.14]':'')}>
+       {rename===c.id?input(c.id,c.name):<button title={c.name} className="flex min-w-0 flex-1 items-center gap-2 self-stretch pl-2.5" {...handle(c.id,true)}>{icon}<span className="truncate">{c.name}</span></button>}
        <button className="grid h-7 w-8 place-items-center" title="画布操作" onClick={e=>more(c.id,e.currentTarget,true)}><MoreHorizontal size={16}/></button>
      </div>)}
    </div>}
   </div>
   <div ref={tabs} className="hig-tabs" onScroll={()=>{if(!list)setMenu(null)}} onWheel={e=>{if(e.deltaY)e.currentTarget.scrollLeft+=e.deltaY}}>
-    {visible.map(c=><div key={c.id} className="hig-tab" data-active={c.id===active}>
-     {rename===c.id&&!list?input(c.id,c.name):<button className="min-w-0 flex-1" title={c.name} onClick={()=>open(c.id)} onDoubleClick={()=>edit(c.id)}>{icon}<span>{c.name}</span></button>}
-     <button title="画布操作" onClick={e=>more(c.id,e.currentTarget)}><MoreHorizontal size={16}/></button>
+    {visible.map(c=><div key={c.id} className="hig-tab" data-page={c.id} data-active={c.id===active}>
+     {rename===c.id&&!list?input(c.id,c.name):<button title={c.name} {...handle(c.id)}
+       onContextMenu={e=>{e.preventDefault();more(c.id,e.currentTarget)}}
+       onAuxClick={e=>{if(e.button===1)close(c.id)}}
+       onDoubleClick={()=>{if(!moved.current)edit(c.id)}}>{icon}<span>{c.name}</span></button>}
+     {c.id===active&&<button title="画布操作" onClick={e=>more(c.id,e.currentTarget)}><MoreHorizontal size={16}/></button>}
      <button title="关闭画布" onClick={()=>close(c.id)}><X size={13}/></button>
     </div>)}
   </div>

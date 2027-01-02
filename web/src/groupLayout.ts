@@ -1,4 +1,32 @@
 import type {CanvasNode,NodeGroup} from './types/canvas'
+import {getAllowedContextTypes} from './data/presets'
+import type {NodeKind} from './types/canvas'
+
+export function downstreamInputs(nodes:CanvasNode[],kind:NodeKind){
+  return nodes.filter(n=>n.material
+    ? kind==='video'||(kind==='image'&&n.material.key!=='rhythm')
+    : getAllowedContextTypes(n.kind,'downstream').has(kind))
+}
+
+// Keep slightly offset cards on the same row, independently of selection order.
+export function readingOrder(nodes:CanvasNode[]){
+  const ordered:CanvasNode[]=[]
+  let row:CanvasNode[]=[]
+  let bottom=-Infinity
+  const flush=()=>ordered.push(...row.sort((a,b)=>a.x-b.x||a.y-b.y))
+  for(const n of [...nodes].sort((a,b)=>a.y-b.y||a.x-b.x)){
+    if(n.y>=bottom){flush();row=[];bottom=n.y+n.height/2}
+    row.push(n)
+    bottom=Math.min(bottom,n.y+n.height/2)
+  }
+  flush()
+  return ordered
+}
+
+// The backdrop participates in a multi-selection only when the entire group is selected.
+export function groupDragIds(members:CanvasNode[], selected:Set<string>, selection:string[]) {
+  return members.every(n=>selected.has(n.id)) ? selection : members.map(n=>n.id)
+}
 
 export function exactGroup(groups:NodeGroup[],ids:string[]){
   if(ids.length<2)return

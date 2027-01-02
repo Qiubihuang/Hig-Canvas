@@ -73,11 +73,11 @@ function quote(key:string){
 }
 export function useCreditQuote(payload:any,count:number,enabled:boolean,defaultQuality?:string){
  // Send only pricing controls. Never upload drafts, reference paths or user prompts automatically.
- const {modelPreset,kind,aspect,resolution,duration,nativeAudio,hfOptions}=payload
- const reference=!!(payload.firstFrameUrl||payload.lastFrameUrl||payload.refVideoUrl||payload.refImageUrls.length)
+ const {modelPreset,kind,aspect,resolution,duration,nativeAudio,hfOptions}=payload||{}
+ const reference=!!(payload&&(payload.firstFrameUrl||payload.lastFrameUrl||payload.refVideoUrl||payload.refImageUrls.length))
  const session=useSyncExternalStore(subscribe,()=>revision)
  const options=kind!=='image'&&Object.fromEntries(Object.entries(hfOptions||{}).filter(([k])=>!reference||!['mode','extension_mode'].includes(k)).sort(([a],[b])=>a.localeCompare(b)))
- const key=kind==='image'?imagePriceKey(payload,defaultQuality):JSON.stringify({modelPreset,kind,aspect,resolution,duration,nativeAudio,hfOptions:options,prompt:'mountains'})
+ const key=!enabled?'':kind==='image'?imagePriceKey(payload,defaultQuality):JSON.stringify({modelPreset,kind,aspect,resolution,duration,nativeAudio,hfOptions:options,prompt:'mountains'})
  const [state,set]=useState<{key:string,session:number,error?:string}>()
  const price=enabled?savedPrice(key):undefined
  useEffect(()=>{

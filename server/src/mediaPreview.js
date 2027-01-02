@@ -4,6 +4,9 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
+import {cached} from './filmRoutes.js'
+import {bucketFile} from './storageLayout.js'
+import {lookup,status} from './filmStorage.js'
 
 /**
  * Fit a depth/control image into the target width×height using contain + black padding
@@ -51,8 +54,8 @@ export function createPreviewCache(dataDir,config={}){
   async function trim(){
     const entries=[]
     let total=0
-    for(const name of await readdir(dir)){
-      if(!/^[a-f0-9]{64}\.preview$/.test(name))continue
+    for(const name of await readdir(dir,{recursive:true})){
+      if(!/^[a-f0-9]{64}\.preview$/.test(path.basename(name)))continue
       const file=path.join(dir,name)
       const st=await lstat(file).catch(()=>null)
       if(!st?.isFile())continue
@@ -110,7 +113,7 @@ export function createPreviewCache(dataDir,config={}){
       const data=await produce(file,size)
       const tmp=target+'.'+randomUUID()+'.tmp'
       try{
-        await mkdir(dir,{recursive:true})
+        await mkdir(path.dirname(target),{recursive:true})
         await writeFile(tmp,data)
         await rename(tmp,target)
         if(++writes%128===0)void trim().catch(()=>{})
@@ -118,12 +121,13 @@ export function createPreviewCache(dataDir,config={}){
       return data
     })
   }
-  return async(file,size)=>{
+  return async(file,size,volatile=false)=>{
     const st=await lstat(file)
     if(!st.isFile())throw Error('Not a file')
     const key=createHash('sha256').update(JSON.stringify([file,size,st.size,st.mtimeMs,st.ctimeMs])).digest('hex')
     if(!running.has(key)){
-      const task=load(file,size,path.join(dir,key+'.preview')).finally(()=>running.delete(key))
+      const target=config.shardPreviews?bucketFile(dir,key,key+'.preview',{write:true,flat:true}):path.join(dir,key+'.preview')
+      const task=(volatile?limit(()=>produce(file,size)):load(file,size,target)).finally(()=>running.delete(key))
       running.set(key,task)
     }
     return running.get(key)
@@ -131,16 +135,24 @@ export function createPreviewCache(dataDir,config={}){
 }
 
 export function mediaPreview(app, assets, config) {
-  const preview=createPreviewCache(assets.dataDir,config)
+  const preview=createPreviewCache(assets.dataDir,{...config,shardPreviews:!!assets.vault})
   app.get('/api/v2/preview', async (req, res) => {
     const url=req.query.url
     if(typeof url!=='string'||!/^\/(?:media|exports)\/[^\\/?:]+[.](png|jpg|jpeg|webp|avif|gif|mp4|webm|mov|mkv|m4v)$/i.test(url))
       return res.sendStatus(400)
-    const file=assets.resolveMediaPath(url)
-    if(!file)return res.sendStatus(404)
+    const ref=lookup(assets,url,undefined,true)
     const size=req.query.hd==='1'?1920:req.query.large==='1'?960:320
     try{
-      const data=await preview(file,size)
+      const cache=ref&&cached(assets,ref.ref.sha256,'thumbnails',size===320)
+      const offline=ref&&(await status(assets,url,ref.lib.projectId)).state!=='online'
+      const hit=cache&&(offline||size===320)&&await readFile(cache).catch(()=>null)
+      const file=!hit&&assets.resolveMediaPath(url)
+      if(!hit&&!file)return res.sendStatus(404)
+      const data=hit||await preview(file,size,url.startsWith('/media/ps-'))
+      if(cache&&!hit&&size===320){
+        await mkdir(path.dirname(cache),{recursive:true})
+        await writeFile(cache,data,{flag:'wx'}).catch(()=>{})
+      }
       res.set('Cache-Control','private,max-age=3600')
         .type(data[0]===255?'image/jpeg':'image/webp').send(data)
     }catch(error){res.sendStatus(error.code==='ENOENT'?404:422)}

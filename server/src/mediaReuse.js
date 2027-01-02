@@ -5,10 +5,10 @@ import path from 'node:path'
 
 const sha=value=>createHash('sha256').update(value).digest('hex')
 const hashes=new Map()
-export async function fingerprint(file){
+export async function fingerprint(file,{fresh=false}={}){
   const s=await stat(file)
   const stamp=[s.size,s.mtimeMs,s.ctimeMs,s.ino].join('/')
-  if(hashes.get(file)?.stamp===stamp)return hashes.get(file).promise
+  if(!fresh&&hashes.get(file)?.stamp===stamp)return hashes.get(file).promise
   const promise=(async()=>{
     const hash=createHash('sha256')
     for await(const chunk of createReadStream(file))hash.update(chunk)
@@ -23,14 +23,50 @@ export async function fingerprint(file){
 const imports=new Map()
 const sizes=new WeakMap()
 export async function importOnce(store,file,asset){
-  if(!['image','video'].includes(asset.type))return store.addAsset(asset)
+  if(!['image','video','audio'].includes(asset.type))return store.addAsset(asset)
+  const projectId=asset.projectId||store.currentProjectId?.()
+  const library=store.db?.filmLibraries?.[projectId]
   const digest=await fingerprint(file.path)
   hashes.delete(file.path)
   const key=store.mediaDir+asset.type+digest
   const previous=imports.get(key)
   const work=(async()=>{
     await previous?.catch(()=>{})
+    // Reuse only an unambiguous, verified reference in this project. Never
+    // remove a caller's source file or merge two distinct version identities.
+    if(library?.mode==='linked'&&path.dirname(file.path)===store.mediaDir&&/^upload_[a-f0-9-]{36}\./i.test(path.basename(file.path))){
+      const matches=Object.entries(library.refs).filter(([,r])=>r.sha256===digest&&r.kind===asset.type)
+      if(!matches.length){
+        const {checkRoot,catalog,register,linkUrl,addRef}=await import('./filmStorage.js')
+        const {mediaType}=await import('./filmArchive.js')
+        let ref
+        try{
+          checkRoot(library)
+          const records=catalog(library.root).byHash.get(digest)
+          if(records?.length===1)ref=await register(library,records[0],mediaType)
+        }catch{/* An offline project can still receive a managed upload. */}
+        if(ref?.kind===asset.type&&store.db.filmLibraries?.[projectId]===library){
+          const url=linkUrl(library,ref)
+          addRef(library,url,ref)
+          matches.push([url,ref])
+        }
+      }
+      if(matches.length&&new Set(matches.map(([,r])=>r.key+'@'+r.version)).size===1){
+        const {resolveRef}=await import('./filmStorage.js')
+        const url=matches.find(([u])=>u.startsWith('/media/ref-'))?.[0]||matches[0][0]
+        let source
+        try{source=resolveRef(store,url,projectId)}catch{}
+        if(source&&source!==file.path){
+          const prior=store.listAssets('uploaded').find(a=>a.projectId===projectId&&a.url===url)
+          const saved=prior||store.addAsset({...asset,projectId,url,byteSize:file.size})
+          await unlink(file.path).catch(()=>{})
+          return saved
+        }
+      }
+    }
     for(const row of store.listAssets('uploaded')){
+      if(row.url?.startsWith('/media/ps-'))continue
+      if((library||store.db?.filmLibraries?.[row.projectId])&&row.projectId!==projectId)continue
       if(row.type!==asset.type || (row.byteSize!=null && row.byteSize!==file.size))continue
       const existing=store.resolveMediaPath(row.url)
       if(!existing || existing===file.path)continue
@@ -41,6 +77,16 @@ export async function importOnce(store,file,asset){
       if(!store.db.assets.includes(row))continue
       await unlink(file.path)
       return row
+    }
+    // Only promote fresh uploads in the managed directory, never external source files.
+    if(store.dataDir&&path.dirname(file.path)===store.mediaDir&&/^upload_[a-f0-9-]{36}\./i.test(path.basename(file.path))){
+      const {managedOutput}=await import('./filmReturn.js')
+      const url=await managedOutput(store,file.path)
+      if(url){
+        const saved=store.addAsset({...asset,url,byteSize:file.size})
+        await unlink(file.path).catch(()=>{})
+        return saved
+      }
     }
     return store.addAsset({...asset,byteSize:file.size})
   })()

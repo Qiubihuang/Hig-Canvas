@@ -12,6 +12,17 @@ import {
 } from 'lucide-react';
 import { useStudioStore } from '../store/studioStore';
 
+export class CompareBoundary extends React.Component<React.PropsWithChildren,{failed:boolean}> {
+  state={failed:false}
+  static getDerivedStateFromError(){return {failed:true}}
+  componentDidCatch(){
+    const s=useStudioStore.getState()
+    s.closeCompareModal()
+    s.pushToast('无法打开对比，请检查原件和当前版本','error')
+  }
+  render(){return this.state.failed?null:this.props.children}
+}
+
 /**
  * Dual-Mode Cinema Curtain Compare Modal:
  * Supports BOTH Upscaled Images AND Synchronized Dual-Video Before/After Comparison
@@ -27,6 +38,7 @@ export const CompareModal: React.FC = () => {
   const [slowMo, setSlowMo] = useState(false);
   const [curTime, setCurTime] = useState(0);
   const [duration, setDuration] = useState(0);
+  const [failed,setFailed]=useState('')
 
   const draggingRef = useRef(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -45,6 +57,7 @@ export const CompareModal: React.FC = () => {
       setSlowMo(false);
       setCurTime(0);
       setDuration(0);
+      setFailed('');
     }
   }, [compareModal]);
 
@@ -113,8 +126,13 @@ export const CompareModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-[98] bg-black/[0.84] backdrop-blur-md flex items-center justify-center p-5"
+      role="dialog" aria-label="对比原图" aria-modal="true"
+      className="fixed inset-0 z-[10000] bg-black/[0.84] flex items-center justify-center p-5"
+      onMouseDown={e=>e.stopPropagation()}
+      onClick={e=>e.stopPropagation()}
+      onWheel={e=>e.stopPropagation()}
       onPointerDown={(e) => {
+        e.stopPropagation()
         if (e.target === e.currentTarget) closeCompareModal();
       }}
     >
@@ -168,6 +186,7 @@ export const CompareModal: React.FC = () => {
             <button
               type="button"
               onClick={closeCompareModal}
+              aria-label="关闭对比"
               className="w-8 h-8 rounded-lg flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-white/10 transition"
             >
               <X className="w-4 h-4" />
@@ -192,11 +211,12 @@ export const CompareModal: React.FC = () => {
             draggingRef.current = false;
           }}
         >
-          {isVideo ? (
+          {failed?<div role="alert" className="absolute inset-0 grid place-items-center text-sm text-zinc-300">{failed}加载失败，请检查本地文件或网络</div>:isVideo ? (
             <>
               <video
                 ref={afterVidRef}
                 src={compareModal.afterUrl}
+                onError={()=>setFailed('当前视频')}
                 loop
                 playsInline
                 onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
@@ -218,6 +238,7 @@ export const CompareModal: React.FC = () => {
                 <video
                   ref={beforeVidRef}
                   src={compareModal.beforeUrl}
+                  onError={()=>setFailed('原视频')}
                   loop
                   muted
                   playsInline
@@ -231,6 +252,7 @@ export const CompareModal: React.FC = () => {
             <>
               <img
                 src={compareModal.afterUrl}
+                onError={()=>setFailed('当前图片')}
                 alt="After Upscale"
                 draggable={false}
                 className={`absolute inset-0 w-full h-full object-contain pointer-events-none transition-transform duration-200 ${
@@ -243,6 +265,7 @@ export const CompareModal: React.FC = () => {
               >
                 <img
                   src={compareModal.beforeUrl}
+                  onError={()=>setFailed('原图')}
                   alt="Original Before"
                   draggable={false}
                   className={`w-full h-full object-contain transition-transform duration-200 ${
@@ -261,7 +284,7 @@ export const CompareModal: React.FC = () => {
             超分精修 After
           </div>
 
-          {/* Divider Line + Handle */}
+          {!failed&&(
           <div
             className="absolute top-0 bottom-0 w-0.5 bg-white shadow-[0_0_16px_rgba(210,210,210,0.9)] pointer-events-none"
             style={{ left: `${splitPct}%` }}
@@ -269,7 +292,7 @@ export const CompareModal: React.FC = () => {
             <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-9 h-9 rounded-full bg-white text-zinc-950 shadow-xl flex items-center justify-center">
               <MoveHorizontal className="w-4 h-4" />
             </div>
-          </div>
+          </div>)}
         </div>
 
         {/* Synchronized Video Frame-Stepping & Scrub Bar */}

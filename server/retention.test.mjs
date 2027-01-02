@@ -43,4 +43,23 @@ test('expire only verified idle Hig originals, preserve previews and restore exa
  await cloud.import('image',a.hfJobId)
  assert.deepEqual(await fs.readFile(file),bytes)
  assert.equal(db.assets.length,1)
+
+ const trash=async body=>(await fetch(base+'trash',{method:'POST',headers:{'Content-Type':'application/json','X-Hig-Assets':'1'},body:JSON.stringify(body)})).json()
+ const id=a.hfJobId
+ await post('set',0)
+ await trash({add:[id]})
+ db.hfTrash[id]-=9*86400000
+ await post('clean')
+ assert.deepEqual(await fs.readFile(file),bytes)
+ assert.deepEqual((await trash({restore:[id]})).trash,[])
+ await trash({add:[id]})
+ db.hfTrash[id]-=11*86400000
+ db.project.nodes=[{mediaUrl:a.url}]
+ assert.deepEqual((await trash({})).expired,[id])
+ assert.equal((await post('clean')).removed,0)
+ db.project.nodes=[]
+ assert.equal((await post('clean')).removed,bytes.length)
+ await assert.rejects(fs.stat(file))
+ assert.equal(db.assets.length,0)
+ await assert.rejects(fs.stat(path.join(dataDir,'hf-previews',id+'-thumb.webp')))
 })

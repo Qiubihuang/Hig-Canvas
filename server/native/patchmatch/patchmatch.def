@@ -1,0 +1,7 @@
+LIBRARY patchmatch.dll
+EXPORTS
+PM_set_verbose
+PM_set_random_seed
+PM_inpaint
+PM_inpaint2
+PM_free_pymat
