@@ -70,7 +70,7 @@ export async function runDoubao(id,spec,bridge,store,progress=()=>{}){
   }finally{clearTimeout(timer);clearTimeout(connectTimer);jobs.delete(id)}
 }
 
-export async function exchange({op,client,token,image,stage,hidden,fallback=false,sourceUrl,canReuse}){
+export async function exchange({op,client,token,image,stage,hidden,fallback=false,sourceUrl,canReuse,reply}){
   const job=[...jobs.values()].find(j=>j.client===client&&j.data&&!j.abort.signal.aborted)
   if(op==='poll'){
     // The chat tab alone can establish that an image is ready. Never infer it
@@ -117,7 +117,8 @@ export async function exchange({op,client,token,image,stage,hidden,fallback=fals
     if(failures.has(stage)){
       if(!job.sent||job.busy)throw Error('当前任务未发送或正在保存')
       job.mark(stage)
-      job.abort.abort(Error(failures.get(stage)))
+      const detail=typeof reply==='string'?reply.replace(/\s+/g,' ').trim().slice(0,500):''
+      job.abort.abort(Error(detail?'豆包 · 未出图\n'+detail:failures.get(stage)))
       return {ok:true}
     }
     job.abort.abort(Error('豆包对话不可用，请检查绑定、登录和网页输入框，再重新生成'))

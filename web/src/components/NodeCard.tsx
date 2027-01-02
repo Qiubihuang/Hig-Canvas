@@ -1110,7 +1110,7 @@ export const NodeCard = React.memo(function NodeCard({
         {node.mediaUrl?.startsWith('/media/hf-job-')&&<OfflineCopy node={node}/>}
         {node.status === 'failed' && node.statusMessage?.startsWith('豆包 · ') && (
           <div className={`pointer-events-none absolute inset-0 z-20 flex justify-center p-3 ${node.mediaUrl ? 'items-end' : 'items-center bg-[#292929]'}`}>
-            <span role="status" className="rounded-lg border border-white/10 bg-[#171717]/95 px-3 py-2 text-center text-xs leading-relaxed text-white/90">
+            <span role="status" title={node.statusMessage} className="pointer-events-auto max-h-full overflow-y-auto whitespace-pre-line break-words rounded-lg border border-white/10 bg-[#171717]/95 px-3 py-2 text-left text-xs leading-relaxed text-white/90">
               {shortDoubaoStatus(node.statusMessage)}
             </span>
           </div>

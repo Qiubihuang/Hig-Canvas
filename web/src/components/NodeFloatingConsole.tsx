@@ -732,7 +732,7 @@ export const NodeFloatingConsole: React.FC<Props> = ({ node, screenX, screenBott
     const basePayload = collectGenPayload();
     const batchCount = collectOnly||(!isVideo&&isUpscaleMode) ? 1 : Math.max(1, Math.min(4, Number(node.batchCount || 1)));
     if(!basePayload.prompt.trim())return pushToast('请输入提示词','error')
-    if(chatImage&&doubao&&!document.documentElement.dataset.higDoubao)return pushToast('请在 Hig 扩展中绑定豆包对话','error')
+    if(chatImage&&doubao&&!document.documentElement.dataset.higDoubaoClient&&!document.documentElement.dataset.higDoubao)return pushToast('请更新 Hig 扩展并刷新画布','error')
     if(!chatImage&&!comfy.connected&&!await ensureComfyConnected())return
     if(isUpscaleMode&&!basePayload.sourceMediaUrl){pushToast('请先连入或上传超分源素材','error');return}
     const request = {

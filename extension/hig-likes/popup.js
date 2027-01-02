@@ -17,7 +17,7 @@ async function render(){
   el('bind').onclick=async()=>{
     if(!chat)return
     try{
-      await local.set({doubaoChat:chat})
+      await local.set({doubaoChat:chat,doubaoNotice:null})
       if((await local.get('doubaoChat')).doubaoChat!==chat)throw Error()
       await render()
       el('binding').textContent='✓ 绑定成功'
@@ -29,6 +29,13 @@ async function render(){
   el('check').textContent=''
   if(document.querySelector('details').open&&chat&&chat===doubaoChat)
     el('check').textContent=await chrome.tabs.sendMessage(tab.id,{doubao:'inspect'}).catch(()=>null)||'请刷新豆包页面'
+}
+el('create').onclick=async()=>{
+  el('create').disabled=true
+  try{
+    const r=await chrome.runtime.sendMessage({higBinding:'create'})
+    if(r?.error)el('creation').textContent=r.error
+  }finally{el('create').disabled=false}
 }
 el('auto').onchange=e=>local.set({auto:e.target.checked})
 el('unlink').onclick=()=>local.remove('doubaoChat')

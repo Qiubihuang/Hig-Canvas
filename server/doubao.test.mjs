@@ -89,13 +89,13 @@ test('a safety refusal fails one job, releases the queue and rejects stale repor
    assert.fail('queue did not advance')
  }
  const token=await claim()
- const refusal={op:'fail',client,token,stage:'safety'}
+ const refusal={op:'fail',client,token,stage:'safety',reply:'触发内容安全限制。可以调整画面。'}
  await assert.rejects(exchange(refusal),/未发送/)
  await exchange({op:'reserve',client,token})
  await exchange(refusal)
  await done
  assert.equal(q.jobs[0].status,'failed')
- assert.match(q.jobs[0].error,/内容安全限制/)
+ assert.match(q.jobs[0].error,/未出图\s+触发内容安全限制。可以调整画面。/)
  assert.ok(!q.jobs[0].result)
  const next=await claim()
  assert.notEqual(token,next)

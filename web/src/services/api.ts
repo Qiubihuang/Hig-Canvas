@@ -65,13 +65,15 @@ export interface AgentTaskSnapshot {
 
 function notifyDoubao(items:Record<string,unknown>[]){
   return <T>(result:T)=>{
-    if(items.some(i=>i.imageProvider==='doubao'))window.dispatchEvent(new Event('hig-doubao-start'))
+    if(items.some(i=>i.imageProvider==='doubao'))window.dispatchEvent(new CustomEvent('hig-doubao-start',{detail:items[0]?.doubaoCollectOnly?'collect':'generate'}))
     return result
   }
 }
 function generationRoute(items:Record<string,unknown>[]){
   if(items.some(i=>i.imageProvider==='doubao')){
-    const client=document.documentElement.dataset.higDoubao
+    const data=document.documentElement.dataset
+    if(!data.higDoubao&&items.some(i=>i.doubaoCollectOnly))throw Error('请先绑定原豆包对话')
+    const client=data.higDoubao||data.higDoubaoClient
     if(!client||document.documentElement.dataset.higDoubaoVersion!=='2')throw Error('请更新 Hig 扩展并绑定豆包对话')
     if(window.dispatchEvent(new Event('hig-doubao-probe',{cancelable:true})))throw Error('豆包扩展未响应，请刷新画布和豆包页面，无需重新绑定')
     for(const item of items)if(item.imageProvider==='doubao')item.doubaoClient=client

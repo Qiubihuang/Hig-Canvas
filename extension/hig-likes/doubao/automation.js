@@ -59,14 +59,18 @@
       box.querySelector('button[aria-label="发送"],[role="button"][aria-label="发送"],button[title="发送"]')
   }
   function uploaded(box,count){
+    // Doubao renders both an SVG placeholder and the actual thumbnail inside
+    // each card. Count attachments, not the images used to paint them.
+    const cards=box.querySelectorAll('[data-testid="attachment-image-card"]')
+    if(cards.length)return cards.length===count
     // Some composer versions render an attachment as a CSS thumbnail. An
     // offscreen preview may never decode, even when the upload is complete.
     const pics=[...box.querySelectorAll('img,[style*="background-image"]')].filter(i=>{
       if(i.clientWidth<28)return false
-      if(src(i))return /^(blob:|data:image|https:)/.test(src(i))
+      if(src(i))return /^(blob:|data:image\/(?!svg)|https:)/i.test(src(i))
       return !i.querySelector?.('img')&&/^url\(["']?(blob:|data:image|https:)/.test(i.style?.backgroundImage||'')
     })
-    if(count)return pics.length>=count
+    if(count)return pics.length===count
     return pics.length===0&&
       !box.querySelector('[role=progressbar],[aria-busy=true],[data-testid*="uploading"]')&&
       !/上传失败|上传中|重新上传/.test(box.innerText)
@@ -91,7 +95,7 @@
       request('stage',{stage,hidden:document.hidden,sourceUrl}).catch(()=>{})
     }
     // Race-free notification for DOM updates, resource loads and external checks.
-    function waitForResult(check,timeout,composer){
+    function waitForResult(check,timeout,composer,timeoutMessage){
       return new Promise((resolve,reject)=>{
         const end=Date.now()+timeout
         let done=false,timer
@@ -132,7 +136,7 @@
           if(done)return
           try{
             if(!valid())throw Error('对话已切换')
-            if(Date.now()>=end)throw Error(composer?'发送按钮或附件尚未就绪，未自动发送。':'未能确认本次成图，请在豆包选图回传。')
+            if(Date.now()>=end)throw Error(timeoutMessage||(composer?'发送按钮或附件尚未就绪，未自动发送。':'未能确认本次成图，请在豆包选图回传。'))
             const img=check()
             if(img)finish(null,img)
           }catch(e){finish(e)}
@@ -147,7 +151,7 @@
         }
         task.check=checkNow
         const root=composer||find('message-list')||document.body
-        observer?.observe(root,{childList:true,subtree:true,characterData:!composer,attributes:true,attributeFilter:composer?['disabled','aria-disabled','aria-busy','class','src']:['src','srcset','title','alt','aria-label','aria-busy']})
+        observer?.observe(root,{childList:true,subtree:true,characterData:!composer||!!timeoutMessage,attributes:true,attributeFilter:composer?['disabled','aria-disabled','aria-busy','class','src']:['src','srcset','title','alt','aria-label','aria-busy']})
         document.addEventListener?.('visibilitychange',checkNow)
         document.addEventListener?.('load',onLoad,{capture:true})
         tick()
@@ -167,14 +171,30 @@
       if(task.sent)throw Error('网页重新载入，已停止自动发送。请核对本次结果。')
       let el=await until(editor,20000,'请登录并检查豆包输入框。')
       const warm=document.readyState==='complete'&&Date.now()-started>1500
-      if(!warm)await pause(850)
+      if(task.cold){
+        // A new chat first paints a temporary TipTap before restoring history.
+        // Do not request foreground access just because the tab is new.
+        const began=Date.now()
+        let stable=began
+        await waitForResult(()=>{
+          const live=editor(),now=Date.now()
+          if(live!==el){el=live;stable=now}
+          if(!live||!live.closest('#input-engine-container'))return false
+          if(document.readyState!=='complete'&&now-began<6000)return false
+          return now-stable>=1000
+        },20000,document.body)
+      }else if(!warm)await pause(850)
       el=await until(editor,5000,'请检查豆包输入框。')
       let box=el.closest('#input-engine-container')
-      const empty=()=>valid()&&el===editor()&&!normalize(el.innerText)&&uploaded(box,0)
+      // Hidden Chromium tabs can defer layout. Read the actual TipTap text
+      // nodes, independent of whether the paragraphs have been painted.
+      const content=node=>normalize(node.textContent??node.innerText)
+      const empty=()=>valid()&&el===editor()&&!content(el)&&uploaded(box,0)
       if(!valid()||el!==editor())throw Error('对话已切换')
       // Only a new submission owns this bound composer. Never select the page
       // or touch a draft while collecting a previous result.
-      if(normalize(el.innerText)){
+      if(task.cold&&lastInteraction>=started&&lastInteraction)throw Error('输入框已手动操作，未发送。')
+      if(content(el)){
         el.focus({preventScroll:true})
         const selection=document.getSelection()
         const range=document.createRange()
@@ -183,14 +203,26 @@
         selection.addRange(range)
         document.execCommand('delete',false)
       }
-      if(!uploaded(box,0)){
+      // The delete icon on Doubao image cards is a hover-only SVG. It has
+      // no HTMLElement.click(). Re-query after each removal (React can remount).
+      const cleared=new WeakSet(),interaction=lastInteraction
+      await until(()=>{
+        if(lastInteraction!==interaction)throw Error('清理草稿时检测到手动操作，未发送。')
+        if(empty())return true
+        if(!valid()||editor()!==el||uploaded(box,0))return false
         const remove=box.querySelectorAll('[aria-label],[title],[data-testid]')
         for(const button of remove){
-          if(!valid()||!box.contains(button)||el!==editor())break
-          if(['aria-label','title','data-testid'].some(k=>/^(?:删除|移除)(?:参考图|图片|文件|附件)$|^(?:delete|remove)[-_ ](?:image|file|attachment)$/i.test(button.getAttribute(k)||'')))button.click()
+          if(cleared.has(button)||!box.contains(button))continue
+          const cardDelete=button.getAttribute('data-testid')==='attachment-delete-btn'&&
+            button.closest('[data-testid="attachment-image-card"]')
+          if(!cardDelete&&!['aria-label','title','data-testid'].some(k=>/^(?:删除|移除)(?:参考图|图片|文件|附件)$|^(?:delete|remove)[-_ ](?:image|file|attachment)$/i.test(button.getAttribute(k)||'')))continue
+          cleared.add(button)
+          if(typeof button.click==='function')button.click()
+          else button.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,composed:true}))
+          break
         }
-      }
-      await until(empty,3000,'旧草稿或附件未清空，未发送。')
+        return empty()
+      },8000,'旧草稿或附件未清空，未发送。')
       await request('stage',{stage:'loaded',hidden:document.hidden})
       if(!empty())throw Error('输入框已变更。')
       el.focus({preventScroll:true})
@@ -200,16 +232,21 @@
       // Wait for the exact prompt without inserting or sending it twice.
       const matches=()=>{
         const live=editor()
-        if(!live||normalize(live.innerText)!==expected)return false
+        if(!live||content(live)!==expected)return false
         el=live
         box=live.closest('#input-engine-container')
         return !!box
       }
-      await until(matches,3500,'未能完整填入提示词。')
+      if(!matches()){
+        await waitForResult(matches,18000,box,'未能完整填入提示词。')
+      }
       if(task.remoteRef)mark('reuse')
-      let accepted=false
-      if(refs.length){
-        mark('attach')
+      const busy=()=>box.querySelector('[role=progressbar],[aria-busy=true],[data-testid*="uploading"]')||
+        /上传中|解释图片/.test(box.innerText)
+      let pastedAt,retried=false,observed=false
+      function pasteRefs(){
+        el.focus({preventScroll:true})
+        if(!valid()||!matches()||!uploaded(box,0))throw Error('参考图粘贴前输入框已变化。')
         const files=new DataTransfer()
         refs.forEach((data,i)=>{
           const bytes=decodeReference(data)
@@ -217,7 +254,12 @@
           files.items.add(new File([bytes],'ref-'+(i+1)+'.'+ext,{type:'image/'+ext}))
         })
         const paste=new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:files})
-        accepted=el.dispatchEvent(paste)===false||paste.defaultPrevented
+        pastedAt=Date.now()
+        el.dispatchEvent(paste)
+      }
+      if(refs.length){
+        mark('attach')
+        pasteRefs()
         // Give the composer a render turn to register files, not time to upload.
         await pause(300)
       }
@@ -225,12 +267,24 @@
         if(!matches())return false
         const send=sendControl(box)
         if(/上传失败|重新上传/.test(box.innerText))throw Error('参考图上传失败，未发送。')
-        const attached=!refs.length||accepted||uploaded(box,refs.length)||/上传中|解释图片/.test(box.innerText)
-        return attached&&send&&!send.disabled&&send.getAttribute('aria-disabled')!=='true'&&send.getClientRects().length
+        if(refs.length){
+          // Cancelling the paste event does not prove Doubao attached the files.
+          if(!uploaded(box,0)||busy())observed=true
+          if(!uploaded(box,refs.length)){
+            // A freshly mounted editor can swallow paste before the file plugin
+            // is bound. Retry files only, never text, reservation or Send.
+            if((task.cold||task.recovered)&&!retried&&!observed&&Date.now()-pastedAt>=4500&&
+                lastInteraction<pastedAt&&!task.sent){
+              retried=true
+              pasteRefs()
+            }
+            return false
+          }
+          if(box.querySelector('[role=progressbar],[aria-busy=true],[data-testid*="uploading"]'))return false
+        }
+        return send&&!send.disabled&&send.getAttribute('aria-disabled')!=='true'&&send.getClientRects().length
       }
-      task.showAfter=Date.now()+(refs.length?4500:1500)
       await waitForResult(ready,refs.length?65000:18000,box)
-      delete task.showAfter
       if(!refs.length&&!warm)await pause(250)
       if(!valid()||!ready())throw Error('请检查参考图和提示词。')
       messages().forEach(e=>before.add(e))
@@ -284,9 +338,16 @@
     try{
       if(!task.collectOnly){
         task.submitting=true
-        try{await submit()}finally{task.submitting=false}
+        document.dispatchEvent?.(new Event('hig-doubao-compose'))
+        try{await submit()}finally{
+          task.submitting=false
+          if(!task.stopProgress)document.dispatchEvent?.(new Event('hig-doubao-release'))
+        }
       }
-      let centered,failedAt
+      let centered,failedAt,textSince=0,lastText=''
+      const replyText=response=>(response.innerText?.trim()||response.textContent||'')
+        .split(/[\r\n]+/).map(s=>s.trim()).filter(s=>s&&!/^(已回复|复制|重试|重新生成|消耗\s*[\d.]+|图片生成失败)$/.test(s))
+        .join(' ').slice(0,500)
       const latestReply=()=>{
         const list=messages()
         const index=list.findLastIndex(e=>e.dataset.testid==='send_message')
@@ -324,7 +385,7 @@
           failedAt??=Date.now()
           if(stage==='generationFailed'&&Date.now()-failedAt<800)return
           if(cached&&latestReply()!==response)throw Error('对话已更新，请核对本次成图。')
-          throw Object.assign(Error('豆包图片生成失败'),{failureStage:stage})
+          throw Object.assign(Error('豆包图片生成失败'),{failureStage:stage,reply:replyText(response)})
         }
         failedAt=undefined
         task.blocked=false
@@ -342,7 +403,21 @@
           }
         }
         const imgs=[...response.querySelectorAll(imageSelector)].filter(i=>!oldImages.has(src(i))&&i.src.startsWith('https:'))
-        if(!imgs.length)return
+        if(!imgs.length){
+          // Only a finished assistant turn with no generation or media signals
+          // can be a text-only answer. Allow a delayed card to mount first.
+          const done=seen.has('streamDone')||response.querySelector?.('[data-testid="message_action_copy"],button[aria-label="复制"]')
+          if(!done||stage||task.originalUrl||task.streamReady||seen.has('streamGenerating')||seen.has('generating')||
+             response.querySelector?.('[class*="rich-media-item-"],[data-testid="message_image_content"],[aria-busy="true"]')){
+            lastText=''
+            return
+          }
+          const text=replyText(response)
+          if(!text||/^(思考中|已回复|正在生成|生成中)[.。…]*$/.test(text))return
+          if(lastText!==text){lastText=text;textSince=Date.now();return}
+          if(Date.now()-textSince<1500||latestReply()!==response)return
+          throw Object.assign(Error('豆包未出图'),{failureStage:'declined',reply:text})
+        }
         mark('link')
         for(const i of imgs){
           if(!i.complete){
@@ -428,10 +503,10 @@
       task.stopProgress?.()
       if(!valid())return
       if(e.failureStage){
-        // Report a fixed reason code, never forward the conversation text.
+        // Only send the current failed turn's bounded explanation to the local canvas.
         // A transient bridge error may retry this report, never the prompt.
         for(let attempt=0;attempt<3&&valid();attempt++){
-          try{await request('fail',{stage:e.failureStage});return}
+          try{await request('fail',{stage:e.failureStage,reply:e.reply});return}
           catch{await pause(500)}
         }
         return
@@ -462,6 +537,10 @@
   let lastInteraction=0
   chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
     if(sender.id!==chrome.runtime.id)return
+    if(msg.doubao==='ping'){
+      reply({ok:true,chat:host()})
+      return
+    }
     if(msg.doubao==='wake'){
       reply({ok:true})
       wake().catch(console.warn)
@@ -482,24 +561,23 @@
         !!(current.submitting||current.check)&&!current.exporting
       if(waiting){
         current.checkDeadline?.()
+        document.dispatchEvent?.(new Event('hig-doubao-paint'))
         if(current.submitting)current.check?.()
-        else if(current.stopProgress)document.dispatchEvent(new Event('hig-doubao-paint'))
       }
       reply({waiting})
       return
     }
     if(msg.doubao==='check'){
       current.checkDeadline?.()
-      if(document.hidden&&current.stopProgress&&current.check){
-        document.dispatchEvent(new Event('hig-doubao-paint'))
+      if(document.hidden&&(current.submitting||current.stopProgress)&&current.check){
+        document.dispatchEvent?.(new Event('hig-doubao-paint'))
       }
       current.check?.()
       current.exportHooks?.checkDeadline?.()
       const finished=!!(current.streamReady||current.cardReady||current.exporting)
       // An older server may still send a timed recovery hint. Never activate
       // the chat for a pending result unless this turn has actually completed.
-      const needsFocus=current.submitting?Date.now()>=current.showAfter:
-        finished&&!current.captured&&(!current.revealed||current.exportBeganHidden)
+      const needsFocus=!current.submitting&&finished&&!current.captured&&(!current.revealed||current.exportBeganHidden)
       reply({ok:true,finished,submitting:!!current.submitting,
         show:!!(!current.blocked&&!current.downloading&&(current.skipRaw||!(Date.now()<current.rawDeadline))&&document.hidden&&host()===current.chat&&(current.check||current.exporting)&&needsFocus)})
     }else if(msg.doubao==='done'){

@@ -1,15 +1,17 @@
 {
   "manifest_version": 3,
   "name": "Hig 画布 · 喜爱与生图",
-  "version": "0.6.20",
+  "version": "0.6.31",
   "icons": {"16":"icons/hig16.png","32":"icons/hig32.png","48":"icons/hig48.png","128":"icons/hig128.png"},
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAk3iyRKxP6kwqaqk14P8kLhUp0P1YT8/5YBr/zwbIBALDLHYCqxcl9TswgJZpO884cKXMdiNkTmdZ0x6A3gj8XsjsOsFu7p6JGbs+NrsY269BbdSjbxHc51PnBSkdw8ekOopKxEwYJSM4qc6dL8bcwhu3h+tcVF4shZbwQTtmhk9bNAJKtjrfFD6hJJ3LL/WgkSMHUy2X1+ezT5OenWrcs64XF/mwODSYsRY48kDxSyZNjAkiEu5eFqQgLIyuuEFY1E4d2yWrSZtgn6u4bxIc18NYgj5NibN9KcPw2wmpAMhc2uyvZQ87sI9Befbcr1JSJxt5SjNRztUsY3z46gaVIwIDAQAB",
   "description": "同步 Higgsfield 喜爱，连接本机画布与已绑定的豆包生图对话。",
   "permissions": [
-    "storage"
+    "storage",
+    "scripting"
   ],
   "host_permissions": [
     "http://127.0.0.1/*",
+    "http://localhost/*",
     "https://www.doubao.com/*",
     "https://*.byteimg.com/*"
   ],
@@ -23,7 +25,7 @@
   },
   "content_scripts": [
     {
-      "matches": ["https://www.doubao.com/chat/*"],
+      "matches": ["https://www.doubao.com/chat","https://www.doubao.com/chat/*"],
       "js": ["doubao/reader.js","doubao/signals.js"],
       "run_at": "document_start",
       "world": "MAIN"
@@ -34,7 +36,7 @@
     },
     {
       "matches": ["https://www.doubao.com/chat*","https://www.doubao.com/security/doubao-region-ban*"],
-      "js": ["doubao/original.js","doubao/page.js","doubao/automation.js"]
+      "js": ["doubao/setup.js","doubao/original.js","doubao/page.js","doubao/automation.js"]
     },
     {
       "matches": [

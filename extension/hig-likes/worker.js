@@ -1,4 +1,13 @@
-importScripts('match.js','doubao/worker.js')
+importScripts('match.js','doubao/worker.js','doubao/binding.js')
+// An extension update invalidates the isolated world in already-open tabs.
+// Reattach only the local bridge, preserving the editor and canvas in memory.
+chrome.runtime.onInstalled.addListener(async()=>{
+  const tabs=await chrome.tabs.query({url:['http://127.0.0.1/*','http://localhost/*']})
+  await Promise.allSettled(tabs.map(async tab=>{
+    if(tab.discarded||!/^http:\/\/(127\.0\.0\.1|localhost):3196\//.test(tab.url||''))return
+    await chrome.scripting.executeScript({target:{tabId:tab.id},files:['doubao/canvas.js']})
+  }))
+})
 let queue=Promise.resolve()
 const latestClicks=new Map()
 chrome.runtime.onMessage.addListener((msg,sender,reply)=>{

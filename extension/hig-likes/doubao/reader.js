@@ -5,8 +5,8 @@
   // the next animation frame. While this tab owns a submission, the canvas
   // heartbeat can flush one pending frame. Don't spoof focus or visibility.
   let release
-  document.addEventListener('hig-doubao-watch',()=>{
-    release?.()
+  function startFrames(){
+    if(release)return
     const request=window.requestAnimationFrame,cancel=window.cancelAnimationFrame
     if(!request||!cancel)return
     const pending=new Map()
@@ -46,7 +46,9 @@
     window.requestAnimationFrame=frame
     window.cancelAnimationFrame=removeFrame
     document.addEventListener('hig-doubao-paint',flush)
-  })
+  }
+  document.addEventListener('hig-doubao-compose',startFrames)
+  document.addEventListener('hig-doubao-watch',startFrames)
   document.addEventListener('hig-doubao-release',()=>release?.())
   const Native=window.IntersectionObserver
   // Index observed targets by their card. A reply can contain hundreds of

@@ -1603,7 +1603,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       return;
     }
 
-    if(renderNodes.some(n=>imageProvider(n)==='doubao')&&!document.documentElement.dataset.higDoubao)return get().pushToast('请在 Hig 扩展中绑定豆包对话','error')
+    if(renderNodes.some(n=>imageProvider(n)==='doubao')&&!document.documentElement.dataset.higDoubaoClient&&!document.documentElement.dataset.higDoubao)return get().pushToast('请更新 Hig 扩展并刷新画布','error')
     if(renderNodes.some(n=>n.modelPreset!==''&&imageProvider(n)==='hig')&&!await get().ensureComfyConnected())return
 
     // Topological sort respecting directed edges among selected render nodes (tie-break left-to-right)

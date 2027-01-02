@@ -20,19 +20,50 @@ export class CloudComputeDrawer extends Component<{embedded?:boolean}> {
 function DoubaoConnection(){
  const state=()=>document.documentElement.dataset.higDoubaoVersion!=='2'?'missing':document.documentElement.dataset.higDoubao?'ready':'unbound'
  const [connection,setConnection]=useState(state)
+ const [link,setLink]=useState(document.documentElement.dataset.higDoubaoChat||'')
+ const [note,setNote]=useState('')
+ const [busy,setBusy]=useState(false)
  useEffect(()=>{
-   const refresh=()=>setConnection(state())
+   const refresh=()=>{
+     setConnection(state())
+     setLink(document.documentElement.dataset.higDoubaoChat||'')
+   }
+   const saved=(e:Event)=>{
+     setBusy(false)
+     setNote((e as CustomEvent<string>).detail||'已保存')
+   }
    refresh()
    window.addEventListener('hig-doubao-status',refresh)
-   return ()=>window.removeEventListener('hig-doubao-status',refresh)
+   window.addEventListener('hig-doubao-saved',saved)
+   return ()=>{
+     window.removeEventListener('hig-doubao-status',refresh)
+     window.removeEventListener('hig-doubao-saved',saved)
+   }
  },[])
+ function save(){
+   const value=link.trim()
+   const match=value.match(/^https:\/\/www\.doubao\.com\/chat\/(\d+)\/?(?:[?#].*)?$/)
+   if(value&&!match)return setNote('请粘贴具体对话的链接，末尾应为数字')
+   if(window.dispatchEvent(new Event('hig-doubao-probe',{cancelable:true})))return setNote('请刷新画布后重试')
+   const detail=match?'https://www.doubao.com/chat/'+match[1]:''
+   setLink(detail)
+   setBusy(true)
+   window.dispatchEvent(new CustomEvent('hig-doubao-save',{detail}))
+ }
  return <>
    <div className="flex items-center justify-between"><b>豆包网页版</b>
      <span className="client-state" role="status" data-state={connection==='ready'?'verified':'unknown'}>
        {connection==='ready'?'已绑定对话':connection==='unbound'?'待绑定':'扩展未连接'}
      </span>
    </div>
-   <p className="text-xs leading-5 text-zinc-400">{connection==='missing'?'请加载或更新 extension/hig-likes 扩展，刷新画布和豆包页面。':connection==='unbound'?'在豆包打开专用对话，点击浏览器里的 Hig 扩展，选择「绑定当前对话」。':'点「豆包生成」会在绑定的对话中自动发送提示词和参考图，使用豆包额度。请保持登录，模型和图片尺寸以网页为准。'}</p>
+   {document.documentElement.dataset.higDoubaoClient?<>
+     <form className="flex gap-2" onSubmit={e=>{e.preventDefault();if(!busy)save()}}>
+       <input className="min-w-0 flex-1 rounded-lg bg-black/25 px-3 py-2 text-xs" aria-label="豆包对话链接" placeholder="粘贴豆包对话链接（可选）" value={link} disabled={busy} onChange={e=>{setLink(e.target.value);setNote('')}}/>
+       <button className="rounded-lg bg-white/10 px-3 text-xs" disabled={busy}>保存</button>
+     </form>
+     {note&&<div role="status" className="text-xs">{note}</div>}
+     <p className="text-xs leading-5 text-zinc-400">留空保存或原对话已删除时，点击「豆包生成」后倒计时 2 秒，自动新建、置顶并绑定「生成图片」。</p>
+   </>:<p className="text-xs text-zinc-400">请更新 Hig 扩展并刷新画布和豆包页面。</p>}
    {connection==='unbound'&&<a className="text-xs" href="https://www.doubao.com/chat/" target="_blank" rel="noreferrer">打开豆包 ↗</a>}
  </>
 }
